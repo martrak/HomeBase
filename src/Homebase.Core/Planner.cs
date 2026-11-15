@@ -156,11 +156,28 @@ public sealed class Planner
     /// One-off events (a party, a match) still happen.
     /// </summary>
     public bool SkippedFor(Occurrence o, string memberId) =>
-        o.Event.Supervised && (o.Event.Recurrence is not null || o.Event.ParentId is not null)
-        && _members.TryGetValue(memberId, out var m) && m.Role == Role.Child
-        && OffOn(memberId, o.Start) is not null;
+        (IsChild(memberId) && SupervisedSkip(o, memberId)) || RideNotNeeded(o);
 
-    /// <summary>Children in the occurrence who are off for a holiday, so not going.</summary>
+    private bool SupervisedSkip(Occurrence o, string childId) =>
+        o.Event.Supervised && (o.Event.Recurrence is not null || o.Event.ParentId is not null) && OffOn(childId, o.Start) is not null;
+
+    private readonly Dictionary<string, bool> _rideNotNeeded = [];
+
+    /// <summary>
+    /// A drop-off or pick-up event (see <see cref="IsRideFor"/>) for something the children are skipping for a
+    /// holiday isn't happening either, for anyone in it: no preschool, so no preschool pickup.
+    /// </summary>
+    private bool RideNotNeeded(Occurrence ride)
+    {
+        if (_holidays.Count == 0) return false;
+        if (_rideNotNeeded.TryGetValue(ride.OccurrenceId, out var known)) return known;
+        var result = _occurrences.Any(x => IsRideFor(ride, x)
+            && x.Event.Members.Where(IsChild).Where(ride.Event.Members.Contains).All(k => SupervisedSkip(x, k)));
+        _rideNotNeeded[ride.OccurrenceId] = result;
+        return result;
+    }
+
+    /// <summary>Members of the occurrence who aren't doing it because of a holiday (children off, or a ride that isn't needed).</summary>
     public List<string> OffFor(Occurrence o) => o.Event.Members.Where(id => SkippedFor(o, id)).ToList();
 
     public Member? Member(string id) => _members.GetValueOrDefault(id);
@@ -463,7 +480,9 @@ public sealed class Planner
         if (ride.OccurrenceId == o.OccurrenceId || o.Event.AllDay || ride.Event.AllDay) return false;
         var e = o.Event;
         if (!e.Members.Where(IsChild).Any(ride.Event.Members.Contains)) return false;
-        var (tin, tout) = RideTimes(o);
+        // A rough trip length is enough to recognise the ride (and doesn't need timelines, which use this).
+        var tin = e.TravelIn ?? Travel(_homeId, e.PlaceId).Minutes ?? 0;
+        var tout = e.TravelOut ?? Travel(e.PlaceId, _homeId).Minutes ?? 0;
         var slackOut = TimeSpan.FromMinutes(Math.Max(tin, 15));
         var slackBack = TimeSpan.FromMinutes(Math.Max(tout, 15));
         var isOut = e.DriverOut is { } dOut && ride.Event.Members.Contains(dOut)

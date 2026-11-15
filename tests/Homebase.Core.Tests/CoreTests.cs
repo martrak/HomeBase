@@ -430,6 +430,15 @@ public class RideEventTests
         Assert.Empty(planner.Overlaps());
         Assert.Empty(planner.RideGaps());
 
+        // On a holiday with Leo off, preschool is skipped and so is its pickup: Anna isn't driving or busy.
+        h.Store.SaveHoliday(new Holiday { Name = "Teacher day", Start = DateOnly.FromDateTime(tue), Off = ["leo"] }, Actor.User);
+        var off = h.Day(tue);
+        var pickup = off.Occurrences.First(o => o.Event.Title.StartsWith("Preschool pickup") && o.Start.Date == tue);
+        Assert.Equal(["anna", "leo"], off.OffFor(pickup));
+        Assert.DoesNotContain(off.Timeline("anna"), t => t.Occurrence.OccurrenceId == pickup.OccurrenceId);
+        Assert.Empty(off.Problems());
+        h.Store.DeleteHoliday(h.Store.Holidays[0].Id, Actor.User);
+
         // A different event for the driver at pick-up time is still a real problem.
         h.Add("Dentist", ["anna"], tue.AddHours(11), tue.AddHours(12), e => e.PlaceId = "downtown");
         Assert.Contains(h.Day(tue).RideGaps(), r => r.Message.Contains("Anna is driving Leo"));

@@ -171,6 +171,18 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
     return map;
   }, [from, to]);
 
+  // Holidays in the next three weeks nobody has set up yet: easy to miss in the day list, so asked up top.
+  const unsetSoon = useMemo(() => {
+    if (!data) return [];
+    const list: { date: string; name: string }[] = [];
+    for (let i = 0; i <= 21; i++) {
+      const key = dateKey(addDays(today, i));
+      const name = suggestions.get(key);
+      if (name && !dismissed.has(key) && !(data.holidays ?? []).some((h) => h.start <= key && h.end >= key)) list.push({ date: key, name });
+    }
+    return list;
+  }, [data, suggestions, dismissed, today]);
+
   const importantFor = (day: Date) => (data?.important ?? []).filter((d) => dateKey(parse(d.date)) === dateKey(day) && d.kind === 'birthday');
 
   const highlightSlot = (start: string, end: string) =>
@@ -212,6 +224,25 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
       </div>
 
       <TodayStrip info={todayInfo} onJump={scrollToDate} />
+
+      {unsetSoon.length > 0 && (
+        <div className="holiday-prompt" role="status">
+          <div className="hp-title">🗓 Coming up: who's off?</div>
+          {unsetSoon.map((s) => {
+            const d = parse(s.date);
+            const days = Math.round((d.getTime() - today.getTime()) / 86400000);
+            return (
+              <div key={s.date} className="hp-line">
+                <button className="link hp-name" onClick={() => scrollToDate(s.date)}>{s.name}</button>
+                <span className="muted">{dayLabel(d)} · {relativeDays(days)}</span>
+                <span className="spacer" />
+                <button className="btn small primary" onClick={() => setHolidayEdit({ name: s.name, start: s.date, end: s.date })}>Set up…</button>
+                <button className="btn small ghost" onClick={() => { dismissSuggestion(s.date); setDismissed(dismissedSuggestions()); }}>Not off</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="days" ref={scroller} onScroll={onScroll}>
         <button className="earlier" onClick={loadEarlier}>↑ Show earlier days</button>
