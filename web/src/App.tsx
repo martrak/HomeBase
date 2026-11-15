@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type Bootstrap, type Occ, type Problem } from './api';
 import { AppContext, errorText, type AppContextValue, type SheetRequest, type UiCommand } from './state';
-import { Agenda } from './components/Agenda';
+import { Agenda } from './components/agenda/Agenda';
 import { AssistantPane } from './components/AssistantPane';
 import { EventSheet } from './components/EventSheet';
 import { SettingsDialog } from './components/SettingsDialog';
