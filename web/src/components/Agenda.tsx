@@ -128,7 +128,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
 
   const conflictIds = useMemo(() => {
     const s = new Set<string>();
-    data?.problems.filter((p) => p.kind !== 'care_gap' && p.kind !== 'ride_gap').forEach((p) => p.occurrenceIds.forEach((id) => s.add(id)));
+    data?.problems.filter((p) => p.kind !== 'care_gap' && p.kind !== 'ride_gap' && !p.resolved).forEach((p) => p.occurrenceIds.forEach((id) => s.add(id)));
     return s;
   }, [data]);
 
@@ -266,7 +266,8 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
                   <EventRow key={item.key} occ={item.occ} ghost={item.ghost} removed={item.removed}
                     conflict={conflictIds.has(item.occ.id)} highlighted={highlight.ids.has(item.occ.id) || highlight.ids.has(item.occ.eventId)} />
                 );
-                if (item.type === 'problem') return <ProblemBand key={item.key} problem={item.problem} />;
+                if (item.type === 'problem') return <ProblemBand key={item.key} problem={item.problem}
+                  recurring={item.problem.occurrenceIds.some((id) => data?.occurrences.find((o) => o.id === id)?.recurring)} />;
                 return (
                   <div key={item.key} className={`free ${highlightSlot(item.start, item.end) ? 'hl' : ''}`}>
                     Free {timeStr(parse(item.start))}–{timeStr(parse(item.end))}
@@ -388,25 +389,29 @@ function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: Occ; gh
   );
 }
 
-function ProblemBand({ problem: p }: { problem: Problem }) {
+function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: boolean }) {
   const app = useApp();
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
+  const [everyTime, setEveryTime] = useState(recurring);
   const when = `${timeStr(parse(p.start))}–${timeStr(parse(p.end))}`;
   const multiDay = dateKey(parse(p.start)) !== dateKey(parse(p.end)) && !(parse(p.end).getHours() === 0 && parse(p.end).getMinutes() === 0);
   if (p.resolved) {
     return (
       <div className="band resolved">
-        ✓ Gap accepted ({when}): {p.resolutionNote}
+        ✓ {p.kind === 'care_gap' ? `Gap accepted (${when})` : `${kindLabel[p.kind]} marked fine`}: {p.resolutionNote}
         {p.acceptedGapId && <button className="link" onClick={() => api.reopenGap(p.acceptedGapId!).catch((e) => app.toast(errorText(e), 'error'))}>Reopen</button>}
+        {p.acceptedProblemId && <button className="link" onClick={() => api.reopenProblem(p.acceptedProblemId!).catch((e) => app.toast(errorText(e), 'error'))}>Reopen</button>}
       </div>
     );
   }
   const isGap = p.kind === 'care_gap' || p.kind === 'ride_gap';
+  const canMarkFine = p.kind !== 'care_gap' && (p.eventIds?.length ?? 0) > 0;
   const carers = p.caregivers ?? [];
   const accept = async () => {
     try {
-      await api.acceptGap({ children: p.children, start: p.start, end: p.end, note });
+      if (p.kind === 'care_gap') await api.acceptGap({ children: p.children, start: p.start, end: p.end, note });
+      else await api.acceptProblem({ kind: p.kind, eventIds: p.eventIds ?? [], leg: p.leg, date: everyTime ? null : p.start.slice(0, 10), note });
       setNoting(false);
     } catch (e) { app.toast(errorText(e), 'error'); }
   };
@@ -430,12 +435,19 @@ function ProblemBand({ problem: p }: { problem: Problem }) {
         ))}
         {p.kind === 'care_gap' && <button className="btn small" onClick={() => app.planCare(p)}>Plan care</button>}
         <button className="btn small" onClick={() => void app.askClaude(problemPrompt(p))}>Ask Claude</button>
-        {p.kind === 'care_gap' && !noting && <button className="btn small ghost" onClick={() => setNoting(true)}>It's fine…</button>}
+        {(p.kind === 'care_gap' || canMarkFine) && !noting && <button className="btn small ghost" onClick={() => setNoting(true)}>It's fine…</button>}
       </div>
       {noting && (
         <form className="band-note" onSubmit={(e) => { e.preventDefault(); void accept(); }}>
-          <input autoFocus placeholder="Why is it fine? e.g. Mia is home by 15:30 and Anna is back at 16:00" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button className="btn small" disabled={!note.trim()}>Accept gap</button>
+          <input autoFocus value={note} onChange={(e) => setNote(e.target.value)}
+            placeholder={p.kind === 'care_gap' ? 'Why is it fine? e.g. Mia is home by 3:30 and Anna is back at 4' : 'Why is it fine? e.g. Kristen does the pickup with Benjamin along'} />
+          {canMarkFine && recurring && (
+            <span className="scope-pick">
+              <label className="check"><input type="radio" checked={everyTime} onChange={() => setEveryTime(true)} /> Every time</label>
+              <label className="check"><input type="radio" checked={!everyTime} onChange={() => setEveryTime(false)} /> Just this day</label>
+            </span>
+          )}
+          <button className="btn small" disabled={!note.trim()}>{p.kind === 'care_gap' ? 'Accept gap' : 'Mark fine'}</button>
           <button type="button" className="btn small ghost" onClick={() => setNoting(false)}>Cancel</button>
         </form>
       )}

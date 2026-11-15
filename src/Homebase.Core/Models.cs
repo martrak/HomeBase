@@ -110,6 +110,21 @@ public sealed class Holiday
     public bool Covers(DateTime day) => DateOnly.FromDateTime(day) >= Start && DateOnly.FromDateTime(day) <= End;
 }
 
+/// <summary>
+/// A conflict or ride problem someone looked at and said is fine (an overlap, a busy driver...). Matched by kind,
+/// the events involved (whole series) and the leg; <see cref="Date"/> limits it to one day, null means every time.
+/// </summary>
+public sealed class AcceptedProblem
+{
+    public string Id { get; set; } = "";
+    public string Kind { get; set; } = "";
+    /// <summary>Event (series) IDs involved, sorted.</summary>
+    public List<string> EventIds { get; set; } = [];
+    public string? Leg { get; set; }
+    public DateOnly? Date { get; set; }
+    public string Note { get; set; } = "";
+}
+
 public sealed class HouseholdSettings
 {
     public string HouseholdName { get; set; } = "Our family";

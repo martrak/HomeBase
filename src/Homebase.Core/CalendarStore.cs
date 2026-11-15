@@ -24,6 +24,7 @@ public sealed class CalendarStore : IDisposable
     private readonly Dictionary<string, Proposal> _proposals = [];
     private HouseholdSettings _settings = new();
     private readonly Dictionary<string, Holiday> _holidays = [];
+    private readonly Dictionary<string, AcceptedProblem> _accepted = [];
 
     public IClock Clock { get; }
     public string DataDirectory { get; }
@@ -78,6 +79,7 @@ public sealed class CalendarStore : IDisposable
                 case "event": var e = Json.Deserialize<CalendarEvent>(json); _events[e.Id] = e; break;
                 case "gap": var g = Json.Deserialize<AcceptedGap>(json); _gaps[g.Id] = g; break;
                 case "holiday": var hd = Json.Deserialize<Holiday>(json); _holidays[hd.Id] = hd; break;
+                case "accepted": var ap = Json.Deserialize<AcceptedProblem>(json); _accepted[ap.Id] = ap; break;
                 case "proposal": var pr = Json.Deserialize<Proposal>(json); _proposals[pr.Id] = pr; break;
                 case "settings": _settings = Json.Deserialize<HouseholdSettings>(json); break;
             }
@@ -572,6 +574,43 @@ public sealed class CalendarStore : IDisposable
         Raise("gap");
     }
 
+    // ------------------------------------------------------------------ accepted conflicts
+
+    public IReadOnlyList<AcceptedProblem> AcceptedProblems { get { lock (_gate) return _accepted.Values.Select(Json.Clone).ToList(); } }
+
+    public AcceptedProblem AcceptProblem(AcceptedProblem a, Actor actor)
+    {
+        lock (_gate)
+        {
+            if (a.Kind is not ("overlap" or "travel_infeasible" or "caregiver_overlap" or "ride_gap"))
+                throw new StoreException("Only overlaps, travel and ride problems can be marked fine here; care gaps have their own accept.");
+            a = Json.Clone(a);
+            a.EventIds = a.EventIds.Distinct().Order().ToList();
+            if (a.EventIds.Count == 0) throw new StoreException("Say which events the problem is about.");
+            foreach (var id in a.EventIds)
+                if (!_events.ContainsKey(id)) throw new StoreException($"Unknown event '{id}'.");
+            if (string.IsNullOrWhiteSpace(a.Note)) throw new StoreException("Say why it's fine (a short note).");
+            a.Note = a.Note.Trim();
+            a.Id = RandomId("a_");
+            _accepted[a.Id] = a;
+            Put("accepted", a.Id, a);
+            Log(actor, "accepted", a.Id, "create", $"Marked fine ({a.Kind}{(a.Date is { } d ? $", {d:ddd d MMM}" : ", every time")}): {a.Note}", null, a);
+        }
+        Raise("accepted");
+        return Json.Clone(a);
+    }
+
+    public void DeleteAcceptedProblem(string id, Actor actor)
+    {
+        lock (_gate)
+        {
+            if (!_accepted.Remove(id, out var a)) throw new StoreException($"Unknown accepted problem '{id}'.");
+            Remove("accepted", id);
+            Log(actor, "accepted", id, "delete", $"Reopened a {a.Kind} problem: {a.Note}", a, null);
+        }
+        Raise("accepted");
+    }
+
     // ------------------------------------------------------------------ holidays
 
     public IReadOnlyList<Holiday> Holidays { get { lock (_gate) return _holidays.Values.OrderBy(h => h.Start).Select(Json.Clone).ToList(); } }
@@ -691,6 +730,7 @@ public sealed class CalendarStore : IDisposable
                 case "place": Restore(_places, "place", c, actor); break;
                 case "gap": Restore(_gaps, "gap", c, actor); break;
                 case "holiday": Restore(_holidays, "holiday", c, actor); break;
+                case "accepted": Restore(_accepted, "accepted", c, actor); break;
                 case "notes":
                     var before = c.Before is null ? "" : JsonSerializer.Deserialize<string>(c.Before) ?? "";
                     var now = File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : "";

@@ -342,6 +342,8 @@ public sealed partial class WebHost : IAsyncDisposable
         app.MapDelete("/api/occurrences/{id}", (string id, string? scope) => { _store.DeleteEvent(id, scope ?? "occurrence", Actor.User); return Results.NoContent(); });
 
         // ---------- care gaps
+        app.MapPost("/api/accepted-problems", async (HttpContext ctx, CancellationToken _) => Ok(_store.AcceptProblem(await ReadJson<AcceptedProblem>(ctx), Actor.User)));
+        app.MapDelete("/api/accepted-problems/{id}", (string id) => { _store.DeleteAcceptedProblem(id, Actor.User); return Results.NoContent(); });
         app.MapPost("/api/gaps", async (HttpContext ctx, CancellationToken _) => Ok(_store.AcceptGap(await ReadJson<AcceptedGap>(ctx), Actor.User)));
         app.MapDelete("/api/gaps/{id}", (string id) => { _store.DeleteGap(id, Actor.User); return Results.NoContent(); });
 

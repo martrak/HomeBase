@@ -43,6 +43,8 @@ export interface Problem {
   message: string; resolved: boolean; resolutionNote?: string | null; acceptedGapId?: string | null; leg?: string | null;
   /** Care gaps: each caregiver, free for the whole gap or busy (with what). */
   caregivers?: { id: string; free: boolean; busyWith?: string | null }[];
+  /** Overlaps, travel and ride problems: the events involved, and the acceptance if it was marked fine. */
+  eventIds?: string[]; acceptedProblemId?: string | null;
 }
 
 export interface ImportantDate { date: string; title: string; kind: string; members: string[]; occurrenceId?: string | null; daysAway: number; age?: number | null }
@@ -122,6 +124,8 @@ export const api = {
 
   acceptGap: (g: { children: string[]; start: string; end: string; note: string }) => request<unknown>('POST', '/api/gaps', g),
   reopenGap: (id: string) => request<void>('DELETE', `/api/gaps/${encodeURIComponent(id)}`),
+  acceptProblem: (a: { kind: string; eventIds: string[]; leg?: string | null; date?: string | null; note: string }) => request<unknown>('POST', '/api/accepted-problems', a),
+  reopenProblem: (id: string) => request<void>('DELETE', `/api/accepted-problems/${encodeURIComponent(id)}`),
   freeTime: (members: string[], from: string, to: string, minMinutes: number) =>
     request<{ members: string[]; slots: { start: string; end: string }[] }>('POST', '/api/free-time', { members, from, to, minMinutes }),
 

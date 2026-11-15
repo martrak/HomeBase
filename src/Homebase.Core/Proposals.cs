@@ -558,8 +558,9 @@ public sealed class ProposalService(CalendarStore store)
             }
             if (p.Type == ProposalTypes.DeleteHoliday) afterHolidays.RemoveAll(h => h.Id == p.TargetId);
         }
-        var beforeProblems = new Planner(members, places, settings, events, store.AcceptedGaps, from, to, holidays).Problems().Where(p => !p.Resolved).ToList();
-        var afterProblems = new Planner(afterMembers, places, afterSettings, after, gaps, from, to, afterHolidays).Problems().Where(p => !p.Resolved).ToList();
+        var accepted = store.AcceptedProblems;
+        var beforeProblems = new Planner(members, places, settings, events, store.AcceptedGaps, from, to, holidays, accepted).Problems().Where(p => !p.Resolved).ToList();
+        var afterProblems = new Planner(afterMembers, places, afterSettings, after, gaps, from, to, afterHolidays, accepted).Problems().Where(p => !p.Resolved).ToList();
         var beforeKeys = beforeProblems.Select(p => p.Key).ToHashSet();
         var afterKeys = afterProblems.Select(p => p.Key).ToHashSet();
         return new DraftCheck(

@@ -354,4 +354,6 @@ blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line
 .band-carers { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.95em; }
 .band-carers .carer.free { color: var(--ok); font-weight: 600; }
 .band-carers .carer.busy { color: var(--muted); }
+.band-note { flex-wrap: wrap; align-items: center; }
+.scope-pick { display: inline-flex; gap: 10px; color: var(--ink); font-size: 0.95em; }
 

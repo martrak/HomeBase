@@ -406,6 +406,61 @@ public class QueryTests
     }
 }
 
+public class RideEventTests
+{
+    [Fact]
+    public void A_pickup_event_with_the_driver_and_child_is_the_ride_not_a_clash()
+    {
+        using var h = new Household(work: false);
+        var tue = Household.Monday.AddDays(1);
+        h.Add("Leo – Preschool", ["leo"], tue.AddHours(9), tue.AddHours(11).AddMinutes(20), e =>
+        {
+            e.Recurrence = "FREQ=WEEKLY;BYDAY=TU,TH";
+            e.Supervised = true;
+            e.PlaceId = "lincoln-elementary";
+            e.DriverOut = "steve";
+            e.DriverBack = "anna";
+        });
+        h.Add("Preschool pickup – Anna & Leo", ["anna", "leo"], tue.AddHours(11).AddMinutes(14), tue.AddHours(11).AddMinutes(26), e =>
+        {
+            e.Recurrence = "FREQ=WEEKLY;BYDAY=TU,TH";
+            e.Kind = EventKind.Care;
+        });
+        var planner = h.Day(tue);
+        Assert.Empty(planner.Overlaps());
+        Assert.Empty(planner.RideGaps());
+
+        // A different event for the driver at pick-up time is still a real problem.
+        h.Add("Dentist", ["anna"], tue.AddHours(11), tue.AddHours(12), e => e.PlaceId = "downtown");
+        Assert.Contains(h.Day(tue).RideGaps(), r => r.Message.Contains("Anna is driving Leo"));
+    }
+
+    [Fact]
+    public void Conflicts_can_be_marked_fine_for_a_day_or_every_time()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        var a = h.Add("Coaching", ["steve"], sat.AddHours(10), sat.AddHours(11), e => e.Recurrence = "FREQ=WEEKLY;BYDAY=SA");
+        var b = h.Add("Phone call", ["steve"], sat.AddHours(10.5), sat.AddHours(11), e => e.Recurrence = "FREQ=WEEKLY;BYDAY=SA");
+        var p = Assert.Single(h.Day(sat).Problems());
+        Assert.False(p.Resolved);
+
+        h.Store.AcceptProblem(new AcceptedProblem { Kind = "overlap", EventIds = [a.Id, b.Id], Date = DateOnly.FromDateTime(sat), Note = "Call from the sideline" }, Actor.User);
+        Assert.True(Assert.Single(h.Day(sat).Problems()).Resolved);
+        Assert.False(Assert.Single(h.Day(sat.AddDays(7)).Problems()).Resolved); // only that day
+
+        var every = h.Store.AcceptProblem(new AcceptedProblem { Kind = "overlap", EventIds = [b.Id, a.Id], Note = "Always fine" }, Actor.User);
+        var next = Assert.Single(h.Day(sat.AddDays(7)).Problems());
+        Assert.True(next.Resolved);
+        Assert.Equal(every.Id, next.AcceptedProblemId);
+        Assert.Equal("Always fine", next.ResolutionNote);
+
+        h.Store.DeleteAcceptedProblem(every.Id, Actor.User);
+        Assert.False(Assert.Single(h.Day(sat.AddDays(7)).Problems()).Resolved);
+        Assert.Throws<StoreException>(() => h.Store.AcceptProblem(new AcceptedProblem { Kind = "care_gap", EventIds = [a.Id], Note = "x" }, Actor.User));
+    }
+}
+
 public class CaregiverTests
 {
     [Fact]

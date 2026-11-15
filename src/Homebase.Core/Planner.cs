@@ -74,6 +74,10 @@ public sealed class Problem
     public bool Resolved { get; set; }
     public string? ResolutionNote { get; set; }
     public string? AcceptedGapId { get; set; }
+    /// <summary>Overlaps, travel and ride problems marked fine: the acceptance to remove to reopen it.</summary>
+    public string? AcceptedProblemId { get; set; }
+    /// <summary>Overlaps, travel and ride problems: the event (series) IDs involved, for marking it fine.</summary>
+    public List<string> EventIds { get; set; } = [];
     /// <summary>Ride gaps: "out" (drop-off) or "back" (pick-up).</summary>
     public string? Leg { get; set; }
     /// <summary>Care gaps: each caregiver, and whether they're free for the whole gap or what they're busy with.</summary>
@@ -112,6 +116,7 @@ public sealed class Planner
     private readonly HouseholdSettings _settings;
     private readonly List<AcceptedGap> _gaps;
     private readonly List<Holiday> _holidays;
+    private readonly List<AcceptedProblem> _accepted;
     private readonly List<Occurrence> _occurrences;
     private readonly Dictionary<string, List<TimelineEntry>> _timelines = [];
     private readonly string _homeId;
@@ -123,9 +128,10 @@ public sealed class Planner
 
     public Planner(IEnumerable<Member> members, IEnumerable<Place> places, HouseholdSettings settings,
         IEnumerable<CalendarEvent> events, IEnumerable<AcceptedGap> gaps, DateTime from, DateTime to,
-        IEnumerable<Holiday>? holidays = null)
+        IEnumerable<Holiday>? holidays = null, IEnumerable<AcceptedProblem>? accepted = null)
     {
         _holidays = holidays?.ToList() ?? [];
+        _accepted = accepted?.ToList() ?? [];
         _members = members.ToDictionary(m => m.Id);
         _places = places.ToDictionary(p => p.Id);
         _settings = settings;
@@ -138,7 +144,7 @@ public sealed class Planner
     }
 
     public static Planner For(CalendarStore store, DateTime from, DateTime to, IEnumerable<CalendarEvent>? eventsOverride = null) =>
-        new(store.Members, store.Places, store.Settings, eventsOverride ?? store.Events, store.AcceptedGaps, from, to, store.Holidays);
+        new(store.Members, store.Places, store.Settings, eventsOverride ?? store.Events, store.AcceptedGaps, from, to, store.Holidays, store.AcceptedProblems);
 
     // ------------------------------------------------------------------ holidays
 
@@ -284,10 +290,13 @@ public sealed class Planner
 
     /// <summary>Everything that makes the member busy: events with travel, driving trips and work hours.</summary>
     /// <param name="skipFromHome">Leave out work-from-home hours (for a short drive that fits around them).</param>
-    public List<Span> Busy(string memberId, string? excludeDriverTripsFor = null, string? excludeOccurrence = null, bool skipFromHome = false)
+    public List<Span> Busy(string memberId, string? excludeDriverTripsFor = null, string? excludeOccurrence = null, bool skipFromHome = false,
+        IReadOnlySet<string>? alsoExclude = null)
     {
         if (!_members.TryGetValue(memberId, out var m)) return [];
-        var spans = Timeline(memberId).Where(t => t.Occurrence.OccurrenceId != excludeOccurrence).Select(t => new Span(t.BusyStart, t.BusyEnd));
+        var spans = Timeline(memberId)
+            .Where(t => t.Occurrence.OccurrenceId != excludeOccurrence && alsoExclude?.Contains(t.Occurrence.OccurrenceId) != true)
+            .Select(t => new Span(t.BusyStart, t.BusyEnd));
         spans = spans.Concat(DriverTrips(memberId).Where(d => d.Occurrence.OccurrenceId != excludeDriverTripsFor).Select(d => d.Span));
         spans = spans.Concat(WorkSpans(m, skipFromHome));
         return Spans.Union(spans);
@@ -442,6 +451,28 @@ public sealed class Planner
 
     // ------------------------------------------------------------------ rides
 
+    private bool IsChild(string id) => _members.TryGetValue(id, out var m) && m.Role == Role.Child;
+
+    /// <summary>
+    /// <paramref name="ride"/> is the drop-off or pick-up drive for <paramref name="o"/>: it has that leg's driver and
+    /// one of o's children, and sits around o's start (drop-off) or end (pick-up). E.g. "Preschool pickup – Kristen,
+    /// Benjamin &amp; Nolan" at 11:14–11:26 is Kristen's pick-up from preschool ending 11:20, not a clash with it.
+    /// </summary>
+    public bool IsRideFor(Occurrence ride, Occurrence o)
+    {
+        if (ride.OccurrenceId == o.OccurrenceId || o.Event.AllDay || ride.Event.AllDay) return false;
+        var e = o.Event;
+        if (!e.Members.Where(IsChild).Any(ride.Event.Members.Contains)) return false;
+        var (tin, tout) = RideTimes(o);
+        var slackOut = TimeSpan.FromMinutes(Math.Max(tin, 15));
+        var slackBack = TimeSpan.FromMinutes(Math.Max(tout, 15));
+        var isOut = e.DriverOut is { } dOut && ride.Event.Members.Contains(dOut)
+            && ride.End <= o.Start + slackOut && ride.End >= o.Start - slackOut;
+        var isBack = e.DriverBack is { } dBack && ride.Event.Members.Contains(dBack)
+            && ride.Start >= o.End - slackBack && ride.Start <= o.End + slackBack;
+        return isOut || isBack;
+    }
+
     /// <summary>
     /// Drop-off and pick-up problems for children's events that need a ride. Supervised events (school, camp,
     /// practice) need a named driver for each leg, so an unassigned leg is a problem even when someone is free;
@@ -473,7 +504,9 @@ public sealed class Planner
         var shortDrive = _settings.WfhDriveMinutes > 0 && trip.Length.TotalMinutes * 2 <= _settings.WfhDriveMinutes;
         if (driver is not null)
         {
-            if (!Busy(driver, excludeDriverTripsFor: o.OccurrenceId, skipFromHome: shortDrive).Any(b => b.Overlaps(trip))) return;
+            // An event with the driver and the child around this time is the drive itself, not something in its way.
+            var rides = _occurrences.Where(r => r.Event.Members.Contains(driver) && IsRideFor(r, o)).Select(r => r.OccurrenceId).ToHashSet();
+            if (!Busy(driver, excludeDriverTripsFor: o.OccurrenceId, skipFromHome: shortDrive, alsoExclude: rides).Any(b => b.Overlaps(trip))) return;
             problems.Add(new Problem
             {
                 Kind = "ride_gap", Start = trip.Start, End = trip.End, Children = kids, Members = kids.Append(driver).ToList(),
@@ -523,6 +556,8 @@ public sealed class Planner
                     var a = tl[i];
                     var b = tl[j];
                     if (b.Occurrence.Start >= a.Occurrence.End && b.BusyStart >= a.BusyEnd) break;
+                    // A child's pick-up drive overlapping the end of preschool is the pick-up, not a clash.
+                    if (IsRideFor(a.Occurrence, b.Occurrence) || IsRideFor(b.Occurrence, a.Occurrence)) continue;
                     string kind;
                     if (a.Occurrence.Start < b.Occurrence.End && b.Occurrence.Start < a.Occurrence.End)
                         kind = member.Role == Role.Caregiver ? "caregiver_overlap" : "overlap";
@@ -559,8 +594,28 @@ public sealed class Planner
         if (Want("overlap") || Want("travel_infeasible") || Want("caregiver_overlap")) list.AddRange(Overlaps().Where(p => Want(p.Kind)));
         if (Want("care_gap")) list.AddRange(CareGaps());
         if (Want("ride_gap")) list.AddRange(RideGaps());
+        MarkAccepted(list);
         if (members is { Count: > 0 }) list = list.Where(p => p.Members.Any(members.Contains)).ToList();
         return list.Where(p => p.End > From && p.Start < To).OrderBy(p => p.Start).ThenBy(p => p.Kind).ToList();
+    }
+
+    /// <summary>The event (series) IDs a problem is about: what an acceptance is matched on.</summary>
+    public List<string> SeriesIds(Problem p) => p.OccurrenceIds
+        .Select(id => _occurrences.FirstOrDefault(o => o.OccurrenceId == id)?.Event is { } e ? e.ParentId ?? e.Id : Occurrence.ParseId(id).EventId)
+        .Distinct().Order().ToList();
+
+    private void MarkAccepted(List<Problem> problems)
+    {
+        foreach (var p in problems.Where(p => p.Kind != "care_gap"))
+        {
+            var ids = p.EventIds = SeriesIds(p);
+            var day = DateOnly.FromDateTime(p.Start);
+            var a = _accepted.FirstOrDefault(a => a.Kind == p.Kind && a.Leg == p.Leg && a.EventIds.SequenceEqual(ids) && (a.Date is null || a.Date == day));
+            if (a is null) continue;
+            p.Resolved = true;
+            p.ResolutionNote = a.Note;
+            p.AcceptedProblemId = a.Id;
+        }
     }
 
     // ------------------------------------------------------------------ important dates
