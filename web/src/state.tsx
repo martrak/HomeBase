@@ -20,6 +20,11 @@ export interface AppContextValue {
   reloadBoot: () => Promise<void>;
   openSheet: (req: SheetRequest) => void;
   askClaude: (text: string) => Promise<void>;
+  /** Open the assistant with a prompt started about this event; the person finishes typing it. */
+  askAbout: (occ: Occ) => void;
+  /** The event a prompt is being started about (consumed by the composer), with a nonce so repeats re-trigger. */
+  asking: { occ: Occ; nonce: number } | null;
+  clearAsking: () => void;
   /** Open a new care event for a gap, optionally with a caregiver already picked. */
   planCare: (p: Problem, caregiverId?: string) => void;
   toast: (text: string, kind?: 'ok' | 'error') => void;

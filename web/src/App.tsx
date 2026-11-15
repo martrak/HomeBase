@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, type Bootstrap, type Problem } from './api';
+import { api, ApiError, type Bootstrap, type Occ, type Problem } from './api';
 import { AppContext, errorText, type AppContextValue, type SheetRequest, type UiCommand } from './state';
 import { Agenda } from './components/Agenda';
 import { AssistantPane } from './components/AssistantPane';
@@ -29,6 +29,7 @@ export default function App() {
   const [fatal, setFatal] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
+  const [asking, setAsking] = useState<{ occ: Occ; nonce: number } | null>(null);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string; kind: 'ok' | 'error' }[]>([]);
   const [mobileTab, setMobileTab] = useState<'calendar' | 'assistant'>('calendar');
@@ -106,6 +107,9 @@ export default function App() {
         listeners.current.add(fn);
         return () => { listeners.current.delete(fn); };
       },
+      asking,
+      askAbout: (occ) => { setSheet(null); setAsking({ occ, nonce: Date.now() }); showAssistant(); },
+      clearAsking: () => setAsking(null),
       askClaude: async (text) => {
         try {
           await api.prompt(text);
@@ -124,7 +128,7 @@ export default function App() {
         },
       }),
     };
-  }, [boot, version, reloadBoot, toast, showAssistant]);
+  }, [boot, version, reloadBoot, toast, showAssistant, asking]);
 
   if (fatal) return <div className="fatal"><h1>Homebase</h1><p>{fatal}</p></div>;
   if (!boot || !ctx) return <div className="fatal"><p>Loading…</p></div>;

@@ -323,6 +323,9 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
               <button type="button" className="btn danger" disabled={busy} onClick={() => void remove()}>Delete</button>
               <button type="button" className="btn ghost" onClick={() => setConfirmDelete(false)}>Keep</button></>
             : <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>Delete…</button>)}
+          {request.mode === 'edit' && !confirmDelete && (
+            <button type="button" className="btn ghost" onClick={() => app.askAbout(request.occurrence)} title="Start a prompt to the assistant about this event">✦ Ask Claude…</button>
+          )}
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={busy}>{request.mode === 'proposal' ? 'Save and accept' : 'Save'}</button>

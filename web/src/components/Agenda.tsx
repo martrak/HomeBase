@@ -416,6 +416,10 @@ function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: Occ; gh
           )}
         </div>
       </div>
+      {!ghost && !removed && (
+        <button className="ask-btn" title="Ask Claude about this event" aria-label={`Ask Claude about ${occ.title}`}
+          onClick={(e) => { e.stopPropagation(); app.askAbout(occ); }}>✦ Ask</button>
+      )}
     </div>
   );
 }

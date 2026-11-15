@@ -18,6 +18,9 @@ export function AssistantPane() {
 
   const pending = proposals.filter((p) => p.status === 'pending');
 
+  // Asking about an event happens in the chat tab.
+  useEffect(() => { if (app.asking) setTab('chat'); }, [app.asking?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Jump to the review list when Claude proposes something new.
   const [seen, setSeen] = useState(0);
   useEffect(() => {
