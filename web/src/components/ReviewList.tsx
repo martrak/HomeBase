@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type CalendarEvent, type Problem, type Proposal } from '../api';
 import { errorText, useApp } from '../state';
-import { parse, range, shortDate, timeStr } from '../time';
+import { clockLabel, parse, range, shortDate, timeStr } from '../time';
 import { MemberChips } from './Chips';
 
 const statusLabel: Record<string, string> = {
@@ -35,12 +35,27 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
   );
 }
 
+const dayShort: Record<string, string> = { monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu', friday: 'Fri', saturday: 'Sat', sunday: 'Sun' };
+
+function workHoursText(v: unknown): string {
+  if (!Array.isArray(v) || v.length === 0) return 'none';
+  return v.map((w: { days: string[]; start: string; end: string; fromHome?: boolean }) =>
+    `${w.days.map((d) => dayShort[d] ?? d).join(', ')} ${clockLabel(w.start.slice(0, 5))}–${clockLabel(w.end.slice(0, 5))}${w.fromHome ? ' (from home)' : ''}`).join('; ');
+}
+
+const fieldLabel = (k: string) => k.replace(/([A-Z])/g, ' $1').toLowerCase();
+
 function ChangeDetails({ p }: { p: Proposal }) {
   const app = useApp();
-  const before = p.before as Record<string, unknown> | null | undefined;
+  const before = (p.beforeValues ?? p.before) as Record<string, unknown> | null | undefined;
   const show = (k: string, v: unknown): string => {
     if (v === null || v === undefined || v === '') return '—';
+    if (typeof v === 'boolean') return v ? 'yes' : 'no';
+    if (k === 'workHours') return workHoursText(v);
+    if ((k === 'wakingStart' || k === 'wakingEnd') && typeof v === 'string') return clockLabel(v.slice(0, 5));
+    if (k === 'wfhDriveMinutes' || k === 'travelBufferMinutes') return `${v} min`;
     if (k === 'members' && Array.isArray(v)) return v.map((id) => app.member(String(id))?.name ?? id).join(', ');
+    if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v.join(', ') || '—';
     if ((k === 'start' || k === 'end') && typeof v === 'string') return `${shortDate(v)} ${timeStr(parse(v))}`;
     if (k === 'placeId') return app.boot.places.find((x) => x.id === v)?.name ?? String(v);
     if (k === 'driverOut' || k === 'driverBack') return app.member(String(v))?.name ?? String(v);
@@ -50,7 +65,7 @@ function ChangeDetails({ p }: { p: Proposal }) {
     <table className="diff">
       <tbody>
         {Object.entries(p.changes ?? {}).map(([k, v]) => (
-          <tr key={k}><th>{k}</th><td className="old">{show(k, before?.[k])}</td><td>→</td><td className="new">{show(k, v)}</td></tr>
+          <tr key={k}><th>{fieldLabel(k)}</th><td className="old">{show(k, before?.[k])}</td><td>→</td><td className="new">{show(k, v)}</td></tr>
         ))}
       </tbody>
     </table>
@@ -111,7 +126,7 @@ export function ReviewList({ proposals }: { proposals: Proposal[] }) {
             <b>{p.summary}</b>
           </header>
           {p.type === 'create_event' && p.draft && <DraftDetails d={p.draft} uncertain={p.uncertainMembers} />}
-          {p.type === 'update_event' && <ChangeDetails p={p} />}
+          {(p.type === 'update_event' || p.type === 'update_member' || p.type === 'update_settings') && <ChangeDetails p={p} />}
           {p.type === 'delete_event' && p.before && <div className="muted">Removes {p.before.title}{p.scope !== 'occurrence' ? ` (${p.scope})` : ''}</div>}
           {p.type === 'member' && p.member && (
             <div className="muted">{p.member.role}{p.member.canDrive ? ' · can drive' : ''}{p.member.aliases.length ? ` · also called ${p.member.aliases.join(', ')}` : ''}{p.member.birthday ? ` · born ${p.member.birthday}` : ''}</div>

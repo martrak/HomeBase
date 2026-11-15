@@ -168,6 +168,41 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["can_drive"] = Bool("Adults and caregivers: can do drop-off and pick-up"),
                 ["can_stay_alone"] = Bool("Children: never needs cover"),
             }, "name", "role"), ProposeMember),
+        new("propose_member_update", "Propose changing an existing member: role, can_drive (adults and caregivers; some caregivers drive, some don't), can_stay_alone (children), name, aliases, birthday, or work_hours. work_hours replaces the member's whole list, so include the blocks that stay. Comes back with the ride/care problems it would create or fix.",
+            Obj(new JsonObject
+            {
+                ["member"] = Str("Member ID or name"),
+                ["changes"] = Obj(new JsonObject
+                {
+                    ["name"] = Str("New name"),
+                    ["role"] = Str("adult, child or caregiver"),
+                    ["aliases"] = StrArr("Other names (replaces the list)"),
+                    ["birthday"] = Str("YYYY-MM-DD"),
+                    ["can_drive"] = Bool("Can do drop-off and pick-up (not children)"),
+                    ["can_stay_alone"] = Bool("Children: never needs cover"),
+                    ["work_hours"] = Arr(Obj(new JsonObject
+                    {
+                        ["days"] = StrArr("mon, tue, wed, thu, fri, sat, sun"),
+                        ["start"] = Str("HH:mm, 24-hour"),
+                        ["end"] = Str("HH:mm, 24-hour"),
+                        ["from_home"] = Bool("Worked from home: still busy, but drop-offs/pick-ups whose round trip fits wfh_drive_minutes are allowed"),
+                    }, "days", "start", "end"), "All of the member's regular work blocks; [] clears them"),
+                }),
+            }, "member", "changes"), ProposeMemberUpdate),
+        new("propose_settings", "Propose changing household settings: wfh_drive_minutes (longest drop-off/pick-up round trip someone working from home can still drive; 0 = never), travel_buffer_minutes (extra minutes added to each trip), waking_start / waking_end (HH:mm), all_day_is_busy, important_categories, important_lead_days.",
+            Obj(new JsonObject
+            {
+                ["changes"] = Obj(new JsonObject
+                {
+                    ["wfh_drive_minutes"] = Int("Minutes, round trip"),
+                    ["travel_buffer_minutes"] = Int("Minutes"),
+                    ["waking_start"] = Str("HH:mm"),
+                    ["waking_end"] = Str("HH:mm"),
+                    ["all_day_is_busy"] = Bool("All-day events count as busy"),
+                    ["important_categories"] = StrArr("Categories always shown as important"),
+                    ["important_lead_days"] = Int("Days ahead to show important dates"),
+                }),
+            }, "changes"), ProposeSettings),
         new("list_proposals", "Proposals and their status: pending, accepted, rejected, auto_accepted, expired, withdrawn, failed. Default: the last 50.",
             Obj(new JsonObject { ["status"] = Str("Only this status") }), ListProposals),
         new("withdraw_proposal", "Cancel one of your own pending proposals.",
@@ -300,10 +335,19 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["can_drive"] = m.CanDrive,
                 ["can_stay_alone"] = m.Role == Role.Child ? m.CanStayAlone : null,
                 ["birthday"] = m.Birthday?.ToString("yyyy-MM-dd"),
-                ["work_hours"] = m.WorkHours.Count == 0 ? null : new JsonArray(m.WorkHours.Select(w => (JsonNode)$"{string.Join(",", w.Days.Select(d => d.ToString()[..3]))} {w.Start:HH\\:mm}-{w.End:HH\\:mm}{(w.FromHome ? " (from home)" : "")}").ToArray()),
+                ["work_hours"] = m.WorkHours.Count == 0 ? null : new JsonArray(m.WorkHours.Select(w => (JsonNode)new JsonObject
+                {
+                    ["days"] = new JsonArray(w.Days.Select(d => (JsonNode)d.ToString()[..3].ToLowerInvariant()).ToArray()),
+                    ["start"] = w.Start.ToString("HH:mm"),
+                    ["end"] = w.End.ToString("HH:mm"),
+                    ["from_home"] = w.FromHome,
+                }).ToArray()),
             }).ToArray()),
             ["places"] = new JsonArray(store.Places.Select(p => (JsonNode)new JsonObject { ["id"] = p.Id, ["name"] = p.Name, ["home"] = p.IsHome ? true : null }).ToArray()),
             ["waking_hours"] = $"{s.WakingStart:HH\\:mm}-{s.WakingEnd:HH\\:mm}",
+            ["wfh_drive_minutes"] = s.WfhDriveMinutes,
+            ["travel_buffer_minutes"] = s.TravelBufferMinutes,
+            ["all_day_is_busy"] = s.AllDayIsBusy,
             ["always_important_categories"] = new JsonArray(s.ImportantCategories.Select(c => (JsonNode)c).ToArray()),
             ["auto_accepted_actions"] = new JsonArray(s.TrustedActions.Select(c => (JsonNode)c).ToArray()),
             ["pending_proposals"] = proposals.List(ProposalStatus.Pending).Count,
@@ -633,6 +677,58 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
     private string ProposeNote(JsonObject a) => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Note, Note = S(a, "text") }]));
 
     private string ProposeMember(JsonObject a) => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Member, Member = Reader.ReadMember(a) }]));
+
+    private string ProposeMemberUpdate(JsonObject a)
+    {
+        var id = Reader.ResolveMember(S(a, "member") ?? throw new StoreException("member is required."));
+        var input = a["changes"] as JsonObject ?? throw new StoreException("changes is required.");
+        var changes = new JsonObject();
+        foreach (var (key, value) in input)
+        {
+            var camel = Json.ToCamel(key);
+            changes[camel] = camel switch
+            {
+                "role" => value?.GetValue<string>().Trim().ToLowerInvariant(),
+                "workHours" => new JsonArray((value as JsonArray ?? throw new StoreException("work_hours must be a list.")).Select(b => (JsonNode)WorkBlockJson(b as JsonObject)).ToArray()),
+                _ => value?.DeepClone(),
+            };
+        }
+        return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.UpdateMember, TargetId = id, Changes = changes }]));
+    }
+
+    private static readonly Dictionary<string, string> DayNames = Enum.GetValues<DayOfWeek>()
+        .SelectMany(d => new[] { d.ToString(), d.ToString()[..3], d.ToString()[..2] }.Select(k => (Key: k.ToLowerInvariant(), Day: d.ToString().ToLowerInvariant())))
+        .DistinctBy(x => x.Key).ToDictionary(x => x.Key, x => x.Day);
+
+    private static JsonObject WorkBlockJson(JsonObject? b)
+    {
+        if (b is null) throw new StoreException("Each work block needs days, start and end.");
+        var days = (b["days"] as JsonArray ?? throw new StoreException("A work block needs days."))
+            .Select(d => DayNames.TryGetValue(d!.GetValue<string>().Trim().ToLowerInvariant(), out var n) ? n : throw new StoreException($"Unknown day '{d}'.")).Distinct();
+        return new JsonObject
+        {
+            ["days"] = new JsonArray(days.Select(d => (JsonNode)d).ToArray()),
+            ["start"] = Clock(b["start"], "start"),
+            ["end"] = Clock(b["end"], "end"),
+            ["fromHome"] = b["from_home"] is JsonValue v && v.TryGetValue<bool>(out var fh) && fh,
+        };
+    }
+
+    private static string Clock(JsonNode? node, string name) =>
+        TimeOnly.TryParse(node?.GetValue<string>() ?? throw new StoreException($"'{name}' is required."), System.Globalization.CultureInfo.InvariantCulture, out var t)
+            ? t.ToString("HH:mm:ss") : throw new StoreException($"'{name}' must be a time like 08:30.");
+
+    private string ProposeSettings(JsonObject a)
+    {
+        var input = a["changes"] as JsonObject ?? throw new StoreException("changes is required.");
+        var changes = new JsonObject();
+        foreach (var (key, value) in input)
+        {
+            var camel = Json.ToCamel(key);
+            changes[camel] = camel is "wakingStart" or "wakingEnd" ? Clock(value, key) : value?.DeepClone();
+        }
+        return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.UpdateSettings, Changes = changes }]));
+    }
 
     private string ListProposals(JsonObject a)
     {

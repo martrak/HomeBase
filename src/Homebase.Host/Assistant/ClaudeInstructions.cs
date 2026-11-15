@@ -33,6 +33,10 @@ public static class ClaudeInstructions
           day's occurrence ID (scope occurrence), not a new event. Mark school, camp and coached practice
           `supervised`.
         - Facts that should outlast this session go in the household notes via `propose_note`.
+        - Member details (role, who can drive, work hours and whether they're worked from home) change via
+          `propose_member_update`; household settings such as `wfh_drive_minutes` via `propose_settings`.
+          Both go to the review list like any other proposal and report the ride and care problems they fix
+          or cause.
         - Messages starting with `[Homebase]` come from the app (e.g. the result of a proposal review).
           Follow up if something was rejected or failed.
         - Use `show_date` and `highlight` to point the calendar at what you are talking about.

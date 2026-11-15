@@ -61,7 +61,7 @@ export interface Proposal {
   summary: string; draft?: CalendarEvent | null; targetId?: string | null; scope: string; changes?: Record<string, unknown> | null;
   before?: CalendarEvent | null; targetStart?: string | null; gap?: { children: string[]; start: string; end: string; note: string } | null;
   place?: Place | null; note?: string | null; member?: Member | null; problems: Problem[]; fixes: Problem[];
-  uncertainMembers: string[]; confidence?: string | null; sourceSnippet?: string | null; reason?: string | null; resultId?: string | null;
+  uncertainMembers: string[]; beforeValues?: Record<string, unknown> | null; confidence?: string | null; sourceSnippet?: string | null; reason?: string | null; resultId?: string | null;
 }
 
 export interface ChangeEntry { seq: number; at: string; actor: 'user' | 'assistant'; entity: string; entityId: string; action: string; summary: string; undone: boolean }

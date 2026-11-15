@@ -409,6 +409,63 @@ public class QueryTests
 public class ProposalTests
 {
     [Fact]
+    public void Member_update_marks_work_from_home_and_reports_the_ride_it_fixes()
+    {
+        using var h = new Household(); // Steve and Anna work 9-17 weekdays
+        var tue = Household.Monday.AddDays(1);
+        h.Add("Dentist", ["leo"], tue.AddHours(14), tue.AddHours(15), e => e.PlaceId = "lincoln-elementary"); // 10 min away
+
+        var context = h.Call("get_context");
+        Assert.Equal(20, context["wfh_drive_minutes"]!.GetValue<int>());
+        var annaHours = context["members"]!.AsArray().Single(m => m!["id"]!.ToString() == "anna")!["work_hours"]![0]!;
+        Assert.False(annaHours["from_home"]!.GetValue<bool>());
+
+        var result = h.Call("propose_member_update", """
+            {"member":"Mom","changes":{"work_hours":[{"days":["mon","tue","wed","thu","fri"],"start":"09:00","end":"17:00","from_home":true}]}}
+            """);
+        var p = result["proposals"]![0]!;
+        Assert.Equal("pending", p["status"]!.ToString());
+        Assert.Equal("Change Anna: work hours", p["summary"]!.ToString());
+        Assert.Contains(p["fixes"]!.AsArray(), f => f!["kind"]!.ToString() == "ride_gap");
+        Assert.False(h.Store.GetMember("anna")!.WorkHours[0].FromHome); // nothing changes before review
+
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        var anna = h.Store.GetMember("anna")!;
+        Assert.True(anna.WorkHours[0].FromHome);
+        Assert.Equal(5, anna.WorkHours[0].Days.Count);
+        Assert.Empty(h.Day(tue).RideGaps());
+    }
+
+    [Fact]
+    public void Member_update_can_turn_driving_off_for_a_caregiver_and_rejects_bad_changes()
+    {
+        using var h = new Household();
+        var p = h.Call("propose_member_update", """{"member":"grandma","changes":{"can_drive":false}}""")["proposals"]![0]!;
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        Assert.False(h.Store.GetMember("grandma")!.CanDrive);
+
+        Assert.Throws<StoreException>(() => h.Call("propose_member_update", """{"member":"leo","changes":{"can_drive":true}}"""));
+        Assert.Throws<StoreException>(() => h.Call("propose_member_update", """{"member":"leo","changes":{"color":"#000"}}"""));
+    }
+
+    [Fact]
+    public void Settings_proposal_changes_allowed_settings_only()
+    {
+        using var h = new Household();
+        var p = h.Call("propose_settings", """{"changes":{"wfh_drive_minutes":30,"waking_start":"7:00"}}""")["proposals"]![0]!;
+        Assert.Equal("Change settings: wfh drive minutes, waking start", p["summary"]!.ToString());
+        Assert.Equal(20, h.Store.Settings.WfhDriveMinutes);
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        Assert.Equal(30, h.Store.Settings.WfhDriveMinutes);
+        Assert.Equal(new TimeOnly(7, 0), h.Store.Settings.WakingStart);
+
+        // The assistant can't grant itself auto-accept or change sign-in details.
+        Assert.Throws<StoreException>(() => h.Call("propose_settings", """{"changes":{"trusted_actions":["event_notes"]}}"""));
+        Assert.Throws<StoreException>(() => h.Call("propose_settings", """{"changes":{"public_url":"https://evil.example"}}"""));
+        Assert.Throws<StoreException>(() => h.Call("propose_settings", """{"changes":{"wfh_drive_minutes":-5}}"""));
+    }
+
+    [Fact]
     public void Proposals_carry_new_care_gaps_and_apply_on_accept()
     {
         using var h = new Household(work: false);

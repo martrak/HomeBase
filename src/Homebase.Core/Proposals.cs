@@ -11,6 +11,8 @@ public static class ProposalTypes
     public const string Place = "place";
     public const string Note = "note";
     public const string Member = "member";
+    public const string UpdateMember = "update_member";
+    public const string UpdateSettings = "update_settings";
 }
 
 public static class ProposalStatus
@@ -47,6 +49,8 @@ public sealed class Proposal
     public Place? Place { get; set; }
     public string? Note { get; set; }
     public Member? Member { get; set; }
+    /// <summary>update_member / update_settings: the changed fields' current values, for the before/after diff.</summary>
+    public JsonObject? BeforeValues { get; set; }
 
     /// <summary>What check_draft found: problems this proposal would create.</summary>
     public List<Problem> Problems { get; set; } = [];
@@ -216,10 +220,59 @@ public sealed class ProposalService(CalendarStore store)
                 p.Member.Id = "";
                 p.Summary = $"New {p.Member.Role.ToString().ToLowerInvariant()}: {p.Member.Name}";
                 break;
+            case ProposalTypes.UpdateMember:
+                {
+                    if (p.TargetId is null) throw new StoreException("Missing member.");
+                    var current = store.GetMember(p.TargetId) ?? throw new StoreException($"Unknown member '{p.TargetId}'.");
+                    if (p.Changes is null || p.Changes.Count == 0) throw new StoreException("No changes given.");
+                    foreach (var key in p.Changes.Select(c => c.Key))
+                        if (!MemberFields.Contains(key)) throw new StoreException($"Can't change '{key}' on a member.");
+                    store.ValidateMember(Patch(current, p.Changes));
+                    p.BeforeValues = Pick(current, p.Changes);
+                    p.Summary = $"Change {current.Name}: {string.Join(", ", p.Changes.Select(c => Label(c.Key)))}";
+                    break;
+                }
+            case ProposalTypes.UpdateSettings:
+                {
+                    if (p.Changes is null || p.Changes.Count == 0) throw new StoreException("No changes given.");
+                    foreach (var key in p.Changes.Select(c => c.Key))
+                        if (!SettingsFields.Contains(key)) throw new StoreException($"'{key}' isn't a setting the assistant can change.");
+                    var after = Patch(store.Settings, p.Changes);
+                    if (after.WfhDriveMinutes < 0 || after.TravelBufferMinutes < 0 || after.ImportantLeadDays < 1) throw new StoreException("Minutes can't be negative and lead days must be at least 1.");
+                    if (after.WakingEnd == after.WakingStart) throw new StoreException("Waking hours must not start and end at the same time.");
+                    p.BeforeValues = Pick(store.Settings, p.Changes);
+                    p.Summary = $"Change settings: {string.Join(", ", p.Changes.Select(c => Label(c.Key)))}";
+                    break;
+                }
             default:
                 throw new StoreException($"Unknown proposal type '{p.Type}'.");
         }
     }
+
+    /// <summary>Member fields (camelCase) the assistant may propose changing.</summary>
+    public static readonly HashSet<string> MemberFields = ["name", "role", "aliases", "birthday", "canDrive", "canStayAlone", "workHours"];
+
+    /// <summary>Household settings the assistant may propose changing. Not trusted actions, sign-in or assistant settings.</summary>
+    public static readonly HashSet<string> SettingsFields = ["wfhDriveMinutes", "travelBufferMinutes", "wakingStart", "wakingEnd", "allDayIsBusy", "importantCategories", "importantLeadDays"];
+
+    /// <summary>A copy of <paramref name="value"/> with camelCase <paramref name="changes"/> written over it.</summary>
+    public static T Patch<T>(T value, JsonObject changes)
+    {
+        var node = System.Text.Json.JsonSerializer.SerializeToNode(value, Json.Web)!.AsObject();
+        foreach (var (k, v) in changes) node[k] = v?.DeepClone();
+        try { return System.Text.Json.JsonSerializer.Deserialize<T>(node, Json.Web)!; }
+        catch (System.Text.Json.JsonException ex) { throw new StoreException($"Can't apply the change: {ex.Message}"); }
+    }
+
+    private static JsonObject Pick<T>(T value, JsonObject changes)
+    {
+        var node = System.Text.Json.JsonSerializer.SerializeToNode(value, Json.Web)!.AsObject();
+        var picked = new JsonObject();
+        foreach (var (k, _) in changes) picked[k] = node[k]?.DeepClone();
+        return picked;
+    }
+
+    private static string Label(string camel) => System.Text.RegularExpressions.Regex.Replace(camel, "([A-Z])", " $1").ToLowerInvariant();
 
     private static string Describe(DateTime start, bool allDay) => allDay ? $"{start:ddd d MMM}" : $"{start:ddd d MMM HH:mm}";
 
@@ -323,6 +376,16 @@ public sealed class ProposalService(CalendarStore store)
             case ProposalTypes.Member:
                 p.ResultId = store.SaveMember(Json.Clone(p.Member!), Actor.Assistant).Id;
                 break;
+            case ProposalTypes.UpdateMember:
+                {
+                    // Patch the member as they are now, so edits made since the proposal aren't undone.
+                    var current = store.GetMember(p.TargetId!) ?? throw new StoreException("That member no longer exists.");
+                    p.ResultId = store.SaveMember(Patch(current, p.Changes!), Actor.Assistant).Id;
+                    break;
+                }
+            case ProposalTypes.UpdateSettings:
+                store.SaveSettings(Patch(store.Settings, p.Changes!), Actor.Assistant);
+                break;
         }
     }
 
@@ -410,6 +473,12 @@ public sealed class ProposalService(CalendarStore store)
                     break;
             }
         }
+        // Member and settings changes affect every day; look at the next two weeks.
+        if (proposals.Any(p => p.Type is ProposalTypes.UpdateMember or ProposalTypes.UpdateSettings))
+        {
+            times.Add(store.Clock.Now.Date);
+            times.Add(store.Clock.Now.Date.AddDays(14));
+        }
         if (times.Count == 0) return (store.Clock.Now.Date, store.Clock.Now.Date.AddDays(1));
         return (times.Min().Date.AddDays(-1), times.Max().Date.AddDays(2));
     }
@@ -429,8 +498,16 @@ public sealed class ProposalService(CalendarStore store)
         var members = store.Members;
         var places = store.Places;
         var settings = store.Settings;
+        var afterMembers = members.ToList();
+        var afterSettings = settings;
+        foreach (var p in proposals)
+        {
+            if (p.Type == ProposalTypes.UpdateMember && p.Changes is not null && afterMembers.FindIndex(m => m.Id == p.TargetId) is var i and >= 0)
+                afterMembers[i] = Patch(afterMembers[i], p.Changes);
+            if (p.Type == ProposalTypes.UpdateSettings && p.Changes is not null) afterSettings = Patch(afterSettings, p.Changes);
+        }
         var beforeProblems = new Planner(members, places, settings, events, store.AcceptedGaps, from, to).Problems().Where(p => !p.Resolved).ToList();
-        var afterProblems = new Planner(members, places, settings, after, gaps, from, to).Problems().Where(p => !p.Resolved).ToList();
+        var afterProblems = new Planner(afterMembers, places, afterSettings, after, gaps, from, to).Problems().Where(p => !p.Resolved).ToList();
         var beforeKeys = beforeProblems.Select(p => p.Key).ToHashSet();
         var afterKeys = afterProblems.Select(p => p.Key).ToHashSet();
         return new DraftCheck(
