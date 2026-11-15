@@ -106,6 +106,7 @@ public sealed class Planner
     private readonly Dictionary<string, Place> _places;
     private readonly HouseholdSettings _settings;
     private readonly List<AcceptedGap> _gaps;
+    private readonly List<Holiday> _holidays;
     private readonly List<Occurrence> _occurrences;
     private readonly Dictionary<string, List<TimelineEntry>> _timelines = [];
     private readonly string _homeId;
@@ -113,10 +114,13 @@ public sealed class Planner
     public DateTime From { get; }
     public DateTime To { get; }
     public IReadOnlyList<Occurrence> Occurrences => _occurrences;
+    public IReadOnlyList<Holiday> Holidays => _holidays;
 
     public Planner(IEnumerable<Member> members, IEnumerable<Place> places, HouseholdSettings settings,
-        IEnumerable<CalendarEvent> events, IEnumerable<AcceptedGap> gaps, DateTime from, DateTime to)
+        IEnumerable<CalendarEvent> events, IEnumerable<AcceptedGap> gaps, DateTime from, DateTime to,
+        IEnumerable<Holiday>? holidays = null)
     {
+        _holidays = holidays?.ToList() ?? [];
         _members = members.ToDictionary(m => m.Id);
         _places = places.ToDictionary(p => p.Id);
         _settings = settings;
@@ -129,7 +133,24 @@ public sealed class Planner
     }
 
     public static Planner For(CalendarStore store, DateTime from, DateTime to, IEnumerable<CalendarEvent>? eventsOverride = null) =>
-        new(store.Members, store.Places, store.Settings, eventsOverride ?? store.Events, store.AcceptedGaps, from, to);
+        new(store.Members, store.Places, store.Settings, eventsOverride ?? store.Events, store.AcceptedGaps, from, to, store.Holidays);
+
+    // ------------------------------------------------------------------ holidays
+
+    /// <summary>The holiday that has this member off on this day, if any.</summary>
+    public Holiday? OffOn(string memberId, DateTime day) => _holidays.FirstOrDefault(h => h.Covers(day) && h.Off.Contains(memberId));
+
+    /// <summary>
+    /// A child who is off skips their repeating supervised events (school, after-school club) that day.
+    /// One-off events (a party, a match) still happen.
+    /// </summary>
+    public bool SkippedFor(Occurrence o, string memberId) =>
+        o.Event.Supervised && (o.Event.Recurrence is not null || o.Event.ParentId is not null)
+        && _members.TryGetValue(memberId, out var m) && m.Role == Role.Child
+        && OffOn(memberId, o.Start) is not null;
+
+    /// <summary>Children in the occurrence who are off for a holiday, so not going.</summary>
+    public List<string> OffFor(Occurrence o) => o.Event.Members.Where(id => SkippedFor(o, id)).ToList();
 
     public Member? Member(string id) => _members.GetValueOrDefault(id);
 
@@ -166,7 +187,7 @@ public sealed class Planner
     public List<TimelineEntry> Timeline(string memberId)
     {
         if (_timelines.TryGetValue(memberId, out var cached)) return cached;
-        var occs = _occurrences.Where(o => o.Event.Members.Contains(memberId) && CountsAsBusy(o)).OrderBy(o => o.Start).ToList();
+        var occs = _occurrences.Where(o => o.Event.Members.Contains(memberId) && CountsAsBusy(o) && !SkippedFor(o, memberId)).OrderBy(o => o.Start).ToList();
         var window = TimeSpan.FromMinutes(_settings.PreviousLocationWindowMinutes);
         var buffer = _settings.TravelBufferMinutes;
         var list = new List<TimelineEntry>();
@@ -249,8 +270,11 @@ public sealed class Planner
     {
         if (m.WorkHours.Count == 0) yield break;
         for (var day = From.Date.AddDays(-1); day <= To.Date.AddDays(1); day = day.AddDays(1))
+        {
+            if (OffOn(m.Id, day) is not null) continue; // a day off: no work hours
             foreach (var w in m.WorkHours.Where(w => w.Days.Contains(day.DayOfWeek) && !(skipFromHome && w.FromHome)))
                 yield return new Span(day + w.Start.ToTimeSpan(), day + w.End.ToTimeSpan());
+        }
     }
 
     /// <summary>Everything that makes the member busy: events with travel, driving trips and work hours.</summary>
@@ -322,7 +346,7 @@ public sealed class Planner
                 sources.Add(new(whole, $"with {Names(carers)} at {e.Title}"));
         }
         // All-day supervised or care events (e.g. camp entered as all day) still cover the child.
-        foreach (var o in _occurrences.Where(o => o.Event.AllDay && o.Event.Members.Contains(child.Id) && (o.Event.Supervised || o.Event.Kind == EventKind.Care)))
+        foreach (var o in _occurrences.Where(o => o.Event.AllDay && o.Event.Members.Contains(child.Id) && (o.Event.Supervised || o.Event.Kind == EventKind.Care) && !SkippedFor(o, child.Id)))
             sources.Add(new(new Span(o.Start, o.End), $"{o.Event.Title} (all day)"));
         return sources;
     }
@@ -411,7 +435,7 @@ public sealed class Planner
             var e = o.Event;
             if (IsHome(e) || (!e.HasLocation && !e.Supervised)) continue;
             if ((e.Transport ?? Transport.NeedsRide) != Transport.NeedsRide) continue;
-            var kids = e.Members.Where(id => _members.TryGetValue(id, out var m) && m.Role == Role.Child).ToList();
+            var kids = e.Members.Where(id => _members.TryGetValue(id, out var m) && m.Role == Role.Child && !SkippedFor(o, id)).ToList();
             if (kids.Count == 0) continue;
             var goingAlong = e.Members.Any(id => _members.TryGetValue(id, out var m) && m.Role is Role.Adult or Role.Caregiver && m.CanDrive);
             if (goingAlong) continue;

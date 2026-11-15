@@ -29,9 +29,12 @@ public static class ClaudeInstructions
           names and aliases from `get_context`. If you can't tell, ask, or propose with your best guess and
           list the guessed member in `uncertain_members`. If a person isn't in the household yet, ask about
           their role, `propose_member` first, and propose their events once the member is accepted.
-        - Repeating events (school, practice) use an RRULE. A no-school day is `propose_delete` on that
-          day's occurrence ID (scope occurrence), not a new event. Mark school, camp and coached practice
+        - Repeating events (school, practice) use an RRULE. Mark school, camp and coached practice
           `supervised`.
+        - Holidays and days off (Thanksgiving, winter break, a teacher work day, a parent's vacation day) are
+          `propose_holiday` with who is off, not deleted events. Kids who are off skip their repeating
+          supervised events; adults who are off have no work hours. A parent who still works is left out of
+          `off`. Ask who is off when it isn't obvious, and offer care plans for any gaps it creates.
         - Facts that should outlast this session go in the household notes via `propose_note`.
         - Member details (role, who can drive, work hours and whether they're worked from home) change via
           `propose_member_update`; household settings such as `wfh_drive_minutes` via `propose_settings`.

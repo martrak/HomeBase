@@ -406,6 +406,82 @@ public class QueryTests
     }
 }
 
+public class HolidayTests
+{
+    private static readonly DateOnly Mon = DateOnly.FromDateTime(Household.Monday);
+
+    [Fact]
+    public void Kids_off_school_while_parents_work_is_a_care_gap()
+    {
+        using var h = new Household(); // Steve and Anna work 9-17
+        h.School();
+        var before = Assert.Single(h.Day(Household.Monday).CareGaps());
+        Assert.Equal(Household.Monday.AddHours(15).AddMinutes(10), before.Start); // normally once they're home from school
+
+        h.Store.SaveHoliday(new Holiday { Name = "Teacher work day", Start = Mon, Off = ["mia", "leo"] }, Actor.User);
+        var planner = h.Day(Household.Monday);
+        var school = planner.Occurrences.First(o => o.Event.Title == "School" && o.Start.Date == Household.Monday);
+        Assert.Equal(["mia", "leo"], planner.OffFor(school));
+        var gap = Assert.Single(planner.CareGaps());
+        Assert.Equal(Household.Monday.AddHours(9), gap.Start);
+        Assert.Equal(Household.Monday.AddHours(17), gap.End);
+
+        // Tuesday is a normal school day.
+        Assert.Equal(Household.Monday.AddDays(1).AddHours(15).AddMinutes(10), Assert.Single(h.Day(Household.Monday.AddDays(1)).CareGaps()).Start);
+    }
+
+    [Fact]
+    public void A_parent_off_covers_the_kids_and_one_off_events_still_happen()
+    {
+        using var h = new Household();
+        h.School();
+        h.Add("Soccer match", ["mia"], Household.Monday.AddHours(10), Household.Monday.AddHours(11), e => { e.Supervised = true; e.PlaceId = "north-field"; });
+        h.Store.SaveHoliday(new Holiday { Name = "Thanksgiving", Start = Mon, End = Mon.AddDays(1), Off = ["mia", "leo", "steve"] }, Actor.User);
+
+        var planner = h.Day(Household.Monday);
+        Assert.Empty(planner.CareGaps()); // Steve is off work
+        Assert.Contains(planner.Timeline("mia"), t => t.Occurrence.Event.Title == "Soccer match");
+        Assert.DoesNotContain(planner.Timeline("mia"), t => t.Occurrence.Event.Title == "School");
+        Assert.DoesNotContain(planner.RideGaps(), r => r.Message.Contains("School"));
+        // Anna still works; Steve has no work hours on the holiday.
+        Assert.DoesNotContain(planner.Busy("steve"), b => b.Start.Date == Household.Monday);
+        Assert.Contains(planner.Busy("anna"), b => b.Start.Date == Household.Monday);
+    }
+
+    [Fact]
+    public void Assistant_proposes_holidays_with_the_gaps_they_cause()
+    {
+        using var h = new Household();
+        h.School();
+        var p = h.Call("propose_holiday", """{"name":"Teacher work day","start":"2026-11-17","off":["Mia","Leo"]}""")["proposals"]![0]!;
+        Assert.Equal("Holiday: Teacher work day, Tue 17 Nov (off: Mia, Leo)", p["summary"]!.ToString());
+        Assert.Contains(p["new_problems"]!.AsArray(), x => x!["kind"]!.ToString() == "care_gap");
+        Assert.Empty(h.Store.Holidays);
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        var holiday = Assert.Single(h.Store.Holidays);
+
+        // No 'off' given: every adult and child is off (not caregivers).
+        var all = h.Call("propose_holiday", """{"name":"Christmas","start":"2026-12-25"}""")["proposals"]![0]!;
+        Assert.Contains("off: Anna, Steve, Leo, Mia", all["summary"]!.ToString());
+
+        var context = h.Call("get_context");
+        Assert.Equal("Teacher work day", context["holidays"]![0]!["name"]!.ToString());
+        var del = h.Call("propose_delete_holiday", $$$"""{"holiday_id":"{{{holiday.Id}}}"}""")["proposals"]![0]!;
+        Assert.Contains(del["fixes"]!.AsArray(), x => x!["kind"]!.ToString() == "care_gap");
+    }
+
+    [Fact]
+    public void Holidays_can_be_undone()
+    {
+        using var h = new Household();
+        h.Store.SaveHoliday(new Holiday { Name = "Day off", Start = Mon, Off = ["steve"] }, Actor.User);
+        h.Store.Undo(h.Store.Changes().First().Seq, Actor.User);
+        Assert.Empty(h.Store.Holidays);
+        Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, End = Mon.AddDays(-1) }, Actor.User));
+        Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, Off = ["nobody"] }, Actor.User));
+    }
+}
+
 public class ProposalTests
 {
     [Fact]

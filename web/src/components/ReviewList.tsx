@@ -131,6 +131,12 @@ export function ReviewList({ proposals }: { proposals: Proposal[] }) {
           {p.type === 'member' && p.member && (
             <div className="muted">{p.member.role}{p.member.canDrive ? ' · can drive' : ''}{p.member.aliases.length ? ` · also called ${p.member.aliases.join(', ')}` : ''}{p.member.birthday ? ` · born ${p.member.birthday}` : ''}</div>
           )}
+          {p.type === 'holiday' && p.holiday && (
+            <div className="muted">Off: {p.holiday.off.length ? p.holiday.off.map((id) => app.member(id)?.name ?? id).join(', ') : 'nobody'}{(() => {
+              const working = app.boot.members.filter((m) => m.role === 'adult' && !p.holiday!.off.includes(m.id));
+              return working.length ? ` · still working: ${working.map((m) => m.name).join(', ')}` : '';
+            })()}</div>
+          )}
           {p.type === 'place' && p.place && <div className="muted">{p.place.address}{p.place.travelFromHome != null ? ` · ${p.place.travelFromHome} min from home` : ''}</div>}
           {p.sourceSnippet && <blockquote>{p.sourceSnippet}</blockquote>}
           <SourceThumb path={p.draft?.sourceRef} />

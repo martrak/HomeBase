@@ -23,6 +23,7 @@ public sealed class CalendarStore : IDisposable
     private readonly Dictionary<string, AcceptedGap> _gaps = [];
     private readonly Dictionary<string, Proposal> _proposals = [];
     private HouseholdSettings _settings = new();
+    private readonly Dictionary<string, Holiday> _holidays = [];
 
     public IClock Clock { get; }
     public string DataDirectory { get; }
@@ -76,6 +77,7 @@ public sealed class CalendarStore : IDisposable
                 case "place": var p = Json.Deserialize<Place>(json); _places[p.Id] = p; break;
                 case "event": var e = Json.Deserialize<CalendarEvent>(json); _events[e.Id] = e; break;
                 case "gap": var g = Json.Deserialize<AcceptedGap>(json); _gaps[g.Id] = g; break;
+                case "holiday": var hd = Json.Deserialize<Holiday>(json); _holidays[hd.Id] = hd; break;
                 case "proposal": var pr = Json.Deserialize<Proposal>(json); _proposals[pr.Id] = pr; break;
                 case "settings": _settings = Json.Deserialize<HouseholdSettings>(json); break;
             }
@@ -570,6 +572,57 @@ public sealed class CalendarStore : IDisposable
         Raise("gap");
     }
 
+    // ------------------------------------------------------------------ holidays
+
+    public IReadOnlyList<Holiday> Holidays { get { lock (_gate) return _holidays.Values.OrderBy(h => h.Start).Select(Json.Clone).ToList(); } }
+
+    public Holiday? GetHoliday(string id) { lock (_gate) return _holidays.TryGetValue(id, out var h) ? Json.Clone(h) : null; }
+
+    public void ValidateHoliday(Holiday h)
+    {
+        lock (_gate)
+        {
+            h.Name = h.Name.Trim();
+            if (h.Name.Length == 0) throw new StoreException("A holiday needs a name.");
+            if (h.End == default) h.End = h.Start;
+            if (h.End < h.Start) throw new StoreException("A holiday must end on or after its first day.");
+            if (h.End.DayNumber - h.Start.DayNumber > 120) throw new StoreException("A holiday can be at most 120 days long.");
+            h.Off = h.Off.Distinct().ToList();
+            foreach (var id in h.Off)
+                if (!_members.ContainsKey(id)) throw new StoreException($"Unknown member '{id}'.");
+        }
+    }
+
+    public Holiday SaveHoliday(Holiday holiday, Actor actor)
+    {
+        ValidateHoliday(holiday);
+        Holiday saved;
+        lock (_gate)
+        {
+            var isNew = string.IsNullOrEmpty(holiday.Id) || !_holidays.ContainsKey(holiday.Id);
+            if (string.IsNullOrEmpty(holiday.Id)) holiday.Id = RandomId("h_");
+            _holidays.TryGetValue(holiday.Id, out var before);
+            saved = Json.Clone(holiday);
+            _holidays[saved.Id] = saved;
+            Put("holiday", saved.Id, saved);
+            var when = saved.Start == saved.End ? $"{saved.Start:ddd d MMM}" : $"{saved.Start:ddd d MMM}-{saved.End:ddd d MMM}";
+            Log(actor, "holiday", saved.Id, isNew ? "create" : "update", isNew ? $"Added holiday {saved.Name}, {when}" : $"Updated holiday {saved.Name}, {when}", before, saved);
+        }
+        Raise("holiday");
+        return Json.Clone(saved);
+    }
+
+    public void DeleteHoliday(string id, Actor actor)
+    {
+        lock (_gate)
+        {
+            if (!_holidays.Remove(id, out var h)) throw new StoreException($"Unknown holiday '{id}'.");
+            Remove("holiday", id);
+            Log(actor, "holiday", id, "delete", $"Removed holiday {h.Name}", h, null);
+        }
+        Raise("holiday");
+    }
+
     // ------------------------------------------------------------------ proposals (no change log; their outcomes are logged)
 
     public IReadOnlyList<Proposal> Proposals { get { lock (_gate) return _proposals.Values.OrderBy(p => p.CreatedAt).Select(Json.Clone).ToList(); } }
@@ -637,6 +690,7 @@ public sealed class CalendarStore : IDisposable
                 case "member": Restore(_members, "member", c, actor); break;
                 case "place": Restore(_places, "place", c, actor); break;
                 case "gap": Restore(_gaps, "gap", c, actor); break;
+                case "holiday": Restore(_holidays, "holiday", c, actor); break;
                 case "notes":
                     var before = c.Before is null ? "" : JsonSerializer.Deserialize<string>(c.Before) ?? "";
                     var now = File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : "";

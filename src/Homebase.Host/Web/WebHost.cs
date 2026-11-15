@@ -253,6 +253,7 @@ public sealed partial class WebHost : IAsyncDisposable
             travelIn = travel?.TravelIn ?? 0,
             travelOut = travel?.TravelOut ?? 0,
             travelUnknown = travel?.TravelUnknown ?? false,
+            holidayOff = planner.OffFor(o),
         };
     }
 
@@ -295,6 +296,7 @@ public sealed partial class WebHost : IAsyncDisposable
                 ghosts,
                 problems = planner.Problems(),
                 important = planner.ImportantDates(_store.Clock.Now),
+                holidays = planner.Holidays.Where(h => h.End >= DateOnly.FromDateTime(f) && h.Start < DateOnly.FromDateTime(t)).ToList(),
             });
         });
 
@@ -317,6 +319,9 @@ public sealed partial class WebHost : IAsyncDisposable
         app.MapGet("/api/members", () => Ok(_store.Members));
         app.MapPost("/api/members", async (HttpContext ctx, CancellationToken _) => Ok(_store.SaveMember(await ReadJson<Member>(ctx), Actor.User)));
         app.MapDelete("/api/members/{id}", (string id) => { _store.DeleteMember(id, Actor.User); return Results.NoContent(); });
+        app.MapGet("/api/holidays", () => Ok(_store.Holidays));
+        app.MapPost("/api/holidays", async (HttpContext ctx, CancellationToken _) => Ok(_store.SaveHoliday(await ReadJson<Holiday>(ctx), Actor.User)));
+        app.MapDelete("/api/holidays/{id}", (string id) => { _store.DeleteHoliday(id, Actor.User); return Results.NoContent(); });
         app.MapGet("/api/places", () => Ok(_store.Places));
         app.MapPost("/api/places", async (HttpContext ctx, CancellationToken _) => Ok(_store.SavePlace(await ReadJson<Place>(ctx), Actor.User)));
         app.MapDelete("/api/places/{id}", (string id) => { _store.DeletePlace(id, Actor.User); return Results.NoContent(); });

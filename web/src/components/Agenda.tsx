@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, type Agenda as AgendaData, type Occ, type Problem, type Today } from '../api';
+import { api, type Agenda as AgendaData, type Holiday, type Occ, type Problem, type Today } from '../api';
 import { errorText, useApp } from '../state';
 import { addDays, dateKey, dayLabel, isoWeek, longDayLabel, monthLabel, overlapsDay, parse, range, relativeDays, startOfDay, timeStr } from '../time';
 import { MemberChips } from './Chips';
+import { HolidaySheet } from './HolidaySheet';
 import { problemPrompt } from '../App';
+import { dismissSuggestion, dismissedSuggestions, usHolidays } from '../holidays';
 
 type Item =
   | { type: 'event'; key: string; sort: number; occ: Occ; ghost?: string; removed?: string }
@@ -30,6 +32,8 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
   const [highlight, setHighlight] = useState<{ ids: Set<string>; slots: { start: string; end: string }[] }>({ ids: new Set(), slots: [] });
   const [pendingScroll, setPendingScroll] = useState<string | null>(dateKey(today));
   const [todayInfo, setTodayInfo] = useState<Today | null>(null);
+  const [holidayEdit, setHolidayEdit] = useState<Partial<Holiday> | null>(null);
+  const [dismissed, setDismissed] = useState(dismissedSuggestions);
   const scroller = useRef<HTMLDivElement>(null);
   const dayRefs = useRef(new Map<string, HTMLElement>());
   const keepScroll = useRef<number | null>(null);
@@ -154,6 +158,15 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
     return items.sort((a, b) => a.sort - b.sort);
   };
 
+  const holidaysFor = (key: string) => (data?.holidays ?? []).filter((h) => h.start <= key && h.end >= key);
+
+  // US holidays not yet entered, offered as a one-tap suggestion on their day.
+  const suggestions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (let y = from.getFullYear(); y <= to.getFullYear(); y++) for (const s of usHolidays(y)) map.set(s.date, s.name);
+    return map;
+  }, [from, to]);
+
   const importantFor = (day: Date) => (data?.important ?? []).filter((d) => dateKey(parse(d.date)) === dateKey(day) && d.kind === 'birthday');
 
   const highlightSlot = (start: string, end: string) =>
@@ -202,8 +215,10 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
           const key = dateKey(day);
           const items = itemsFor(day);
           const birthdays = importantFor(day);
+          const holidays = holidaysFor(key);
+          const suggestion = holidays.length === 0 && !dismissed.has(key) && day >= today ? suggestions.get(key) : undefined;
           const hasProblem = items.some((i) => i.type === 'problem' && !i.problem.resolved);
-          const empty = items.length === 0 && birthdays.length === 0;
+          const empty = items.length === 0 && birthdays.length === 0 && holidays.length === 0;
           const isToday = key === dateKey(today);
           if (!isToday && ((problemsOnly && !hasProblem) || (hideEmpty && empty))) return null;
           const month = day.getMonth();
@@ -218,8 +233,18 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
               <h3 className="day-head" onClick={() => app.openSheet({ mode: 'new', draft: { start: `${key}T09:00:00` } })} title="Add an event on this day">
                 <span>{isToday ? `Today · ${longDayLabel(day)}` : dayLabel(day)}</span>
                 {birthdays.map((b) => <span key={b.title} className="bday">🎂 {b.title}</span>)}
-                {empty && <span className="nothing">nothing planned</span>}
+                {empty && !suggestion && <span className="nothing">nothing planned</span>}
+                <button className="day-off-btn" title="Add a holiday or day off"
+                  onClick={(e) => { e.stopPropagation(); setHolidayEdit({ start: key, end: key }); }}>+ Day off</button>
               </h3>
+              {holidays.map((h) => <HolidayBand key={h.id} holiday={h} onEdit={() => setHolidayEdit(h)} />)}
+              {suggestion && (
+                <div className="holiday-suggest">
+                  <span>🗓 {suggestion}</span>
+                  <button className="btn small" onClick={() => setHolidayEdit({ name: suggestion, start: key, end: key })}>Add as day off…</button>
+                  <button className="link small" onClick={() => { dismissSuggestion(key); setDismissed(dismissedSuggestions()); }}>Not off</button>
+                </div>
+              )}
               {items.map((item) => {
                 if (item.type === 'event') return (
                   <EventRow key={item.key} occ={item.occ} ghost={item.ghost} removed={item.removed}
@@ -239,6 +264,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
             </section>
           );
         })}
+        {holidayEdit && <HolidaySheet holiday={holidayEdit} onClose={() => setHolidayEdit(null)} />}
         <div className="more">{loading ? 'Loading…' : (to.getTime() - from.getTime()) / 86400000 >= 380 ? 'Use the date picker to go further.' : ''}</div>
       </div>
     </div>
@@ -285,10 +311,31 @@ function TodayStrip({ info, onJump }: { info: Today | null; onJump: (date: strin
   );
 }
 
+function HolidayBand({ holiday: h, onEdit }: { holiday: Holiday; onEdit: () => void }) {
+  const app = useApp();
+  const family = app.boot.members.filter((m) => m.role !== 'caregiver');
+  const off = family.filter((m) => h.off.includes(m.id));
+  const working = family.filter((m) => m.role === 'adult' && !h.off.includes(m.id));
+  const multi = h.start !== h.end;
+  return (
+    <div className="holiday-band" onClick={onEdit} title="Edit who's off">
+      <span className="holiday-name">🏖 {h.name}{multi && <span className="muted"> · {dayLabel(parse(h.start))} – {dayLabel(parse(h.end))}</span>}</span>
+      <span className="holiday-who">
+        {off.length > 0 ? <>off: <MemberChips ids={off.map((m) => m.id)} /></> : <span className="muted">nobody off</span>}
+        {working.length > 0 && <span className="muted"> · working: {working.map((m) => m.name).join(', ')}</span>}
+      </span>
+    </div>
+  );
+}
+
 function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: Occ; ghost?: string; removed?: string; conflict: boolean; highlighted: boolean }) {
   const app = useApp();
   const time = occ.allDay ? range(occ.start, occ.end, true) : range(occ.start, occ.end);
-  const cls = ['event', ghost ? 'ghost' : '', removed ? 'removed' : '', highlighted ? 'hl' : '', occ.kind === 'care' ? 'care' : ''].join(' ');
+  const off = occ.holidayOff ?? [];
+  const kidsGoing = occ.members.filter((m) => app.member(m)?.role === 'child' && !off.includes(m));
+  // Everyone it was for is off: show it as not happening (it isn't deleted; it's back once the holiday ends).
+  const skipped = off.length > 0 && kidsGoing.length === 0;
+  const cls = ['event', ghost ? 'ghost' : '', removed ? 'removed' : '', skipped ? 'skipped' : '', highlighted ? 'hl' : '', occ.kind === 'care' ? 'care' : ''].join(' ');
   const open = () => {
     if (ghost || removed) { app.showAssistant(); return; }
     app.openSheet({ mode: 'edit', occurrence: occ });
@@ -308,6 +355,8 @@ function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: Occ; gh
           {conflict && <span className="warn-icon" title="Conflict">⚠</span>}
           {ghost && <span className="tag proposed">proposed</span>}
           {removed && <span className="tag proposed">proposed delete</span>}
+          {skipped && <span className="tag off">off for holiday</span>}
+          {!skipped && off.length > 0 && <span className="tag off">{off.map((id) => app.member(id)?.name ?? id).join(', ')} off</span>}
         </div>
         <div className="ev-meta">
           <MemberChips ids={occ.members} />

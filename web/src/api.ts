@@ -33,6 +33,8 @@ export interface Occ {
   kidsAlong: boolean; important: boolean; category?: string | null; notes?: string | null; recurring: boolean;
   transport?: TransportMode | null; driverOut?: string | null; driverBack?: string | null; source: string;
   leaveBy?: string | null; travelIn: number; travelOut: number; travelUnknown: boolean;
+  /** Children in this event who are off for a holiday, so not going. */
+  holidayOff?: string[];
 }
 
 export interface Problem {
@@ -45,7 +47,10 @@ export interface ImportantDate { date: string; title: string; kind: string; memb
 
 export interface Ghost { proposalId: string; change: 'add' | 'remove'; occurrence: Occ }
 
-export interface Agenda { from: string; to: string; occurrences: Occ[]; ghosts: Ghost[]; problems: Problem[]; important: ImportantDate[] }
+export interface Agenda { from: string; to: string; occurrences: Occ[]; ghosts: Ghost[]; problems: Problem[]; important: ImportantDate[]; holidays: Holiday[] }
+
+/** A holiday or day off. start/end are YYYY-MM-DD, end inclusive. */
+export interface Holiday { id: string; name: string; start: string; end: string; off: string[] }
 
 export interface Today { now: string; today: Occ[]; important: ImportantDate[]; problems: Problem[] }
 
@@ -61,7 +66,7 @@ export interface Proposal {
   summary: string; draft?: CalendarEvent | null; targetId?: string | null; scope: string; changes?: Record<string, unknown> | null;
   before?: CalendarEvent | null; targetStart?: string | null; gap?: { children: string[]; start: string; end: string; note: string } | null;
   place?: Place | null; note?: string | null; member?: Member | null; problems: Problem[]; fixes: Problem[];
-  uncertainMembers: string[]; beforeValues?: Record<string, unknown> | null; confidence?: string | null; sourceSnippet?: string | null; reason?: string | null; resultId?: string | null;
+  uncertainMembers: string[]; beforeValues?: Record<string, unknown> | null; holiday?: Holiday | null; confidence?: string | null; sourceSnippet?: string | null; reason?: string | null; resultId?: string | null;
 }
 
 export interface ChangeEntry { seq: number; at: string; actor: 'user' | 'assistant'; entity: string; entityId: string; action: string; summary: string; undone: boolean }
@@ -103,6 +108,8 @@ export const api = {
   saveMember: (m: Partial<Member>) => request<Member>('POST', '/api/members', m),
   deleteMember: (id: string) => request<void>('DELETE', `/api/members/${encodeURIComponent(id)}`),
   savePlace: (p: Partial<Place>) => request<Place>('POST', '/api/places', p),
+  saveHoliday: (h: Holiday) => request<Holiday>('POST', '/api/holidays', h),
+  deleteHoliday: (id: string) => request<void>('DELETE', `/api/holidays/${encodeURIComponent(id)}`),
   deletePlace: (id: string) => request<void>('DELETE', `/api/places/${encodeURIComponent(id)}`),
 
   getEvent: (id: string) => request<CalendarEvent>('GET', `/api/events/${encodeURIComponent(id)}`),

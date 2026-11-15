@@ -203,6 +203,19 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                     ["important_lead_days"] = Int("Days ahead to show important dates"),
                 }),
             }, "changes"), ProposeSettings),
+        new("list_holidays", "Holidays and days off in a range (default: the next year), with who is off.",
+            Obj(Range()), ListHolidays),
+        new("propose_holiday", "Propose a holiday or day off (one day or a range), or change one (pass holiday_id). Members in 'off' are off: their work hours don't apply and children skip their repeating supervised events (school, clubs). Anyone not listed carries on as normal, so a parent who still works is simply left out. If 'off' is omitted, every adult and child is off. Ask if it isn't clear who is off. Comes back with the care and ride gaps it creates or fixes (e.g. kids off school while both parents work).",
+            Obj(new JsonObject
+            {
+                ["holiday_id"] = Str("To change an existing holiday"),
+                ["name"] = Str("e.g. Thanksgiving, Winter break, Teacher work day"),
+                ["start"] = Str("First day off, YYYY-MM-DD"),
+                ["end"] = Str("Last day off, YYYY-MM-DD (default: same as start)"),
+                ["off"] = StrArr("Members who are off (IDs, names or aliases; 'the kids' style groups must be listed out)"),
+            }, "name", "start"), ProposeHoliday),
+        new("propose_delete_holiday", "Propose removing a holiday.",
+            Obj(new JsonObject { ["holiday_id"] = Str("Holiday ID") }, "holiday_id"), a => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.DeleteHoliday, TargetId = S(a, "holiday_id") }]))),
         new("list_proposals", "Proposals and their status: pending, accepted, rejected, auto_accepted, expired, withdrawn, failed. Default: the last 50.",
             Obj(new JsonObject { ["status"] = Str("Only this status") }), ListProposals),
         new("withdraw_proposal", "Cancel one of your own pending proposals.",
@@ -251,6 +264,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         if (e.DriverOut is not null) j["driver_out"] = e.DriverOut;
         if (e.DriverBack is not null) j["driver_back"] = e.DriverBack;
         if (!string.IsNullOrEmpty(e.Notes)) j["notes"] = e.Notes;
+        if (planner?.OffFor(o) is { Count: > 0 } off) j["skipped_for_holiday"] = new JsonArray(off.Select(id => (JsonNode)id).ToArray());
         if (planner?.TravelFor(o) is { } travel && (travel.TravelIn > 0 || travel.TravelUnknown))
         {
             j["leave_by"] = t.Format(travel.BusyStart);
@@ -350,6 +364,8 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             ["all_day_is_busy"] = s.AllDayIsBusy,
             ["always_important_categories"] = new JsonArray(s.ImportantCategories.Select(c => (JsonNode)c).ToArray()),
             ["auto_accepted_actions"] = new JsonArray(s.TrustedActions.Select(c => (JsonNode)c).ToArray()),
+            ["holidays"] = new JsonArray(store.Holidays.Where(h => h.End >= DateOnly.FromDateTime(now) && h.Start <= DateOnly.FromDateTime(now.AddDays(180)))
+                .Select(h => (JsonNode)HolidayJson(h)).ToArray()),
             ["pending_proposals"] = proposals.List(ProposalStatus.Pending).Count,
             ["notes"] = store.Notes,
         });
@@ -728,6 +744,40 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             changes[camel] = camel is "wakingStart" or "wakingEnd" ? Clock(value, key) : value?.DeepClone();
         }
         return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.UpdateSettings, Changes = changes }]));
+    }
+
+    private static JsonObject HolidayJson(Holiday h) => new()
+    {
+        ["holiday_id"] = h.Id,
+        ["name"] = h.Name,
+        ["start"] = h.Start.ToString("yyyy-MM-dd"),
+        ["end"] = h.End.ToString("yyyy-MM-dd"),
+        ["off"] = new JsonArray(h.Off.Select(id => (JsonNode)id).ToArray()),
+    };
+
+    private string ListHolidays(JsonObject a)
+    {
+        var (from, to) = a["from"] is null && a["to"] is null ? (store.Clock.Now.Date, store.Clock.Now.Date.AddYears(1)) : Reader.ReadRange(a);
+        var list = store.Holidays.Where(h => h.End >= DateOnly.FromDateTime(from) && h.Start < DateOnly.FromDateTime(to)).Select(h => (JsonNode)HolidayJson(h)).ToArray();
+        return Out(new JsonObject { ["holidays"] = new JsonArray(list) });
+    }
+
+    private string ProposeHoliday(JsonObject a)
+    {
+        static DateOnly Day(string? s, string name) =>
+            DateOnly.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : throw new StoreException($"'{name}' must be a date like 2026-11-26.");
+        var start = Day(S(a, "start"), "start");
+        var h = new Holiday
+        {
+            Id = S(a, "holiday_id") ?? "",
+            Name = S(a, "name") ?? "",
+            Start = start,
+            End = S(a, "end") is { } e ? Day(e, "end") : start,
+            Off = a["off"] is null
+                ? store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToList()
+                : Reader.ResolveMembers(a["off"]),
+        };
+        return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Holiday, Holiday = h }]));
     }
 
     private string ListProposals(JsonObject a)

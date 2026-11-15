@@ -93,6 +93,23 @@ public sealed class AcceptedGap
     public string Note { get; set; } = "";
 }
 
+/// <summary>
+/// A holiday or day off, over one or more whole days. Members in <see cref="Off"/> are off: their work hours
+/// don't apply, and children skip their repeating supervised events (school, clubs). Anyone not listed carries
+/// on as normal.
+/// </summary>
+public sealed class Holiday
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public DateOnly Start { get; set; }
+    /// <summary>Last day off, inclusive.</summary>
+    public DateOnly End { get; set; }
+    public List<string> Off { get; set; } = [];
+
+    public bool Covers(DateTime day) => DateOnly.FromDateTime(day) >= Start && DateOnly.FromDateTime(day) <= End;
+}
+
 public sealed class HouseholdSettings
 {
     public string HouseholdName { get; set; } = "Our family";

@@ -13,6 +13,8 @@ public static class ProposalTypes
     public const string Member = "member";
     public const string UpdateMember = "update_member";
     public const string UpdateSettings = "update_settings";
+    public const string Holiday = "holiday";
+    public const string DeleteHoliday = "delete_holiday";
 }
 
 public static class ProposalStatus
@@ -51,6 +53,8 @@ public sealed class Proposal
     public Member? Member { get; set; }
     /// <summary>update_member / update_settings: the changed fields' current values, for the before/after diff.</summary>
     public JsonObject? BeforeValues { get; set; }
+    /// <summary>holiday: the holiday to add, or (with an Id) the new version of an existing one.</summary>
+    public Holiday? Holiday { get; set; }
 
     /// <summary>What check_draft found: problems this proposal would create.</summary>
     public List<Problem> Problems { get; set; } = [];
@@ -244,6 +248,24 @@ public sealed class ProposalService(CalendarStore store)
                     p.Summary = $"Change settings: {string.Join(", ", p.Changes.Select(c => Label(c.Key)))}";
                     break;
                 }
+            case ProposalTypes.Holiday:
+                {
+                    if (p.Holiday is null) throw new StoreException("Missing holiday.");
+                    store.ValidateHoliday(p.Holiday);
+                    var existing = string.IsNullOrEmpty(p.Holiday.Id) ? null : store.GetHoliday(p.Holiday.Id) ?? throw new StoreException($"Unknown holiday '{p.Holiday.Id}'.");
+                    var when = p.Holiday.Start == p.Holiday.End ? $"{p.Holiday.Start:ddd d MMM}" : $"{p.Holiday.Start:ddd d MMM}-{p.Holiday.End:ddd d MMM}";
+                    var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
+                    var off = p.Holiday.Off.Count == 0 ? "nobody off" : "off: " + string.Join(", ", p.Holiday.Off.Select(id => members.GetValueOrDefault(id, id)));
+                    p.Summary = $"{(existing is null ? "Holiday" : "Change holiday")}: {p.Holiday.Name}, {when} ({off})";
+                    p.TargetStart = p.Holiday.Start.ToDateTime(TimeOnly.MinValue);
+                    break;
+                }
+            case ProposalTypes.DeleteHoliday:
+                {
+                    var h = (p.TargetId is null ? null : store.GetHoliday(p.TargetId)) ?? throw new StoreException($"Unknown holiday '{p.TargetId}'.");
+                    p.Summary = $"Remove holiday: {h.Name}, {h.Start:ddd d MMM}";
+                    break;
+                }
             default:
                 throw new StoreException($"Unknown proposal type '{p.Type}'.");
         }
@@ -386,6 +408,12 @@ public sealed class ProposalService(CalendarStore store)
             case ProposalTypes.UpdateSettings:
                 store.SaveSettings(Patch(store.Settings, p.Changes!), Actor.Assistant);
                 break;
+            case ProposalTypes.Holiday:
+                p.ResultId = store.SaveHoliday(Json.Clone(p.Holiday!), Actor.Assistant).Id;
+                break;
+            case ProposalTypes.DeleteHoliday:
+                store.DeleteHoliday(p.TargetId!, Actor.Assistant);
+                break;
         }
     }
 
@@ -471,6 +499,19 @@ public sealed class ProposalService(CalendarStore store)
                     times.Add(p.Gap.Start);
                     times.Add(p.Gap.End);
                     break;
+                case ProposalTypes.Holiday when p.Holiday is not null:
+                    times.Add(p.Holiday.Start.ToDateTime(TimeOnly.MinValue));
+                    times.Add(p.Holiday.End.ToDateTime(TimeOnly.MinValue).AddDays(1));
+                    if (p.Holiday.Id != "" && store.GetHoliday(p.Holiday.Id) is { } old)
+                    {
+                        times.Add(old.Start.ToDateTime(TimeOnly.MinValue));
+                        times.Add(old.End.ToDateTime(TimeOnly.MinValue).AddDays(1));
+                    }
+                    break;
+                case ProposalTypes.DeleteHoliday when p.TargetId is not null && store.GetHoliday(p.TargetId) is { } gone:
+                    times.Add(gone.Start.ToDateTime(TimeOnly.MinValue));
+                    times.Add(gone.End.ToDateTime(TimeOnly.MinValue).AddDays(1));
+                    break;
             }
         }
         // Member and settings changes affect every day; look at the next two weeks.
@@ -506,8 +547,19 @@ public sealed class ProposalService(CalendarStore store)
                 afterMembers[i] = Patch(afterMembers[i], p.Changes);
             if (p.Type == ProposalTypes.UpdateSettings && p.Changes is not null) afterSettings = Patch(afterSettings, p.Changes);
         }
-        var beforeProblems = new Planner(members, places, settings, events, store.AcceptedGaps, from, to).Problems().Where(p => !p.Resolved).ToList();
-        var afterProblems = new Planner(afterMembers, places, afterSettings, after, gaps, from, to).Problems().Where(p => !p.Resolved).ToList();
+        var holidays = store.Holidays.ToList();
+        var afterHolidays = holidays.ToList();
+        foreach (var p in proposals)
+        {
+            if (p.Type == ProposalTypes.Holiday && p.Holiday is not null)
+            {
+                afterHolidays.RemoveAll(h => h.Id == p.Holiday.Id && p.Holiday.Id != "");
+                afterHolidays.Add(p.Holiday);
+            }
+            if (p.Type == ProposalTypes.DeleteHoliday) afterHolidays.RemoveAll(h => h.Id == p.TargetId);
+        }
+        var beforeProblems = new Planner(members, places, settings, events, store.AcceptedGaps, from, to, holidays).Problems().Where(p => !p.Resolved).ToList();
+        var afterProblems = new Planner(afterMembers, places, afterSettings, after, gaps, from, to, afterHolidays).Problems().Where(p => !p.Resolved).ToList();
         var beforeKeys = beforeProblems.Select(p => p.Key).ToHashSet();
         var afterKeys = afterProblems.Select(p => p.Key).ToHashSet();
         return new DraftCheck(
