@@ -1,13 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { clockLabel, fromMinutes, suggestTimes, toMinutes } from '../time';
-
-function lengthLabel(mins: number): string {
-  if (mins < 60) return `${mins} min`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m ? `${h} hr ${m} min` : `${h} hr${h === 1 ? '' : 's'}`;
-}
+import { clockLabel, durationLabel, fromMinutes, suggestTimes, toMinutes } from '../time';
 
 interface Option { v: string; label: string; hint?: string }
 
@@ -40,7 +33,7 @@ export function TimeInput({ value, onChange, required, className, from, step = 1
   useEffect(() => { setText(clockLabel(value)); setTyped(false); setError(null); }, [value]);
   useEffect(() => { input.current?.setCustomValidity(error ?? ''); }, [error]);
 
-  const hint = (v: string) => (from ? lengthLabel((toMinutes(v) - toMinutes(from) + 1440) % 1440 || 1440) : undefined);
+  const hint = (v: string) => (from ? durationLabel((toMinutes(v) - toMinutes(from) + 1440) % 1440 || 1440, 'long') : undefined);
 
   const all = useMemo<Option[]>(() => {
     const out: Option[] = [];

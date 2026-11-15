@@ -26,6 +26,14 @@ export function timeStr(d: Date, withPeriod = true): string {
 /** Display form of an "HH:mm" value. */
 export const clockLabel = (v: string) => (v ? timeStr(parse(`2000-01-01T${v}`)) : '');
 
+/** A length of time: "1h 30m" (short, beside the length chips) or "1 hr 30 min" (long, in the time list). */
+export function durationLabel(mins: number, style: 'short' | 'long' = 'short'): string {
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  if (style === 'long') return !h ? `${m} min` : m ? `${h} hr ${m} min` : `${h} hr${h === 1 ? '' : 's'}`;
+  return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
+}
+
 export const toMinutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
 export const fromMinutes = (m: number) => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`;
 

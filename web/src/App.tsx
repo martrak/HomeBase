@@ -3,7 +3,7 @@ import { api, ApiError, type Bootstrap } from './api';
 import { AppContext, errorText, type SheetRequest } from './state';
 import { Agenda } from './components/agenda/Agenda';
 import { AssistantPane } from './components/AssistantPane';
-import { EventSheet } from './components/EventSheet';
+import { EventSheet } from './components/event-sheet/EventSheet';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Onboarding } from './components/Onboarding';
 import { Splitter, useStoredWidth } from './components/Splitter';
