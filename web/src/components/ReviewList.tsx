@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, type CalendarEvent, type Problem, type Proposal } from '../api';
 import { errorText, useApp } from '../state';
-import { clockLabel, parse, range, shortDate, timeStr } from '../time';
+import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
 import { MemberChips } from './Chips';
 
 const statusLabel: Record<string, string> = {
@@ -35,12 +35,12 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
   );
 }
 
-const dayShort: Record<string, string> = { monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu', friday: 'Fri', saturday: 'Sat', sunday: 'Sun' };
+const dayAbbr = new Map(dayNames.map((d) => [d.key, d.abbr]));
 
 function workHoursText(v: unknown): string {
   if (!Array.isArray(v) || v.length === 0) return 'none';
   return v.map((w: { days: string[]; start: string; end: string; fromHome?: boolean }) =>
-    `${w.days.map((d) => dayShort[d] ?? d).join(', ')} ${clockLabel(w.start.slice(0, 5))}–${clockLabel(w.end.slice(0, 5))}${w.fromHome ? ' (from home)' : ''}`).join('; ');
+    `${w.days.map((d) => dayAbbr.get(d) ?? d).join(', ')} ${clockLabel(w.start.slice(0, 5))}–${clockLabel(w.end.slice(0, 5))}${w.fromHome ? ' (from home)' : ''}`).join('; ');
 }
 
 const fieldLabel = (k: string) => k.replace(/([A-Z])/g, ' $1').toLowerCase();

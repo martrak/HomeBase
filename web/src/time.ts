@@ -155,7 +155,9 @@ export function relativeDays(n: number): string {
   return `in ${n} days`;
 }
 
-export const dayNames: { key: string; short: string }[] = [
-  { key: 'monday', short: 'Mo' }, { key: 'tuesday', short: 'Tu' }, { key: 'wednesday', short: 'We' },
-  { key: 'thursday', short: 'Th' }, { key: 'friday', short: 'Fr' }, { key: 'saturday', short: 'Sa' }, { key: 'sunday', short: 'Su' },
+/** Weekdays from Monday: `short` for day pickers ("Mo"), `abbr` in text ("Mon"). */
+export const dayNames: { key: string; short: string; abbr: string }[] = [
+  { key: 'monday', short: 'Mo', abbr: 'Mon' }, { key: 'tuesday', short: 'Tu', abbr: 'Tue' }, { key: 'wednesday', short: 'We', abbr: 'Wed' },
+  { key: 'thursday', short: 'Th', abbr: 'Thu' }, { key: 'friday', short: 'Fr', abbr: 'Fri' }, { key: 'saturday', short: 'Sa', abbr: 'Sat' },
+  { key: 'sunday', short: 'Su', abbr: 'Sun' },
 ];

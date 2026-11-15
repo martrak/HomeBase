@@ -4,7 +4,7 @@ import { AppContext, errorText, type SheetRequest } from './state';
 import { Agenda } from './components/agenda/Agenda';
 import { AssistantPane } from './components/AssistantPane';
 import { EventSheet } from './components/event-sheet/EventSheet';
-import { SettingsDialog } from './components/SettingsDialog';
+import { SettingsDialog } from './components/settings/SettingsDialog';
 import { Onboarding } from './components/Onboarding';
 import { Splitter, useStoredWidth } from './components/Splitter';
 import { Toasts, useToasts } from './components/Toasts';
