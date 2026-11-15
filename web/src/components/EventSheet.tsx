@@ -102,6 +102,8 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => (f ? { ...f, [k]: v } : f));
   const hasChild = form.members.some((m) => children.has(m));
   const hasLocation = form.location !== '' && form.location !== 'home';
+  // Kids need rides to events away from home; supervised ones (school, practice) even when no place is set.
+  const needsRides = hasChild && form.location !== 'home' && (hasLocation || form.supervised);
 
   const duration = form.allDay ? null
     : (parse(`${form.endDate || form.date}T${form.endTime}:00`).getTime() - parse(`${form.date}T${form.startTime}:00`).getTime()) / 60000;
@@ -133,10 +135,10 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
       title: form.title, members: form.members, allDay: form.allDay, start, end, recurrence,
       placeId, address: form.location === '__address' ? form.address : null,
       kind: form.kind, supervised: form.supervised, kidsAlong: form.kidsAlong,
-      transport: hasChild && hasLocation && form.transport ? form.transport : null,
+      transport: needsRides && form.transport ? form.transport : null,
       transportNote: form.transport === 'arranged' ? form.transportNote : null,
-      driverOut: hasChild && hasLocation && form.driverOut ? form.driverOut : null,
-      driverBack: hasChild && hasLocation && form.driverBack ? form.driverBack : null,
+      driverOut: needsRides && form.driverOut ? form.driverOut : null,
+      driverBack: needsRides && form.driverBack ? form.driverBack : null,
       category: form.category || null, important: form.important, notes: form.notes || null,
       travelIn: form.travelIn === '' ? null : Number(form.travelIn), travelOut: form.travelOut === '' ? null : Number(form.travelOut),
       remindMinutes: series?.remindMinutes ?? [],
@@ -277,7 +279,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
             <label className="check"><input type="checkbox" checked={form.kind === 'care'} onChange={(e) => set('kind', e.target.checked ? 'care' : 'normal')} /> Care event (someone looks after the children listed)</label>
             <label className="check"><input type="checkbox" checked={form.supervised} onChange={(e) => set('supervised', e.target.checked)} /> Supervised (school, camp, coached practice)</label>
             <label className="check"><input type="checkbox" checked={form.kidsAlong} onChange={(e) => set('kidsAlong', e.target.checked)} /> Kids come along with the adults</label>
-            {hasChild && hasLocation && (
+            {needsRides && (
               <div className="row wrap">
                 <label>Getting there
                   <select value={form.transport} onChange={(e) => set('transport', e.target.value as TransportMode | '')}>
@@ -290,8 +292,8 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
                 {form.transport === 'arranged'
                   ? <label className="grow">Who<input value={form.transportNote} onChange={(e) => set('transportNote', e.target.value)} placeholder="Carpool with the Smiths" /></label>
                   : <>
-                    <label>Drop-off<select value={form.driverOut} onChange={(e) => set('driverOut', e.target.value)}><option value="">Anyone free</option>{drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-                    <label>Pick-up<select value={form.driverBack} onChange={(e) => set('driverBack', e.target.value)}><option value="">Anyone free</option>{drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+                    <label>Drop-off<select value={form.driverOut} onChange={(e) => set('driverOut', e.target.value)}><option value="">{form.supervised ? 'Not set' : 'Anyone free'}</option>{drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+                    <label>Pick-up<select value={form.driverBack} onChange={(e) => set('driverBack', e.target.value)}><option value="">{form.supervised ? 'Not set' : 'Anyone free'}</option>{drivers.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
                   </>}
               </div>
             )}

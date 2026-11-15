@@ -275,16 +275,66 @@ public class CoverageTests
         Assert.Equal(2, rides.Count);
         Assert.All(rides, r => Assert.Contains("Nobody free to drive Mia", r.Message));
 
-        // A driver who is free fixes the pick-up; a busy assigned driver is flagged.
+        // Once Anna is free, supervised practice still needs a named driver for each leg.
         var anna = h.Store.GetMember("anna")!;
         anna.WorkHours[0].End = new TimeOnly(15, 0);
         h.Store.SaveMember(anna, Actor.User);
-        Assert.Empty(h.Day(tue).RideGaps());
+        var unset = h.Day(tue).RideGaps();
+        Assert.Equal(2, unset.Count);
+        Assert.All(unset, r => Assert.Contains("No driver set for Mia", r.Message));
+        Assert.All(unset, r => Assert.Contains("free: Anna", r.Message));
+
+        // Assigning Anna fixes both legs; a busy assigned driver is flagged.
         var e = h.Store.Events.Single(x => x.Title == "Soccer practice");
+        h.Store.UpdateEvent(e.Id, "series", new JsonObject { ["driverOut"] = "anna", ["driverBack"] = "anna" }, Actor.User);
+        Assert.Empty(h.Day(tue).RideGaps());
         h.Store.UpdateEvent(e.Id, "series", new JsonObject { ["driverBack"] = "steve" }, Actor.User);
         var busy = Assert.Single(h.Day(tue).RideGaps());
         Assert.Equal("back", busy.Leg);
         Assert.Contains("Steve is driving", busy.Message);
+    }
+
+    [Fact]
+    public void Driving_caregiver_counts_only_while_on_duty()
+    {
+        using var h = new Household(); // Grandma can drive; Steve and Anna work 9-17
+        var tue = Household.Monday.AddDays(1);
+        h.Add("Party", ["leo"], tue.AddHours(14), tue.AddHours(15), e => e.PlaceId = "downtown");
+        Assert.Equal(2, h.Day(tue).RideGaps().Count);
+
+        h.Add("Grandma has Leo", ["grandma", "leo"], tue.AddHours(13), tue.AddHours(17), e => e.Kind = EventKind.Care);
+        Assert.Empty(h.Day(tue).RideGaps());
+
+        // A caregiver who doesn't drive is no help.
+        var grandma = h.Store.GetMember("grandma")!;
+        grandma.CanDrive = false;
+        h.Store.SaveMember(grandma, Actor.User);
+        Assert.Equal(2, h.Day(tue).RideGaps().Count);
+    }
+
+        [Fact]
+    public void Unsupervised_events_only_flag_rides_nobody_can_do()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Party", ["leo"], sat.AddHours(14), sat.AddHours(16), e => e.PlaceId = "downtown");
+        Assert.Empty(h.Day(sat).RideGaps());
+    }
+
+    [Fact]
+    public void Supervised_event_without_a_place_still_needs_drivers()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Swim lesson", ["leo"], sat.AddHours(10), sat.AddHours(11), e => e.Supervised = true);
+        Assert.Equal(["out", "back"], h.Day(sat).RideGaps().Select(r => r.Leg));
+
+        // Arranged transport (carpool, bus) or a parent going along needs no driver.
+        var e = h.Store.Events.Single(x => x.Title == "Swim lesson");
+        h.Store.UpdateEvent(e.Id, "series", new JsonObject { ["transport"] = "arranged" }, Actor.User);
+        Assert.Empty(h.Day(sat).RideGaps());
+        h.Add("Swim lesson 2", ["leo", "anna"], sat.AddHours(12), sat.AddHours(13), e => e.Supervised = true);
+        Assert.Empty(h.Day(sat).RideGaps());
     }
 
     [Fact]

@@ -397,26 +397,31 @@ public sealed class Planner
 
     // ------------------------------------------------------------------ rides
 
+    /// <summary>
+    /// Drop-off and pick-up problems for children's events that need a ride. Supervised events (school, camp,
+    /// practice) need a named driver for each leg, so an unassigned leg is a problem even when someone is free;
+    /// other events only flag a leg when nobody is free to drive it.
+    /// </summary>
     public List<Problem> RideGaps()
     {
         var problems = new List<Problem>();
         foreach (var o in _occurrences.Where(o => o.Start < To && o.End > From && !o.Event.AllDay))
         {
             var e = o.Event;
-            if (!e.HasLocation || IsHome(e)) continue;
+            if (IsHome(e) || (!e.HasLocation && !e.Supervised)) continue;
             if ((e.Transport ?? Transport.NeedsRide) != Transport.NeedsRide) continue;
             var kids = e.Members.Where(id => _members.TryGetValue(id, out var m) && m.Role == Role.Child).ToList();
             if (kids.Count == 0) continue;
             var goingAlong = e.Members.Any(id => _members.TryGetValue(id, out var m) && m.Role is Role.Adult or Role.Caregiver && m.CanDrive);
             if (goingAlong) continue;
             var (tin, tout) = RideTimes(o);
-            CheckLeg(o, kids, "out", e.DriverOut, new Span(o.Start.AddMinutes(-Math.Max(tin, 1)), o.Start), problems);
-            CheckLeg(o, kids, "back", e.DriverBack, new Span(o.End, o.End.AddMinutes(Math.Max(tout, 1))), problems);
+            CheckLeg(o, kids, "out", e.DriverOut, new Span(o.Start.AddMinutes(-Math.Max(tin, 1)), o.Start), e.Supervised, problems);
+            CheckLeg(o, kids, "back", e.DriverBack, new Span(o.End, o.End.AddMinutes(Math.Max(tout, 1))), e.Supervised, problems);
         }
         return problems;
     }
 
-    private void CheckLeg(Occurrence o, List<string> kids, string leg, string? driver, Span trip, List<Problem> problems)
+    private void CheckLeg(Occurrence o, List<string> kids, string leg, string? driver, Span trip, bool driverRequired, List<Problem> problems)
     {
         var what = leg == "out" ? "drop-off" : "pick-up";
         if (driver is not null)
@@ -430,8 +435,23 @@ public sealed class Planner
             });
             return;
         }
-        var drivers = _members.Values.Where(m => m.Role == Role.Adult && m.CanDrive).ToList();
-        if (drivers.Any(d => !Busy(d.Id).Any(b => b.Overlaps(trip)))) return;
+        // Adults who drive are free whenever nothing's on their calendar. Caregivers aren't around by default, so a
+        // caregiver who drives only counts while on a care event that spans the trip (e.g. Grandma has the kids).
+        var drivers = _members.Values.Where(m => m.CanDrive && m.Role is Role.Adult or Role.Caregiver).ToList();
+        var free = drivers.Where(d => d.Role == Role.Adult
+            ? !Busy(d.Id).Any(b => b.Overlaps(trip))
+            : _occurrences.Any(c => c.Event.Kind == EventKind.Care && c.Event.Members.Contains(d.Id) && c.Start <= trip.Start && c.End >= trip.End)).ToList();
+        if (free.Count > 0)
+        {
+            if (!driverRequired) return;
+            problems.Add(new Problem
+            {
+                Kind = "ride_gap", Start = trip.Start, End = trip.End, Children = kids, Members = kids,
+                OccurrenceIds = [o.OccurrenceId], Leg = leg,
+                Message = $"No driver set for {Names(kids)} ({what}, {o.Event.Title}) {trip.Start:HH:mm}-{trip.End:HH:mm}; free: {Names(free.Select(d => d.Id))}",
+            });
+            return;
+        }
         problems.Add(new Problem
         {
             Kind = "ride_gap", Start = trip.Start, End = trip.End, Children = kids, Members = kids,
