@@ -1,0 +1,63 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { api, type Bootstrap, type Occ, type Problem } from '../api';
+import { errorText, type AppContextValue, type SheetRequest, type UiCommand } from '../state';
+
+/**
+ * Builds what components get from useApp(). Holds the "ask about this event" state and the UI-command
+ * listeners itself; `emitUi` passes a command from the host on to them.
+ */
+export function useAppContextValue(o: {
+  boot: Bootstrap | null;
+  version: number;
+  reloadBoot: () => Promise<void>;
+  toast: AppContextValue['toast'];
+  showAssistant: () => void;
+  openSheet: (req: SheetRequest | null) => void;
+  openSettings: (tab: string) => void;
+}): { ctx: AppContextValue | null; emitUi: (cmd: UiCommand) => void } {
+  const { boot, version, reloadBoot, toast, showAssistant, openSheet, openSettings } = o;
+  const [asking, setAsking] = useState<{ occ: Occ; nonce: number } | null>(null);
+  const listeners = useRef(new Set<(c: UiCommand) => void>());
+  const emitUi = useCallback((cmd: UiCommand) => listeners.current.forEach((fn) => fn(cmd)), []);
+
+  const ctx = useMemo<AppContextValue | null>(() => {
+    if (!boot) return null;
+    const byId = new Map(boot.members.map((m) => [m.id, m]));
+    return {
+      boot,
+      member: (id) => byId.get(id),
+      version,
+      reloadBoot,
+      openSheet,
+      toast,
+      showAssistant,
+      openSettings: (tab) => openSettings(tab ?? 'household'),
+      onUi: (fn) => {
+        listeners.current.add(fn);
+        return () => { listeners.current.delete(fn); };
+      },
+      asking,
+      askAbout: (occ) => { openSheet(null); setAsking({ occ, nonce: Date.now() }); showAssistant(); },
+      clearAsking: () => setAsking(null),
+      askClaude: async (text) => {
+        try {
+          await api.prompt(text);
+          showAssistant();
+        } catch (e) {
+          toast(errorText(e), 'error');
+        }
+      },
+      planCare: (p: Problem, caregiverId?: string) => openSheet({
+        mode: 'new',
+        draft: {
+          title: caregiverId ? `${byId.get(caregiverId)?.name ?? 'Caregiver'} has the kids` : 'Childcare', kind: 'care',
+          members: caregiverId ? [caregiverId, ...p.children] : [...p.children],
+          start: p.start, end: p.end,
+          notes: `Covers: ${p.message}`,
+        },
+      }),
+    };
+  }, [boot, version, reloadBoot, toast, showAssistant, asking, openSheet, openSettings]);
+
+  return { ctx, emitUi };
+}
