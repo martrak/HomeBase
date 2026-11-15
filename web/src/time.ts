@@ -26,30 +26,67 @@ export function timeStr(d: Date, withPeriod = true): string {
 /** Display form of an "HH:mm" value. */
 export const clockLabel = (v: string) => (v ? timeStr(parse(`2000-01-01T${v}`)) : '');
 
+export const toMinutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+export const fromMinutes = (m: number) => `${pad(Math.floor(((m % 1440) + 1440) % 1440 / 60))}:${pad(((m % 60) + 60) % 60)}`;
+
 /**
- * Parses what someone typed into a time box: "9", "930", "9:30", "9.30 pm", "9p", "21:30", "noon", "midnight".
- * Without am/pm, hours 1–12 take the period of `prev` ("HH:mm"), defaulting to am. Returns "HH:mm" or null.
+ * Turns partly-typed time text into ranked "HH:mm" suggestions, so the picker can show what each keystroke
+ * means instead of guessing silently. Accepts "9", "93", "930", "9:30", "9.30p", "9 pm", "21", "2130", "noon",
+ * "midnight". Readings where the typed digits cover the whole hour rank first; then, with `from` (an end time),
+ * the shortest length after `from`; otherwise daytime (6am–10pm) readings first, earliest first.
  */
-export function parseClock(text: string, prev = ''): string | null {
-  const t = text.trim().toLowerCase().replace(/\s+/g, '');
-  if (t === 'noon') return '12:00';
-  if (t === 'midnight') return '00:00';
-  const m = /^(\d{1,2})(?:[:.]?(\d{2}))?(a|p|am|pm|a\.m\.|p\.m\.)?$/.exec(t);
-  if (!m) return null;
-  let h = Number(m[1]);
-  const mi = m[2] ? Number(m[2]) : 0;
-  if (mi > 59) return null;
-  const suffix = m[3]?.[0];
-  if (suffix) {
-    if (h < 1 || h > 12) return null;
-    h = (h % 12) + (suffix === 'p' ? 12 : 0);
-  } else if (h > 23) {
-    return null;
-  } else if (h >= 1 && h <= 12) {
-    const pm = Number(prev.slice(0, 2)) >= 12;
-    h = (h % 12) + (pm ? 12 : 0);
+export function suggestTimes(text: string, { from, step = 15, limit = 8 }: { from?: string; step?: number; limit?: number } = {}): string[] {
+  const t = text.trim().toLowerCase().replace(/[\s.]/g, '').replace(/m$/, '');
+  if (!t) return [];
+  if ('noon'.startsWith(t) && t.startsWith('n')) return ['12:00'];
+  if ('midnight'.startsWith(t) && t.startsWith('mi')) return ['00:00'];
+  const m = /^(\d{1,4}|\d{1,2}:\d{0,2})([ap])?$/.exec(t);
+  if (!m) return [];
+  const digits = m[1].replace(':', '');
+  const colon = m[1].includes(':') ? m[1].indexOf(':') : -1;
+  const suffix = m[2];
+
+  const candidates = new Set<number>();
+  for (let x = 0; x < 1440; x += step) candidates.add(x);
+  // Exact minutes typed off the step grid ("9:07", "1205").
+  const exact = colon >= 0 ? [m[1].slice(0, colon), m[1].slice(colon + 1)] : digits.length >= 3 ? [digits.slice(0, digits.length - 2), digits.slice(-2)] : null;
+  if (exact && exact[1].length === 2) {
+    const h = Number(exact[0]); const mi = Number(exact[1]);
+    if (mi < 60 && h < 24) { candidates.add(h * 60 + mi); if (h >= 1 && h <= 12) candidates.add(((h % 12) + 12) * 60 + mi); if (h === 12) candidates.add(mi); }
   }
-  return `${pad(h)}:${pad(mi)}`;
+
+  const scored: { v: number; score: number }[] = [];
+  for (const v of candidates) {
+    const h24 = Math.floor(v / 60); const mi = v % 60;
+    const h12 = h24 % 12 || 12; const period = h24 < 12 ? 'a' : 'p';
+    if (suffix && suffix !== period) continue;
+    // Each way of writing this time, with the length of its hour part.
+    const forms: [string, number][] = [[`${h12}${pad(mi)}`, String(h12).length]];
+    if (!suffix) forms.push([`${pad(h24)}${pad(mi)}`, 2], [`${h24}${pad(mi)}`, String(h24).length]);
+    if (colon >= 0) {
+      // With a colon the hour is whatever came before it.
+      const hourTyped = Number(m[1].slice(0, colon)); const minTyped = m[1].slice(colon + 1);
+      const okHour = hourTyped === h12 || (!suffix && hourTyped === h24);
+      if (!okHour || !pad(mi).startsWith(minTyped)) continue;
+      scored.push({ v, score: rank(v, 0) });
+      continue;
+    }
+    let best = Infinity;
+    for (const [f, hourLen] of forms) {
+      if (!f.startsWith(digits)) continue;
+      // Tier 0: whole hour typed, preferring the reading whose hour uses more of the digits ("13" → 1pm, not 1:3x).
+      const tier = digits.length >= hourLen ? (hourLen === Math.min(2, digits.length) ? 0 : 1) : 2;
+      best = Math.min(best, tier);
+    }
+    if (best !== Infinity) scored.push({ v, score: rank(v, best) });
+  }
+  function rank(v: number, tier: number): number {
+    const context = from
+      ? ((v - toMinutes(from) + 1440) % 1440 || 1440)
+      : (v >= 360 && v < 1320 ? 0 : 2000) + ((v - 360 + 1440) % 1440);
+    return tier * 10000 + context;
+  }
+  return scored.sort((a, b) => a.score - b.score).slice(0, limit).map((x) => fromMinutes(x.v));
 }
 
 export function addDays(d: Date, n: number): Date {

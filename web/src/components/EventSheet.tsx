@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, type CalendarEvent, type Kind, type TransportMode } from '../api';
 import { errorText, useApp, type SheetRequest } from '../state';
-import { addDays, addMinutes, dateKey, hhmm, parse, stamp } from '../time';
+import { addDays, addMinutes, dateKey, hhmm, parse, shortDate, stamp } from '../time';
 import { MemberPicker } from './Chips';
 import { TimeInput } from './TimeInput';
 
@@ -54,6 +54,11 @@ function fromEvent(e: Partial<CalendarEvent>, start: string, end: string): Form 
   };
 }
 
+const lengths = [
+  { mins: 15, label: '15m' }, { mins: 30, label: '30m' }, { mins: 45, label: '45m' }, { mins: 60, label: '1h' },
+  { mins: 90, label: '1½h' }, { mins: 120, label: '2h' }, { mins: 180, label: '3h' },
+];
+
 function durationLabel(mins: number): string {
   if (mins <= 0) return 'ends before it starts';
   const h = Math.floor(mins / 60);
@@ -70,6 +75,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showEndDate, setShowEndDate] = useState(false);
 
   useEffect(() => {
     if (request.mode === 'new') {
@@ -99,6 +105,12 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
 
   const duration = form.allDay ? null
     : (parse(`${form.endDate || form.date}T${form.endTime}:00`).getTime() - parse(`${form.date}T${form.startTime}:00`).getTime()) / 60000;
+
+  const setLength = (mins: number) => setForm((f) => {
+    if (!f) return f;
+    const end = new Date(parse(`${f.date}T${f.startTime}:00`).getTime() + mins * 60000);
+    return { ...f, endDate: dateKey(end), endTime: hhmm(end) };
+  });
 
   const build = (): Partial<CalendarEvent> => {
     let start = form.allDay ? `${form.date}T00:00:00` : `${form.date}T${form.startTime}:00`;
@@ -191,7 +203,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
                 return { ...f, date: d, endDate: dateKey(addDays(parse(f.endDate || f.date), shift)) };
               });
             }} required /></label>
-            {!form.allDay && <label>&nbsp;<TimeInput value={form.startTime} required onChange={(v) => {
+            {!form.allDay && <label>From<TimeInput aria-label="Start time" value={form.startTime} required onChange={(v) => {
               setForm((f) => {
                 if (!f) return f;
                 const len = parse(`${f.endDate}T${f.endTime}:00`).getTime() - parse(`${f.date}T${f.startTime}:00`).getTime();
@@ -199,8 +211,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
                 return { ...f, startTime: v, endDate: dateKey(newEnd), endTime: hhmm(newEnd) };
               });
             }} /></label>}
-            <label>Ends<input type="date" value={form.endDate} min={form.date} onChange={(e) => set('endDate', e.target.value)} /></label>
-            {!form.allDay && <label>&nbsp;<TimeInput value={form.endTime} required from={form.endDate === form.date || form.endDate === dateKey(addDays(parse(form.date), 1)) ? form.startTime : undefined} onChange={(v) => {
+            {!form.allDay && <label>To<TimeInput aria-label="End time" value={form.endTime} required from={form.endDate === form.date || form.endDate === dateKey(addDays(parse(form.date), 1)) ? form.startTime : undefined} onChange={(v) => {
               setForm((f) => {
                 if (!f) return f;
                 // Same-day or overnight events: pick the end date that makes this end time come after the start.
@@ -210,8 +221,27 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
                 return { ...f, endTime: v, endDate: v > f.startTime ? f.date : nextDay };
               });
             }} /></label>}
-            {duration !== null && <span className={`muted duration ${duration <= 0 ? 'bad' : ''}`}>{durationLabel(duration)}</span>}
+            {(form.allDay || showEndDate || form.endDate !== form.date) && (
+              <label>{form.allDay ? 'Ends' : 'End date'}<input type="date" value={form.endDate} min={form.date} onChange={(e) => set('endDate', e.target.value)} /></label>
+            )}
           </div>
+          {!form.allDay && (
+            <div className="row wrap length-row">
+              <span className="length-label">Length</span>
+              {lengths.map((l) => (
+                <button type="button" key={l.mins} className={`pick small ${duration === l.mins ? 'on' : ''}`} onClick={() => setLength(l.mins)}>{l.label}</button>
+              ))}
+              {duration !== null && !lengths.some((l) => l.mins === duration) && (
+                <span className={`duration ${duration <= 0 ? 'bad' : ''}`}>{durationLabel(duration)}</span>
+              )}
+              {form.endDate !== form.date && duration !== null && duration > 0 && (
+                <span className="tag">{form.endDate === dateKey(addDays(parse(form.date), 1)) ? 'ends next day' : `ends ${shortDate(form.endDate)}`}</span>
+              )}
+              {!showEndDate && form.endDate === form.date && (
+                <button type="button" className="link small" onClick={() => setShowEndDate(true)}>Ends on another day…</button>
+              )}
+            </div>
+          )}
 
           {!(request.mode === 'edit' && isRecurring && scope === 'occurrence') && (
             <div className="row wrap">
