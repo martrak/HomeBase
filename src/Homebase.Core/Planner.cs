@@ -76,10 +76,15 @@ public sealed class Problem
     public string? AcceptedGapId { get; set; }
     /// <summary>Ride gaps: "out" (drop-off) or "back" (pick-up).</summary>
     public string? Leg { get; set; }
+    /// <summary>Care gaps: each caregiver, and whether they're free for the whole gap or what they're busy with.</summary>
+    public List<CaregiverStatus> Caregivers { get; set; } = [];
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string Key => $"{Kind}|{Start:O}|{End:O}|{string.Join(",", Members.Order())}|{string.Join(",", Children.Order())}|{Leg}|{Resolved}";
 }
+
+/// <summary>Whether a caregiver could take a care gap: free for all of it, or busy (with what, if their calendar says).</summary>
+public sealed record CaregiverStatus(string Id, bool Free, string? BusyWith);
 
 public sealed record TravelEstimate(int? Minutes, string Source);
 
@@ -386,10 +391,25 @@ public sealed class Planner
                     Resolved = grp.Key.Resolved,
                     ResolutionNote = gap?.Note,
                     AcceptedGapId = gap?.Id,
+                    Caregivers = grp.Key.Resolved ? [] : CaregiverStatuses(span),
                 };
             })
             .OrderBy(p => p.Start)
             .ToList();
+    }
+
+    /// <summary>Who among the caregivers could cover this span: anyone with nothing on their calendar then.</summary>
+    private List<CaregiverStatus> CaregiverStatuses(Span span)
+    {
+        var list = new List<CaregiverStatus>();
+        foreach (var c in _members.Values.Where(m => m.Role == Role.Caregiver).OrderBy(m => m.Name))
+        {
+            var events = Timeline(c.Id).Where(t => new Span(t.BusyStart, t.BusyEnd).Overlaps(span)).Select(t => t.Occurrence.Event.Title).Distinct().ToList();
+            if (events.Count > 0) { list.Add(new(c.Id, false, string.Join(", ", events))); continue; }
+            var busy = Busy(c.Id).Any(b => b.Overlaps(span));
+            list.Add(new(c.Id, !busy, busy ? "busy" : null));
+        }
+        return list;
     }
 
     public List<CoverageSegment> Coverage(IReadOnlyCollection<string>? children = null)

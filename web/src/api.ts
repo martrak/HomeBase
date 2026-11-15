@@ -41,6 +41,8 @@ export interface Problem {
   kind: 'overlap' | 'travel_infeasible' | 'care_gap' | 'ride_gap' | 'caregiver_overlap';
   start: string; end: string; members: string[]; children: string[]; occurrenceIds: string[];
   message: string; resolved: boolean; resolutionNote?: string | null; acceptedGapId?: string | null; leg?: string | null;
+  /** Care gaps: each caregiver, free for the whole gap or busy (with what). */
+  caregivers?: { id: string; free: boolean; busyWith?: string | null }[];
 }
 
 export interface ImportantDate { date: string; title: string; kind: string; members: string[]; occurrenceId?: string | null; daysAway: number; age?: number | null }

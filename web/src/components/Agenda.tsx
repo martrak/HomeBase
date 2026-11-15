@@ -140,7 +140,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
     const ds = startOfDay(day).getTime();
     const sortOf = (start: string, allDay: boolean) => (allDay ? -1 : Math.max(parse(start).getTime(), ds));
     for (const o of data.occurrences) {
-      if (!overlapsDay(o.start, o.end, day) || !visible(o.members)) continue;
+      if (!overlapsDay(o.start, o.end, day) || !visible(o.members) || caregiverOnly(o)) continue;
       items.push({ type: 'event', key: o.id, sort: sortOf(o.start, o.allDay), occ: o, removed: removed.get(o.id) });
     }
     for (const g of data.ghosts) {
@@ -157,6 +157,10 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
     }
     return items.sort((a, b) => a.sort - b.sort);
   };
+
+  // Events with only caregivers in them just say when a caregiver can't help: a quiet line, not a full row.
+  const caregiverOnly = (o: Occ) => o.members.length > 0 && o.members.every((id) => app.member(id)?.role === 'caregiver');
+  const caregiverBusyFor = (day: Date) => (filter.length > 0 || !data ? [] : data.occurrences.filter((o) => caregiverOnly(o) && overlapsDay(o.start, o.end, day)));
 
   const holidaysFor = (key: string) => (data?.holidays ?? []).filter((h) => h.start <= key && h.end >= key);
 
@@ -216,9 +220,10 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
           const items = itemsFor(day);
           const birthdays = importantFor(day);
           const holidays = holidaysFor(key);
+          const caregiverBusy = caregiverBusyFor(day);
           const suggestion = holidays.length === 0 && !dismissed.has(key) && day >= today ? suggestions.get(key) : undefined;
           const hasProblem = items.some((i) => i.type === 'problem' && !i.problem.resolved);
-          const empty = items.length === 0 && birthdays.length === 0 && holidays.length === 0;
+          const empty = items.length === 0 && birthdays.length === 0 && holidays.length === 0 && caregiverBusy.length === 0;
           const isToday = key === dateKey(today);
           if (!isToday && ((problemsOnly && !hasProblem) || (hideEmpty && empty))) return null;
           const month = day.getMonth();
@@ -238,6 +243,17 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
                   onClick={(e) => { e.stopPropagation(); setHolidayEdit({ start: key, end: key }); }}>+ Day off</button>
               </h3>
               {holidays.map((h) => <HolidayBand key={h.id} holiday={h} onEdit={() => setHolidayEdit(h)} />)}
+              {caregiverBusy.length > 0 && (
+                <div className="carer-busy">
+                  <span className="carer-label">Unavailable:</span>
+                  {caregiverBusy.map((o) => (
+                    <button key={o.id} className="carer-item" onClick={() => app.openSheet({ mode: 'edit', occurrence: o })} title="Edit">
+                      {o.members.map((id) => app.member(id)?.name ?? id).join(', ')} {o.allDay ? range(o.start, o.end, true).replace('All day', 'all day') : range(o.start, o.end)}
+                      {o.title && <span className="muted"> ({o.title})</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
               {suggestion && (
                 <div className="holiday-suggest">
                   <span>🗓 {suggestion}</span>
@@ -387,6 +403,7 @@ function ProblemBand({ problem: p }: { problem: Problem }) {
     );
   }
   const isGap = p.kind === 'care_gap' || p.kind === 'ride_gap';
+  const carers = p.caregivers ?? [];
   const accept = async () => {
     try {
       await api.acceptGap({ children: p.children, start: p.start, end: p.end, note });
@@ -398,7 +415,19 @@ function ProblemBand({ problem: p }: { problem: Problem }) {
       <div className="band-text">
         <b>{kindLabel[p.kind]}</b> · {p.message}{multiDay ? ` (${dayLabel(parse(p.start))} ${timeStr(parse(p.start))} – ${dayLabel(parse(p.end))} ${timeStr(parse(p.end))})` : ''}
       </div>
+      {p.kind === 'care_gap' && carers.length > 0 && (
+        <div className="band-carers">
+          {carers.map((c) => (
+            <span key={c.id} className={`carer ${c.free ? 'free' : 'busy'}`}>
+              {app.member(c.id)?.name ?? c.id} {c.free ? 'is free' : `busy${c.busyWith && c.busyWith !== 'busy' ? ` (${c.busyWith})` : ''}`}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="band-actions">
+        {carers.filter((c) => c.free).map((c) => (
+          <button key={c.id} className="btn small primary" onClick={() => app.planCare(p, c.id)}>Book {app.member(c.id)?.name ?? c.id}</button>
+        ))}
         {p.kind === 'care_gap' && <button className="btn small" onClick={() => app.planCare(p)}>Plan care</button>}
         <button className="btn small" onClick={() => void app.askClaude(problemPrompt(p))}>Ask Claude</button>
         {p.kind === 'care_gap' && !noting && <button className="btn small ghost" onClick={() => setNoting(true)}>It's fine…</button>}

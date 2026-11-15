@@ -406,6 +406,28 @@ public class QueryTests
     }
 }
 
+public class CaregiverTests
+{
+    [Fact]
+    public void Care_gaps_say_which_caregivers_are_free()
+    {
+        using var h = new Household(); // Grandma is a caregiver
+        h.School();
+        var gap = Assert.Single(h.Day(Household.Monday).CareGaps());
+        var grandma = Assert.Single(gap.Caregivers);
+        Assert.True(grandma.Free);
+
+        // A caregiver-only event marks them unavailable, without creating a gap or covering anyone.
+        h.Add("Grandma away", ["grandma"], Household.Monday.AddHours(14), Household.Monday.AddHours(18));
+        gap = Assert.Single(h.Day(Household.Monday).CareGaps());
+        Assert.False(gap.Caregivers[0].Free);
+        Assert.Equal("Grandma away", gap.Caregivers[0].BusyWith);
+
+        var found = h.Call("find_care_gaps", """{"from":"2026-11-16","to":"2026-11-16"}""");
+        Assert.Equal("Grandma away", found["gaps"]![0]!["caregivers_busy"]![0]!["with"]!.ToString());
+    }
+}
+
 public class HolidayTests
 {
     private static readonly DateOnly Mon = DateOnly.FromDateTime(Household.Monday);

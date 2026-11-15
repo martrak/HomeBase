@@ -20,7 +20,8 @@ export interface AppContextValue {
   reloadBoot: () => Promise<void>;
   openSheet: (req: SheetRequest) => void;
   askClaude: (text: string) => Promise<void>;
-  planCare: (p: Problem) => void;
+  /** Open a new care event for a gap, optionally with a caregiver already picked. */
+  planCare: (p: Problem, caregiverId?: string) => void;
   toast: (text: string, kind?: 'ok' | 'error') => void;
   onUi: (fn: (c: UiCommand) => void) => () => void;
   showAssistant: () => void;

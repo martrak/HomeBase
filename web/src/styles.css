@@ -345,3 +345,13 @@ blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line
 .quick-off { margin: -2px 0 6px; gap: 4px; }
 .holiday-effects { margin: 6px 0; padding-left: 18px; font-size: 0.9em; }
 
+/* Caregivers: when they can't help, and who could take a gap */
+.carer-busy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 4px; padding: 0 2px; font-size: 0.84em; color: var(--muted); }
+.carer-label { font-weight: 600; }
+.carer-item { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; font: inherit; text-align: left; }
+.carer-item:hover { color: var(--accent); }
+.carer-item + .carer-item::before { content: '·'; margin-right: 8px; color: var(--line); }
+.band-carers { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.95em; }
+.band-carers .carer.free { color: var(--ok); font-weight: 600; }
+.band-carers .carer.busy { color: var(--muted); }
+

@@ -114,10 +114,11 @@ export default function App() {
           toast(errorText(e), 'error');
         }
       },
-      planCare: (p: Problem) => setSheet({
+      planCare: (p: Problem, caregiverId?: string) => setSheet({
         mode: 'new',
         draft: {
-          title: 'Childcare', kind: 'care', members: [...p.children],
+          title: caregiverId ? `${byId.get(caregiverId)?.name ?? 'Caregiver'} has the kids` : 'Childcare', kind: 'care',
+          members: caregiverId ? [caregiverId, ...p.children] : [...p.children],
           start: p.start, end: p.end,
           notes: `Covers: ${p.message}`,
         },

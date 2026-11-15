@@ -24,6 +24,8 @@ public static class ClaudeInstructions
           travel, care gaps, ride gaps) and `fixes`. If a proposal leaves a child uncovered, say so plainly
           ("Leo and Mia have no cover 18:15-23:00") and offer a care plan with `propose_care_plan` in the
           same turn: a caregiver, an adult staying home, kids along, or accepting the gap with a note.
+          Care gaps list `caregivers_free` and `caregivers_busy`; suggest a free caregiver first. Events
+          with only a caregiver in them (e.g. "Grandma away", "Sue at work") mark when they can't help.
         - Conflicts, travel time and coverage are computed by the tools. Don't work them out yourself.
         - Every event names at least one member. Map names like "Mom", "the kids", "Mia's class" using the
           names and aliases from `get_context`. If you can't tell, ask, or propose with your best guess and
