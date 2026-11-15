@@ -245,21 +245,22 @@ public sealed class Planner
         }
     }
 
-    private IEnumerable<Span> WorkSpans(Member m)
+    private IEnumerable<Span> WorkSpans(Member m, bool skipFromHome = false)
     {
         if (m.WorkHours.Count == 0) yield break;
         for (var day = From.Date.AddDays(-1); day <= To.Date.AddDays(1); day = day.AddDays(1))
-            foreach (var w in m.WorkHours.Where(w => w.Days.Contains(day.DayOfWeek)))
+            foreach (var w in m.WorkHours.Where(w => w.Days.Contains(day.DayOfWeek) && !(skipFromHome && w.FromHome)))
                 yield return new Span(day + w.Start.ToTimeSpan(), day + w.End.ToTimeSpan());
     }
 
     /// <summary>Everything that makes the member busy: events with travel, driving trips and work hours.</summary>
-    public List<Span> Busy(string memberId, string? excludeDriverTripsFor = null, string? excludeOccurrence = null)
+    /// <param name="skipFromHome">Leave out work-from-home hours (for a short drive that fits around them).</param>
+    public List<Span> Busy(string memberId, string? excludeDriverTripsFor = null, string? excludeOccurrence = null, bool skipFromHome = false)
     {
         if (!_members.TryGetValue(memberId, out var m)) return [];
         var spans = Timeline(memberId).Where(t => t.Occurrence.OccurrenceId != excludeOccurrence).Select(t => new Span(t.BusyStart, t.BusyEnd));
         spans = spans.Concat(DriverTrips(memberId).Where(d => d.Occurrence.OccurrenceId != excludeDriverTripsFor).Select(d => d.Span));
-        spans = spans.Concat(WorkSpans(m));
+        spans = spans.Concat(WorkSpans(m, skipFromHome));
         return Spans.Union(spans);
     }
 
@@ -424,9 +425,11 @@ public sealed class Planner
     private void CheckLeg(Occurrence o, List<string> kids, string leg, string? driver, Span trip, bool driverRequired, List<Problem> problems)
     {
         var what = leg == "out" ? "drop-off" : "pick-up";
+        // The driver goes there and back, so the time away is twice the one-way trip.
+        var shortDrive = _settings.WfhDriveMinutes > 0 && trip.Length.TotalMinutes * 2 <= _settings.WfhDriveMinutes;
         if (driver is not null)
         {
-            if (!Busy(driver, excludeDriverTripsFor: o.OccurrenceId).Any(b => b.Overlaps(trip))) return;
+            if (!Busy(driver, excludeDriverTripsFor: o.OccurrenceId, skipFromHome: shortDrive).Any(b => b.Overlaps(trip))) return;
             problems.Add(new Problem
             {
                 Kind = "ride_gap", Start = trip.Start, End = trip.End, Children = kids, Members = kids.Append(driver).ToList(),
@@ -439,7 +442,7 @@ public sealed class Planner
         // caregiver who drives only counts while on a care event that spans the trip (e.g. Grandma has the kids).
         var drivers = _members.Values.Where(m => m.CanDrive && m.Role is Role.Adult or Role.Caregiver).ToList();
         var free = drivers.Where(d => d.Role == Role.Adult
-            ? !Busy(d.Id).Any(b => b.Overlaps(trip))
+            ? !Busy(d.Id, skipFromHome: shortDrive).Any(b => b.Overlaps(trip))
             : _occurrences.Any(c => c.Event.Kind == EventKind.Care && c.Event.Members.Contains(d.Id) && c.Start <= trip.Start && c.End >= trip.End)).ToList();
         if (free.Count > 0)
         {

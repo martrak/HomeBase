@@ -54,7 +54,7 @@ export function MemberForm({ initial, onDone }: { initial: Member; onDone: () =>
       </div>
       {m.role === 'adult' && (
         <fieldset>
-          <legend>Regular work hours (count as busy, working from home too)</legend>
+          <legend>Regular work hours (count as busy; from-home hours still allow short drives)</legend>
           {m.workHours.map((w, i) => (
             <div className="row wrap work" key={i}>
               <div className="daypick">
@@ -67,6 +67,7 @@ export function MemberForm({ initial, onDone }: { initial: Member; onDone: () =>
               <TimeInput value={w.start.slice(0, 5)} onChange={(v) => setBlock(i, { start: `${v}:00` })} required />
               <span>–</span>
               <TimeInput value={w.end.slice(0, 5)} onChange={(v) => setBlock(i, { end: `${v}:00` })} required />
+              <label className="check"><input type="checkbox" checked={!!w.fromHome} onChange={(e) => setBlock(i, { fromHome: e.target.checked })} /> From home</label>
               <button type="button" className="link" onClick={() => set('workHours', m.workHours.filter((_, j) => j !== i))}>Remove</button>
             </div>
           ))}

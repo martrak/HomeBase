@@ -300,7 +300,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["can_drive"] = m.CanDrive,
                 ["can_stay_alone"] = m.Role == Role.Child ? m.CanStayAlone : null,
                 ["birthday"] = m.Birthday?.ToString("yyyy-MM-dd"),
-                ["work_hours"] = m.WorkHours.Count == 0 ? null : new JsonArray(m.WorkHours.Select(w => (JsonNode)$"{string.Join(",", w.Days.Select(d => d.ToString()[..3]))} {w.Start:HH\\:mm}-{w.End:HH\\:mm}").ToArray()),
+                ["work_hours"] = m.WorkHours.Count == 0 ? null : new JsonArray(m.WorkHours.Select(w => (JsonNode)$"{string.Join(",", w.Days.Select(d => d.ToString()[..3]))} {w.Start:HH\\:mm}-{w.End:HH\\:mm}{(w.FromHome ? " (from home)" : "")}").ToArray()),
             }).ToArray()),
             ["places"] = new JsonArray(store.Places.Select(p => (JsonNode)new JsonObject { ["id"] = p.Id, ["name"] = p.Name, ["home"] = p.IsHome ? true : null }).ToArray()),
             ["waking_hours"] = $"{s.WakingStart:HH\\:mm}-{s.WakingEnd:HH\\:mm}",

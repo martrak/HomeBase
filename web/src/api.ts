@@ -6,7 +6,7 @@ export type Kind = 'normal' | 'care';
 export type TransportMode = 'needs_ride' | 'self' | 'arranged';
 export type Day = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
 
-export interface WorkBlock { days: Day[]; start: string; end: string }
+export interface WorkBlock { days: Day[]; start: string; end: string; fromHome?: boolean }
 
 export interface Member {
   id: string; name: string; aliases: string[]; color: string; role: Role;
@@ -51,7 +51,7 @@ export interface Today { now: string; today: Occ[]; important: ImportantDate[]; 
 
 export interface Settings {
   householdName: string; timeZone: string; wakingStart: string; wakingEnd: string; importantCategories: string[];
-  importantLeadDays: number; proposalExpiryDays: number; trustedActions: string[]; travelBufferMinutes: number;
+  importantLeadDays: number; proposalExpiryDays: number; trustedActions: string[]; travelBufferMinutes: number; wfhDriveMinutes: number;
   previousLocationWindowMinutes: number; allDayIsBusy: boolean; publicUrl?: string | null; assistantAutoStart: boolean;
   assistantModel?: string | null; onboardingDone: boolean;
 }

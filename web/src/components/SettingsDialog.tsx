@@ -78,6 +78,9 @@ function HouseholdSettings() {
         <label>to<TimeInput value={s.wakingEnd.slice(0, 5)} onChange={(v) => set('wakingEnd', `${v}:00`)} required /></label>
         <label>Extra minutes per trip<input type="number" min={0} value={s.travelBufferMinutes} onChange={(e) => set('travelBufferMinutes', Number(e.target.value))} /></label>
       </div>
+      <label>Working from home, can drive a drop-off or pick-up if the round trip is up to (minutes, 0 = never)
+        <input type="number" min={0} step={5} value={s.wfhDriveMinutes ?? 20} onChange={(e) => set('wfhDriveMinutes', Number(e.target.value))} />
+      </label>
       <div className="row wrap">
         <label className="grow">Always-important categories<input value={s.importantCategories.join(', ')} onChange={(e) => set('importantCategories', e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} /></label>
         <label>Show important dates (days ahead)<input type="number" min={1} value={s.importantLeadDays} onChange={(e) => set('importantLeadDays', Number(e.target.value))} /></label>

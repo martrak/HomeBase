@@ -313,6 +313,31 @@ public class CoverageTests
     }
 
         [Fact]
+    public void Working_from_home_allows_short_drives()
+    {
+        using var h = new Household(); // Steve and Anna work 9-17; Grandma has no care event, so can't drive
+        var tue = Household.Monday.AddDays(1);
+        h.Add("Dentist", ["leo"], tue.AddHours(14), tue.AddHours(15), e => e.PlaceId = "lincoln-elementary"); // 10 min away
+        Assert.Equal(2, h.Day(tue).RideGaps().Count);
+
+        // Anna works from home: a 20-minute round trip fits (default limit 20).
+        var anna = h.Store.GetMember("anna")!;
+        anna.WorkHours[0].FromHome = true;
+        h.Store.SaveMember(anna, Actor.User);
+        Assert.Empty(h.Day(tue).RideGaps());
+
+        // North Field is 15 min each way: 30 min away is too long.
+        h.Add("Practice", ["mia"], tue.AddHours(16), tue.AddHours(16.5), e => e.PlaceId = "north-field");
+        Assert.Equal(2, h.Day(tue).RideGaps().Count(r => r.Message.Contains("Practice")));
+
+        // The limit is a household setting; 0 turns it off.
+        var settings = h.Store.Settings;
+        settings.WfhDriveMinutes = 0;
+        h.Store.SaveSettings(settings, Actor.User);
+        Assert.Equal(4, h.Day(tue).RideGaps().Count);
+    }
+
+    [Fact]
     public void Unsupervised_events_only_flag_rides_nobody_can_do()
     {
         using var h = new Household(work: false);

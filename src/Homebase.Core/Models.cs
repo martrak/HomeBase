@@ -14,6 +14,8 @@ public sealed class WorkBlock
     public List<DayOfWeek> Days { get; set; } = [];
     public TimeOnly Start { get; set; }
     public TimeOnly End { get; set; }
+    /// <summary>Worked from home: still busy, but short drives (see <see cref="HouseholdSettings.WfhDriveMinutes"/>) fit in.</summary>
+    public bool FromHome { get; set; }
 }
 
 public sealed class Member
@@ -103,6 +105,8 @@ public sealed class HouseholdSettings
     /// <summary>Action types that skip review: "event_notes", "event_important".</summary>
     public List<string> TrustedActions { get; set; } = [];
     public int TravelBufferMinutes { get; set; }
+    /// <summary>Someone working from home can step out to drive a drop-off or pick-up whose round trip is at most this long. 0 = never.</summary>
+    public int WfhDriveMinutes { get; set; } = 20;
     public int PreviousLocationWindowMinutes { get; set; } = 60;
     public bool AllDayIsBusy { get; set; }
     /// <summary>HTTPS address other devices use, e.g. the tailscale serve URL.</summary>
