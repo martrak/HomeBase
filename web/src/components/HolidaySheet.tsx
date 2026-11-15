@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, type Holiday } from '../api';
 import { errorText, useApp } from '../state';
 import { MemberPicker } from './Chips';
+import { ConfirmDelete, Sheet } from './Sheet';
 
 /**
  * Add or edit a holiday / day off. Everyone in the family starts ticked as off; untick anyone who isn't
@@ -54,42 +55,29 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
   ];
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={save}>
-        <header className="sheet-head">
-          <h2>{isNew ? 'New holiday / day off' : 'Holiday / day off'}</h2>
-          <button type="button" className="btn ghost" onClick={onClose} aria-label="Close">✕</button>
-        </header>
-        <div className="sheet-body">
-          <input className="title-input" autoFocus={isNew && !name} placeholder="Name, e.g. Thanksgiving or Teacher work day" value={name} onChange={(e) => setName(e.target.value)} required />
-          <div className="row wrap">
-            <label>First day<input type="date" value={start} onChange={(e) => { const d = e.target.value; setStart(d); if (!end || end < d) setEnd(d); }} required /></label>
-            <label>Last day<input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>
-          </div>
+    <Sheet title={isNew ? 'New holiday / day off' : 'Holiday / day off'} onClose={onClose} onSubmit={save} footer={<>
+      {!isNew && <ConfirmDelete confirming={confirmDelete} onConfirming={setConfirmDelete} question="Remove this holiday?" label="Remove" busy={busy} onDelete={() => void remove()} />}
+      <span className="spacer" />
+      <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={busy}>Save</button>
+    </>}>
+      <input className="title-input" autoFocus={isNew && !name} placeholder="Name, e.g. Thanksgiving or Teacher work day" value={name} onChange={(e) => setName(e.target.value)} required />
+      <div className="row wrap">
+        <label>First day<input type="date" value={start} onChange={(e) => { const d = e.target.value; setStart(d); if (!end || end < d) setEnd(d); }} required /></label>
+        <label>Last day<input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>
+      </div>
 
-          <label className="field-label">Who's off</label>
-          <MemberPicker members={family} value={off} onChange={setOff} />
-          <div className="row wrap quick-off">
-            <button type="button" className="link small" onClick={() => setOff(family.map((m) => m.id))}>Everyone</button>
-            <button type="button" className="link small" onClick={() => setOff(kids)}>Just the kids</button>
-            <button type="button" className="link small" onClick={() => setOff(adults)}>Just the adults</button>
-          </div>
-          <ul className="holiday-effects">{summary.map((s) => <li key={s}>{s}</li>)}</ul>
-          <p className="muted small">One-off events that day (a party, a match) still happen. Childcare and ride problems update to match.</p>
-          {error && <div className="error">{error}</div>}
-        </div>
-        <footer className="sheet-foot">
-          {!isNew && (confirmDelete
-            ? <><span className="muted">Remove this holiday?</span>
-              <button type="button" className="btn danger" disabled={busy} onClick={() => void remove()}>Remove</button>
-              <button type="button" className="btn ghost" onClick={() => setConfirmDelete(false)}>Keep</button></>
-            : <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>Remove…</button>)}
-          <span className="spacer" />
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy}>Save</button>
-        </footer>
-      </form>
-    </div>
+      <label className="field-label">Who's off</label>
+      <MemberPicker members={family} value={off} onChange={setOff} />
+      <div className="row wrap quick-off">
+        <button type="button" className="link small" onClick={() => setOff(family.map((m) => m.id))}>Everyone</button>
+        <button type="button" className="link small" onClick={() => setOff(kids)}>Just the kids</button>
+        <button type="button" className="link small" onClick={() => setOff(adults)}>Just the adults</button>
+      </div>
+      <ul className="holiday-effects">{summary.map((s) => <li key={s}>{s}</li>)}</ul>
+      <p className="muted small">One-off events that day (a party, a match) still happen. Childcare and ride problems update to match.</p>
+      {error && <div className="error">{error}</div>}
+    </Sheet>
   );
 }
 

@@ -1,3 +1,4 @@
+import { readStored, writeStored } from './storage';
 import { dateKey } from './time';
 
 /** nth weekday (0 = Sunday) of a month; n = -1 for the last one. */
@@ -38,13 +39,11 @@ export function usHolidays(year: number): { date: string; name: string }[] {
 const DISMISSED = 'hb.dismissedHolidays';
 
 export function dismissedSuggestions(): Set<string> {
-  try { return new Set(JSON.parse(localStorage.getItem(DISMISSED) ?? '[]') as string[]); } catch { return new Set(); }
+  try { return new Set(JSON.parse(readStored(DISMISSED) ?? '[]') as string[]); } catch { return new Set(); }
 }
 
 export function dismissSuggestion(date: string) {
-  try {
-    const s = dismissedSuggestions();
-    s.add(date);
-    localStorage.setItem(DISMISSED, JSON.stringify([...s]));
-  } catch { /* per-device convenience only */ }
+  const s = dismissedSuggestions();
+  s.add(date);
+  writeStored(DISMISSED, JSON.stringify([...s]));
 }
