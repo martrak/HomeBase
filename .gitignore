@@ -1,0 +1,8 @@
+bin/
+obj/
+node_modules/
+.vs/
+*.user
+# Built web UI (npm run build in web/)
+src/Homebase.Host/wwwroot/
+*.tsbuildinfo

@@ -1,0 +1,40 @@
+import { createContext, useContext } from 'react';
+import type { Bootstrap, CalendarEvent, Member, Occ, Problem } from './api';
+
+export type UiCommand =
+  | { type: 'show_date'; payload: { date: string } }
+  | { type: 'highlight'; payload: { eventIds: string[]; slots: { start: string; end: string }[] } }
+  | { type: 'set_filter'; payload: { members: string[] } };
+
+/** What the event sheet is opened for. */
+export type SheetRequest =
+  | { mode: 'new'; draft?: Partial<CalendarEvent> }
+  | { mode: 'edit'; occurrence: Occ }
+  | { mode: 'proposal'; proposalId: string; draft: CalendarEvent; onSave: (e: CalendarEvent) => void };
+
+export interface AppContextValue {
+  boot: Bootstrap;
+  member: (id: string) => Member | undefined;
+  /** Bumped whenever the store changes, so views refetch. */
+  version: number;
+  reloadBoot: () => Promise<void>;
+  openSheet: (req: SheetRequest) => void;
+  askClaude: (text: string) => Promise<void>;
+  planCare: (p: Problem) => void;
+  toast: (text: string, kind?: 'ok' | 'error') => void;
+  onUi: (fn: (c: UiCommand) => void) => () => void;
+  showAssistant: () => void;
+  openSettings: (tab?: string) => void;
+}
+
+export const AppContext = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const v = useContext(AppContext);
+  if (!v) throw new Error('AppContext missing');
+  return v;
+}
+
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}

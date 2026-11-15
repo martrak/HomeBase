@@ -1,0 +1,154 @@
+namespace Homebase.Core;
+
+public enum Role { Adult, Child, Caregiver }
+
+public enum EventKind { Normal, Care }
+
+public enum Transport { NeedsRide, Self, Arranged }
+
+public enum Actor { User, Assistant }
+
+/// <summary>A regular weekly block of work hours. Counts as busy, working from home included.</summary>
+public sealed class WorkBlock
+{
+    public List<DayOfWeek> Days { get; set; } = [];
+    public TimeOnly Start { get; set; }
+    public TimeOnly End { get; set; }
+}
+
+public sealed class Member
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<string> Aliases { get; set; } = [];
+    public string Color { get; set; } = "#4f7cac";
+    public Role Role { get; set; }
+    public DateOnly? Birthday { get; set; }
+    public List<WorkBlock> WorkHours { get; set; } = [];
+    public bool CanStayAlone { get; set; }
+    public bool CanDrive { get; set; }
+}
+
+public sealed class Place
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? Address { get; set; }
+    public bool IsHome { get; set; }
+    /// <summary>Manual estimate in minutes from home.</summary>
+    public int? TravelFromHome { get; set; }
+    /// <summary>Known times in minutes to other places, by place ID.</summary>
+    public Dictionary<string, int> TravelTo { get; set; } = [];
+}
+
+public sealed class CalendarEvent
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public List<string> Members { get; set; } = [];
+    /// <summary>Household wall-clock time. All-day events run from midnight to midnight (end exclusive).</summary>
+    public DateTime Start { get; set; }
+    public DateTime End { get; set; }
+    public bool AllDay { get; set; }
+    /// <summary>iCalendar RRULE value, without the "RRULE:" prefix.</summary>
+    public string? Recurrence { get; set; }
+    /// <summary>Original start times of cancelled or overridden occurrences.</summary>
+    public List<DateTime> ExDates { get; set; } = [];
+    /// <summary>Set on an edited single occurrence of a series.</summary>
+    public string? ParentId { get; set; }
+    public DateTime? OriginalStart { get; set; }
+    public string? PlaceId { get; set; }
+    public string? Address { get; set; }
+    public int? TravelIn { get; set; }
+    public int? TravelOut { get; set; }
+    public EventKind Kind { get; set; }
+    public bool Supervised { get; set; }
+    public bool KidsAlong { get; set; }
+    public Transport? Transport { get; set; }
+    public string? TransportNote { get; set; }
+    public string? DriverOut { get; set; }
+    public string? DriverBack { get; set; }
+    public string? Notes { get; set; }
+    public string? Category { get; set; }
+    public bool Important { get; set; }
+    public List<int> RemindMinutes { get; set; } = [];
+    public string Source { get; set; } = "manual";
+    public string? SourceRef { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+
+    public bool HasLocation => PlaceId is not null || !string.IsNullOrWhiteSpace(Address);
+    public TimeSpan Duration => End - Start;
+}
+
+/// <summary>A care gap the user deliberately accepted, with a reason.</summary>
+public sealed class AcceptedGap
+{
+    public string Id { get; set; } = "";
+    public List<string> Children { get; set; } = [];
+    public DateTime Start { get; set; }
+    public DateTime End { get; set; }
+    public string Note { get; set; } = "";
+}
+
+public sealed class HouseholdSettings
+{
+    public string HouseholdName { get; set; } = "Our family";
+    public string TimeZone { get; set; } = TimeZoneInfo.Local.Id;
+    public TimeOnly WakingStart { get; set; } = new(8, 0);
+    public TimeOnly WakingEnd { get; set; } = new(21, 0);
+    public List<string> ImportantCategories { get; set; } = ["medical", "travel"];
+    public int ImportantLeadDays { get; set; } = 14;
+    public int ProposalExpiryDays { get; set; } = 14;
+    /// <summary>Action types that skip review: "event_notes", "event_important".</summary>
+    public List<string> TrustedActions { get; set; } = [];
+    public int TravelBufferMinutes { get; set; }
+    public int PreviousLocationWindowMinutes { get; set; } = 60;
+    public bool AllDayIsBusy { get; set; }
+    /// <summary>HTTPS address other devices use, e.g. the tailscale serve URL.</summary>
+    public string? PublicUrl { get; set; }
+    public bool AssistantAutoStart { get; set; } = true;
+    public string? AssistantModel { get; set; }
+    public bool OnboardingDone { get; set; }
+
+    public static readonly string[] TrustableActions = ["event_notes", "event_important"];
+}
+
+/// <summary>One concrete occurrence of an event (recurrences expanded).</summary>
+public sealed record Occurrence(string OccurrenceId, CalendarEvent Event, DateTime Start, DateTime End)
+{
+    public bool IsRecurring => Event.Recurrence is not null;
+    public string EventId => Event.Id;
+
+    public static string MakeId(CalendarEvent e, DateTime start) =>
+        e.Recurrence is null ? e.Id : $"{e.Id}@{start:yyyyMMddTHHmm}";
+
+    /// <summary>Splits "evt@20261115T0900" into the event ID and the occurrence's original start.</summary>
+    public static (string EventId, DateTime? Start) ParseId(string occurrenceId)
+    {
+        var at = occurrenceId.IndexOf('@');
+        if (at < 0) return (occurrenceId, null);
+        var stamp = occurrenceId[(at + 1)..];
+        return DateTime.TryParseExact(stamp, "yyyyMMddTHHmm", null, System.Globalization.DateTimeStyles.None, out var d)
+            ? (occurrenceId[..at], d)
+            : throw new StoreException($"Bad occurrence ID '{occurrenceId}'.");
+    }
+}
+
+public sealed class StoreException(string message) : Exception(message);
+
+public sealed class ChangeEntry
+{
+    public long Seq { get; set; }
+    public DateTime At { get; set; }
+    public Actor Actor { get; set; }
+    /// <summary>member, place, event, gap, notes, settings, proposal</summary>
+    public string Entity { get; set; } = "";
+    public string EntityId { get; set; } = "";
+    /// <summary>create, update, delete, undo</summary>
+    public string Action { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string? Before { get; set; }
+    public string? After { get; set; }
+    public bool Undone { get; set; }
+}

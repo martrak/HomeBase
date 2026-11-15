@@ -1,0 +1,479 @@
+using System.Text.Json.Nodes;
+using Homebase.Core;
+
+namespace Homebase.Core.Tests;
+
+/// <summary>A household: Steve and Anna (adults, both drive, work 9-17 weekdays), Mia (12) and Leo (6), Grandma (caregiver).</summary>
+public sealed class Household : IDisposable
+{
+    public string Dir { get; } = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
+    public FixedClock Clock { get; } = new(new DateTime(2026, 11, 16, 7, 0, 0)); // Monday
+    public CalendarStore Store { get; }
+    public ProposalService Proposals { get; }
+    public AssistantTools Tools { get; }
+
+    public static readonly DateTime Monday = new(2026, 11, 16);
+
+    public Household(bool work = true)
+    {
+        Store = new CalendarStore(Dir, Clock);
+        Proposals = new ProposalService(Store);
+        Tools = new AssistantTools(Store, Proposals);
+        var weekdays = new List<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
+        List<WorkBlock> Work() => work ? [new WorkBlock { Days = weekdays, Start = new(9, 0), End = new(17, 0) }] : [];
+        Store.SaveMember(new Member { Name = "Steve", Role = Role.Adult, CanDrive = true, WorkHours = Work(), Aliases = ["Dad"] }, Actor.User);
+        Store.SaveMember(new Member { Name = "Anna", Role = Role.Adult, CanDrive = true, WorkHours = Work(), Aliases = ["Mom"] }, Actor.User);
+        Store.SaveMember(new Member { Name = "Mia", Role = Role.Child, Birthday = new DateOnly(2014, 11, 20) }, Actor.User);
+        Store.SaveMember(new Member { Name = "Leo", Role = Role.Child }, Actor.User);
+        Store.SaveMember(new Member { Name = "Grandma", Role = Role.Caregiver, CanDrive = true }, Actor.User);
+        var home = Store.Home;
+        home.TravelFromHome = 0;
+        Store.SavePlace(new Place { Name = "Lincoln Elementary", TravelFromHome = 10 }, Actor.User);
+        Store.SavePlace(new Place { Name = "North Field", TravelFromHome = 15 }, Actor.User);
+        Store.SavePlace(new Place { Name = "Downtown", TravelFromHome = 15 }, Actor.User);
+    }
+
+    public CalendarEvent Add(string title, string[] members, DateTime start, DateTime end, Action<CalendarEvent>? configure = null)
+    {
+        var e = new CalendarEvent { Title = title, Members = members.ToList(), Start = start, End = end };
+        configure?.Invoke(e);
+        return Store.CreateEvent(e, Actor.User);
+    }
+
+    /// <summary>School for both kids, weekdays 08:30-15:00 at Lincoln, dropped off and collected by arrangement.</summary>
+    public CalendarEvent School() => Add("School", ["mia", "leo"], Monday.AddHours(8.5), Monday.AddHours(15), e =>
+    {
+        e.Recurrence = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20270625";
+        e.Supervised = true;
+        e.PlaceId = "lincoln-elementary";
+        e.Transport = Transport.Arranged;
+    });
+
+    public Planner Day(DateTime day) => Planner.For(Store, day, day.AddDays(1));
+
+    public JsonObject Call(string tool, string args = "{}")
+    {
+        var def = Tools.All.Single(t => t.Name == tool);
+        return JsonNode.Parse(def.Handler(JsonNode.Parse(args)!.AsObject()))!.AsObject();
+    }
+
+    public void Dispose()
+    {
+        Store.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(Dir, true); } catch { }
+    }
+}
+
+public class RecurrenceTests
+{
+    [Fact]
+    public void Weekdays_until_end_of_term()
+    {
+        var rule = RecurrenceRule.Parse("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20261127");
+        var starts = rule.Starts(new DateTime(2026, 11, 16, 8, 30, 0), new DateTime(2026, 12, 31)).ToList();
+        Assert.Equal(10, starts.Count);
+        Assert.Equal(new DateTime(2026, 11, 27, 8, 30, 0), starts[^1]);
+    }
+
+    [Fact]
+    public void Second_tuesday_monthly_with_count()
+    {
+        var rule = RecurrenceRule.Parse("FREQ=MONTHLY;BYDAY=2TU;COUNT=3");
+        var starts = rule.Starts(new DateTime(2026, 11, 10, 19, 0, 0), new DateTime(2027, 12, 31)).ToList();
+        Assert.Equal([new DateTime(2026, 11, 10, 19, 0, 0), new DateTime(2026, 12, 8, 19, 0, 0), new DateTime(2027, 1, 12, 19, 0, 0)], starts);
+    }
+
+    [Fact]
+    public void Last_friday_and_every_other_week()
+    {
+        var last = RecurrenceRule.Parse("FREQ=MONTHLY;BYDAY=-1FR").Starts(new DateTime(2026, 11, 27), new DateTime(2027, 1, 31)).ToList();
+        Assert.Equal([new DateTime(2026, 11, 27), new DateTime(2026, 12, 25), new DateTime(2027, 1, 29)], last);
+        var biweekly = RecurrenceRule.Parse("FREQ=WEEKLY;INTERVAL=2").Starts(new DateTime(2026, 11, 16), new DateTime(2026, 12, 31)).ToList();
+        Assert.Equal(4, biweekly.Count);
+        Assert.Equal(new DateTime(2026, 11, 30), biweekly[1]);
+    }
+
+    [Fact]
+    public void Exdates_cancel_occurrences()
+    {
+        var e = new CalendarEvent { Id = "s", Title = "School", Start = new DateTime(2026, 11, 16, 8, 30, 0), End = new DateTime(2026, 11, 16, 15, 0, 0), Recurrence = "FREQ=DAILY;COUNT=5" };
+        e.ExDates.Add(new DateTime(2026, 11, 18, 8, 30, 0));
+        var occ = RecurrenceRule.Expand(e, new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)).ToList();
+        Assert.Equal(4, occ.Count);
+        Assert.DoesNotContain(occ, o => o.Start.Day == 18);
+        Assert.Equal("s@20261117T0830", occ[1].OccurrenceId);
+    }
+}
+
+public class StoreTests
+{
+    [Fact]
+    public void Events_need_members_and_a_valid_range()
+    {
+        using var h = new Household();
+        Assert.Contains("missing member", Assert.Throws<StoreException>(() => h.Add("Nobody", [], Household.Monday, Household.Monday.AddHours(1))).Message);
+        Assert.Contains("unknown member", Assert.Throws<StoreException>(() => h.Add("Ghost", ["bob"], Household.Monday, Household.Monday.AddHours(1))).Message);
+        Assert.Contains("invalid range", Assert.Throws<StoreException>(() => h.Add("Backwards", ["mia"], Household.Monday.AddHours(2), Household.Monday)).Message);
+    }
+
+    [Fact]
+    public void Care_events_and_drivers_are_checked()
+    {
+        using var h = new Household();
+        Assert.Throws<StoreException>(() => h.Add("Care", ["grandma"], Household.Monday, Household.Monday.AddHours(1), e => e.Kind = EventKind.Care));
+        Assert.Throws<StoreException>(() => h.Add("Soccer", ["mia"], Household.Monday, Household.Monday.AddHours(1), e => e.DriverOut = "leo"));
+        h.Add("Care", ["grandma", "leo"], Household.Monday, Household.Monday.AddHours(1), e => e.Kind = EventKind.Care);
+    }
+
+    [Fact]
+    public void Editing_one_occurrence_creates_an_exception_and_undo_restores()
+    {
+        using var h = new Household();
+        var school = h.School();
+        var wed = $"{school.Id}@20261118T0830";
+        var single = h.Store.UpdateEvent(wed, "occurrence", new JsonObject { ["end"] = "2026-11-18T12:00:00" }, Actor.User);
+        Assert.Equal(school.Id, single.ParentId);
+        var occ = h.Store.Occurrences(Household.Monday, Household.Monday.AddDays(5));
+        Assert.Equal(5, occ.Count);
+        Assert.Contains(occ, o => o.Start.Day == 18 && o.End.Hour == 12);
+
+        var create = h.Store.Changes().First(c => c.EntityId == single.Id);
+        var parentChange = h.Store.Changes().First(c => c.EntityId == school.Id && c.Action == "update");
+        h.Store.Undo(create.Seq, Actor.User);
+        h.Store.Undo(parentChange.Seq, Actor.User);
+        Assert.Contains(h.Store.Occurrences(Household.Monday, Household.Monday.AddDays(5)), o => o.Start.Day == 18 && o.End.Hour == 15);
+    }
+
+    [Fact]
+    public void Store_survives_a_restart()
+    {
+        using var h = new Household();
+        h.School();
+        h.Store.AppendNote("Soccer is always at the north field", Actor.User);
+        using var again = new CalendarStore(h.Dir, h.Clock);
+        Assert.Equal(5, again.Members.Count);
+        Assert.Single(again.Events);
+        Assert.Contains("north field", again.Notes);
+    }
+
+    [Fact]
+    public void Members_on_events_cannot_be_deleted()
+    {
+        using var h = new Household();
+        h.School();
+        Assert.Throws<StoreException>(() => h.Store.DeleteMember("leo", Actor.User));
+    }
+}
+
+public class CoverageTests
+{
+    [Fact]
+    public void Free_adult_covers_the_kids()
+    {
+        using var h = new Household(work: false);
+        Assert.Empty(h.Day(Household.Monday).CareGaps());
+    }
+
+    [Fact]
+    public void Both_parents_at_a_work_dinner_leaves_a_gap_including_travel()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22), e => e.PlaceId = "downtown");
+        var gap = Assert.Single(h.Day(sat).CareGaps());
+        Assert.Equal(sat.AddHours(18).AddMinutes(45), gap.Start);
+        Assert.Equal(sat.AddHours(22).AddMinutes(15), gap.End);
+        Assert.Equal(["leo", "mia"], gap.Children);
+        Assert.Single(gap.OccurrenceIds);
+    }
+
+    [Fact]
+    public void School_covers_school_hours_and_work_leaves_the_afternoon()
+    {
+        using var h = new Household();
+        h.School();
+        var gaps = h.Day(Household.Monday).CareGaps();
+        var gap = Assert.Single(gaps);
+        // Covered on the way home (10 min), then nobody is home until work ends.
+        Assert.Equal(Household.Monday.AddHours(15).AddMinutes(10), gap.Start);
+        Assert.Equal(Household.Monday.AddHours(17), gap.End);
+    }
+
+    [Fact]
+    public void No_school_day_shows_a_full_day_gap()
+    {
+        using var h = new Household();
+        var school = h.School();
+        h.Add("After-school club", ["mia", "leo"], Household.Monday.AddHours(15), Household.Monday.AddHours(17), e =>
+        {
+            e.Recurrence = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+            e.Supervised = true;
+            e.PlaceId = "lincoln-elementary";
+            e.Transport = Transport.Arranged;
+        });
+        var tue = Household.Monday.AddDays(1);
+        Assert.Empty(h.Day(tue).CareGaps());
+        h.Store.DeleteEvent($"{school.Id}@20261117T0830", "occurrence", Actor.User);
+        var gap = Assert.Single(h.Day(tue).CareGaps());
+        Assert.Equal(tue.AddHours(9), gap.Start);
+        Assert.Equal(tue.AddHours(14).AddMinutes(50), gap.End); // on the way to the club from 14:50
+    }
+
+    [Fact]
+    public void Care_event_and_can_stay_alone_cover_children()
+    {
+        using var h = new Household();
+        h.School();
+        h.Add("Grandma has Leo", ["grandma", "leo"], Household.Monday.AddHours(15), Household.Monday.AddHours(17), e => e.Kind = EventKind.Care);
+        var mia = h.Store.GetMember("mia")!;
+        mia.CanStayAlone = true;
+        h.Store.SaveMember(mia, Actor.User);
+        Assert.Empty(h.Day(Household.Monday).CareGaps());
+    }
+
+    [Fact]
+    public void Kids_along_covers_them()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Family dinner", ["steve", "anna", "mia", "leo"], sat.AddHours(18), sat.AddHours(20), e => { e.KidsAlong = true; e.PlaceId = "downtown"; });
+        Assert.Empty(h.Day(sat).CareGaps());
+    }
+
+    [Fact]
+    public void Overnight_trip_is_a_gap()
+    {
+        using var h = new Household(work: false);
+        var fri = new DateTime(2026, 11, 20);
+        h.Add("Weekend away", ["steve", "anna"], fri.AddHours(18), fri.AddDays(2).AddHours(12));
+        var gaps = Planner.For(h.Store, fri, fri.AddDays(3)).CareGaps();
+        var gap = Assert.Single(gaps);
+        Assert.Equal(fri.AddHours(18), gap.Start);
+        Assert.Equal(fri.AddDays(2).AddHours(12), gap.End);
+    }
+
+    [Fact]
+    public void Accepted_gaps_come_back_resolved()
+    {
+        using var h = new Household();
+        h.School();
+        h.Store.AcceptGap(new AcceptedGap { Children = ["mia", "leo"], Start = Household.Monday.AddHours(15), End = Household.Monday.AddHours(17), Note = "At the neighbours'" }, Actor.User);
+        var gap = Assert.Single(h.Day(Household.Monday).CareGaps());
+        Assert.True(gap.Resolved);
+        Assert.Equal("At the neighbours'", gap.ResolutionNote);
+    }
+
+    [Fact]
+    public void Late_pickup_is_a_ride_gap()
+    {
+        using var h = new Household();
+        var tue = Household.Monday.AddDays(1);
+        h.Store.SaveMember(new Member { Id = "mia", Name = "Mia", Role = Role.Child, CanStayAlone = true }, Actor.User);
+        h.Add("Soccer practice", ["mia"], tue.AddHours(15.5), tue.AddHours(16.5), e => { e.PlaceId = "north-field"; e.Supervised = true; });
+        var rides = h.Day(tue).RideGaps();
+        Assert.Equal(2, rides.Count);
+        Assert.All(rides, r => Assert.Contains("Nobody free to drive Mia", r.Message));
+
+        // A driver who is free fixes the pick-up; a busy assigned driver is flagged.
+        var anna = h.Store.GetMember("anna")!;
+        anna.WorkHours[0].End = new TimeOnly(15, 0);
+        h.Store.SaveMember(anna, Actor.User);
+        Assert.Empty(h.Day(tue).RideGaps());
+        var e = h.Store.Events.Single(x => x.Title == "Soccer practice");
+        h.Store.UpdateEvent(e.Id, "series", new JsonObject { ["driverBack"] = "steve" }, Actor.User);
+        var busy = Assert.Single(h.Day(tue).RideGaps());
+        Assert.Equal("back", busy.Leg);
+        Assert.Contains("Steve is driving", busy.Message);
+    }
+
+    [Fact]
+    public void Overlaps_and_travel_infeasible()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Haircut", ["steve"], sat.AddHours(10), sat.AddHours(11), e => e.PlaceId = "downtown");
+        h.Add("Coffee", ["steve"], sat.AddHours(10.5), sat.AddHours(11.5));
+        h.Add("Match", ["steve"], sat.AddHours(13), sat.AddHours(14), e => e.PlaceId = "downtown");
+        h.Add("Practice", ["steve"], sat.AddHours(14).AddMinutes(5), sat.AddHours(15), e => e.PlaceId = "north-field");
+        var places = h.Store.GetPlace("downtown")!;
+        places.TravelTo["north-field"] = 20;
+        h.Store.SavePlace(places, Actor.User);
+        var problems = h.Day(sat).Overlaps();
+        Assert.Contains(problems, p => p.Kind == "overlap" && p.Message.Contains("Haircut"));
+        Assert.Contains(problems, p => p.Kind == "travel_infeasible" && p.Message.Contains("20 min needed, 5 min between"));
+    }
+}
+
+public class QueryTests
+{
+    [Fact]
+    public void Free_time_for_everyone_skips_work_and_school()
+    {
+        using var h = new Household();
+        h.School();
+        var slots = Planner.For(h.Store, Household.Monday, Household.Monday.AddDays(1))
+            .FreeTime(["steve", "anna", "mia", "leo"], TimeSpan.FromMinutes(60));
+        var slot = Assert.Single(slots);
+        Assert.Equal(Household.Monday.AddHours(17), slot.Start);
+        Assert.Equal(Household.Monday.AddHours(21), slot.End);
+    }
+
+    [Fact]
+    public void Important_dates_include_birthdays_flags_and_categories()
+    {
+        using var h = new Household();
+        h.Add("Dentist", ["leo"], Household.Monday.AddDays(2).AddHours(16), Household.Monday.AddDays(2).AddHours(17), e => e.Category = "medical");
+        h.Add("Recital", ["mia"], Household.Monday.AddDays(3).AddHours(18), Household.Monday.AddDays(3).AddHours(19), e => e.Important = true);
+        h.Add("Groceries", ["steve"], Household.Monday.AddDays(3).AddHours(10), Household.Monday.AddDays(3).AddHours(11));
+        var dates = Planner.For(h.Store, Household.Monday, Household.Monday.AddDays(14)).ImportantDates(h.Clock.Now);
+        Assert.Equal(["Dentist", "Recital", "Mia's birthday (12)"], dates.Select(d => d.Title));
+    }
+}
+
+public class ProposalTests
+{
+    [Fact]
+    public void Proposals_carry_new_care_gaps_and_apply_on_accept()
+    {
+        using var h = new Household(work: false);
+        var result = h.Call("propose_events", """
+            {"events":[{"title":"Gala","members":["Mom","Dad"],"start":"2026-12-05T19:00","end":"2026-12-05T23:00","location":"Downtown","source_snippet":"Gala Dec 5, 7pm"}]}
+            """);
+        var p = result["proposals"]![0]!;
+        Assert.Equal("pending", p["status"]!.ToString());
+        Assert.Equal("care_gap", p["new_problems"]![0]!["kind"]!.ToString());
+        Assert.Empty(h.Store.Events);
+        Assert.NotEmpty(h.Proposals.Ghosts(new DateTime(2026, 12, 5), new DateTime(2026, 12, 6)));
+
+        var outcome = h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        Assert.Single(outcome.Accepted);
+        Assert.Equal("[Homebase] Proposal review: 1 of 1 accepted.", outcome.Notice());
+        var e = Assert.Single(h.Store.Events);
+        Assert.Equal(["anna", "steve"], e.Members.Order());
+        Assert.Equal("assistant", e.Source);
+        Assert.Equal(Actor.Assistant, h.Store.Changes().First().Actor);
+    }
+
+    [Fact]
+    public void Care_plan_fixes_the_gap()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22));
+        var result = h.Call("propose_care_plan", """
+            {"gap":{"children":["mia","leo"],"start":"2026-11-21T19:00","end":"2026-11-21T22:00"},
+             "plan":{"type":"care_event","event":{"title":"Grandma babysits","members":["grandma","mia","leo"]}}}
+            """);
+        var p = result["proposals"]![0]!;
+        Assert.True(p["care_plan"]!.GetValue<bool>());
+        Assert.Null(p["new_problems"]);
+        Assert.Equal("care_gap", p["fixes"]![0]!["kind"]!.ToString());
+    }
+
+    [Fact]
+    public void Trusted_note_edits_are_auto_accepted()
+    {
+        using var h = new Household();
+        var e = h.Add("Dentist", ["leo"], Household.Monday.AddDays(2).AddHours(16), Household.Monday.AddDays(2).AddHours(17));
+        var pending = h.Call("propose_update", $$$"""{"event_id":"{{{e.Id}}}","changes":{"notes":"Bring insurance card"}}""");
+        Assert.Equal("pending", pending["proposals"]![0]!["status"]!.ToString());
+
+        var s = h.Store.Settings;
+        s.TrustedActions = ["event_notes", "event_important"];
+        h.Store.SaveSettings(s, Actor.User);
+        var auto = h.Call("propose_update", $$$"""{"event_id":"{{{e.Id}}}","changes":{"important":true}}""");
+        Assert.Equal("auto_accepted", auto["proposals"]![0]!["status"]!.ToString());
+        Assert.True(h.Store.GetEvent(e.Id)!.Important);
+
+        var notTrusted = h.Call("propose_update", $$$"""{"event_id":"{{{e.Id}}}","changes":{"notes":"x","start":"2026-11-18T15:00"}}""");
+        Assert.Equal("pending", notTrusted["proposals"]![0]!["status"]!.ToString());
+    }
+
+    [Fact]
+    public void Proposals_expire_when_their_event_starts_or_after_14_days()
+    {
+        using var h = new Household();
+        h.Call("propose_events", """{"events":[{"title":"Soon","members":["mia"],"start":"2026-11-16T09:00"}]}""");
+        h.Call("propose_events", """{"events":[{"title":"Later","members":["mia"],"start":"2027-03-01T09:00"}]}""");
+        h.Call("propose_note", """{"text":"Soccer is always at the north field"}""");
+        h.Clock.Now = new DateTime(2026, 11, 16, 10, 0, 0);
+        Assert.Equal(["Soon"], h.Proposals.List(ProposalStatus.Expired).Select(p => p.Draft!.Title));
+        h.Clock.Now = new DateTime(2026, 12, 1, 8, 0, 0);
+        Assert.Equal(3, h.Proposals.List(ProposalStatus.Expired).Count);
+        Assert.Empty(h.Proposals.List(ProposalStatus.Pending));
+    }
+
+    [Fact]
+    public void Members_are_proposed_before_their_events()
+    {
+        using var h = new Household();
+        var bad = Assert.Throws<StoreException>(() => h.Call("propose_events", """{"events":[{"title":"Babysit","members":["Sara"],"start":"2026-11-21T19:00"}]}"""));
+        Assert.Contains("propose_member", bad.Message);
+        Assert.Throws<StoreException>(() => h.Call("propose_member", """{"name":"Sara"}"""));
+        var r = h.Call("propose_member", """{"name":"Sara","role":"caregiver","can_drive":true}""");
+        h.Proposals.Review([r["proposals"]![0]!["proposal_id"]!.ToString()], []);
+        Assert.NotNull(h.Store.GetMember("sara"));
+        h.Call("propose_events", """{"events":[{"title":"Babysit","members":["Sara","leo"],"kind":"care","start":"2026-11-21T19:00"}]}""");
+    }
+
+    [Fact]
+    public void No_school_day_as_a_cancelled_occurrence()
+    {
+        using var h = new Household();
+        var school = h.School();
+        var r = h.Call("propose_delete", $$"""{"event_ids":["{{school.Id}}@20261127T0830"]}""");
+        var p = r["proposals"]![0]!;
+        Assert.Contains("care_gap", p["new_problems"]!.AsArray().Select(x => x!["kind"]!.ToString()));
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        Assert.Equal(4, h.Store.Occurrences(new DateTime(2026, 11, 23), new DateTime(2026, 11, 28)).Count);
+    }
+}
+
+public class ToolTests
+{
+    [Fact]
+    public void Context_and_reads_return_json()
+    {
+        using var h = new Household();
+        h.School();
+        h.Store.AppendNote("Soccer is always at the north field", Actor.User);
+        var ctx = h.Call("get_context");
+        Assert.Equal(5, ctx["members"]!.AsArray().Count);
+        Assert.Contains("north field", ctx["notes"]!.ToString());
+        var events = h.Call("list_events", """{"from":"2026-11-16","to":"2026-11-20","members":["Leo"]}""");
+        Assert.Equal(5, events["count"]!.GetValue<int>());
+        Assert.NotNull(events["events"]![0]!["leave_by"]);
+        var gaps = h.Call("find_care_gaps", """{"from":"2026-11-16","to":"2026-11-16"}""");
+        Assert.Equal(1, gaps["count"]!.GetValue<int>());
+        var coverage = h.Call("get_coverage", """{"from":"2026-11-16T14:00","to":"2026-11-16T18:00","children":["leo"]}""");
+        Assert.Equal(3, coverage["segments"]!.AsArray().Count);
+        var changes = h.Call("list_changes", """{"actor":"user","limit":3}""");
+        Assert.Equal(3, changes["changes"]!.AsArray().Count);
+        var free = h.Call("find_free_time", """{"members":["steve","mia"],"from":"2026-11-16","to":"2026-11-16","min_duration":60}""");
+        Assert.Single(free["slots"]!.AsArray());
+    }
+
+    [Fact]
+    public void Times_with_offsets_are_converted_to_household_time()
+    {
+        using var h = new Household();
+        var s = h.Store.Settings;
+        s.TimeZone = "Eastern Standard Time";
+        h.Store.SaveSettings(s, Actor.User);
+        var r = h.Call("check_draft", """{"events":[{"title":"Call","members":["steve"],"start":"2026-11-21T15:00:00Z","duration_minutes":30}]}""");
+        Assert.True(r["ok"]!.GetValue<bool>());
+        var e = new DraftReader(h.Store).ReadEvent(JsonNode.Parse("""{"title":"Call","members":["steve"],"start":"2026-11-21T15:00:00Z"}""")!.AsObject());
+        Assert.Equal(new DateTime(2026, 11, 21, 10, 0, 0), e.Start);
+    }
+
+    [Fact]
+    public void Ui_tools_raise_commands()
+    {
+        using var h = new Household();
+        string? seen = null;
+        h.Tools.UiCommand += (type, _) => seen = type;
+        h.Call("show_date", """{"date":"2026-12-24"}""");
+        Assert.Equal("show_date", seen);
+    }
+}

@@ -1,0 +1,148 @@
+// Types mirror the host's JSON (camelCase properties, snake_case enum values).
+// Times are household wall-clock strings: "2026-11-16T08:30:00".
+
+export type Role = 'adult' | 'child' | 'caregiver';
+export type Kind = 'normal' | 'care';
+export type TransportMode = 'needs_ride' | 'self' | 'arranged';
+export type Day = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';
+
+export interface WorkBlock { days: Day[]; start: string; end: string }
+
+export interface Member {
+  id: string; name: string; aliases: string[]; color: string; role: Role;
+  birthday?: string | null; workHours: WorkBlock[]; canStayAlone: boolean; canDrive: boolean;
+}
+
+export interface Place {
+  id: string; name: string; address?: string | null; isHome: boolean;
+  travelFromHome?: number | null; travelTo: Record<string, number>;
+}
+
+export interface CalendarEvent {
+  id: string; title: string; members: string[]; start: string; end: string; allDay: boolean;
+  recurrence?: string | null; exDates?: string[]; parentId?: string | null; originalStart?: string | null;
+  placeId?: string | null; address?: string | null; travelIn?: number | null; travelOut?: number | null;
+  kind: Kind; supervised: boolean; kidsAlong: boolean; transport?: TransportMode | null; transportNote?: string | null;
+  driverOut?: string | null; driverBack?: string | null; notes?: string | null; category?: string | null;
+  important: boolean; remindMinutes: number[]; source: string; sourceRef?: string | null;
+}
+
+export interface Occ {
+  id: string; eventId: string; title: string; start: string; end: string; allDay: boolean; members: string[];
+  placeId?: string | null; address?: string | null; locationName?: string | null; kind: Kind; supervised: boolean;
+  kidsAlong: boolean; important: boolean; category?: string | null; notes?: string | null; recurring: boolean;
+  transport?: TransportMode | null; driverOut?: string | null; driverBack?: string | null; source: string;
+  leaveBy?: string | null; travelIn: number; travelOut: number; travelUnknown: boolean;
+}
+
+export interface Problem {
+  kind: 'overlap' | 'travel_infeasible' | 'care_gap' | 'ride_gap' | 'caregiver_overlap';
+  start: string; end: string; members: string[]; children: string[]; occurrenceIds: string[];
+  message: string; resolved: boolean; resolutionNote?: string | null; acceptedGapId?: string | null; leg?: string | null;
+}
+
+export interface ImportantDate { date: string; title: string; kind: string; members: string[]; occurrenceId?: string | null; daysAway: number; age?: number | null }
+
+export interface Ghost { proposalId: string; change: 'add' | 'remove'; occurrence: Occ }
+
+export interface Agenda { from: string; to: string; occurrences: Occ[]; ghosts: Ghost[]; problems: Problem[]; important: ImportantDate[] }
+
+export interface Today { now: string; today: Occ[]; important: ImportantDate[]; problems: Problem[] }
+
+export interface Settings {
+  householdName: string; timeZone: string; wakingStart: string; wakingEnd: string; importantCategories: string[];
+  importantLeadDays: number; proposalExpiryDays: number; trustedActions: string[]; travelBufferMinutes: number;
+  previousLocationWindowMinutes: number; allDayIsBusy: boolean; publicUrl?: string | null; assistantAutoStart: boolean;
+  assistantModel?: string | null; onboardingDone: boolean;
+}
+
+export interface Proposal {
+  id: string; batchId: string; type: string; status: string; carePlan: boolean; createdAt: string; reviewedAt?: string | null;
+  summary: string; draft?: CalendarEvent | null; targetId?: string | null; scope: string; changes?: Record<string, unknown> | null;
+  before?: CalendarEvent | null; targetStart?: string | null; gap?: { children: string[]; start: string; end: string; note: string } | null;
+  place?: Place | null; note?: string | null; member?: Member | null; problems: Problem[]; fixes: Problem[];
+  uncertainMembers: string[]; confidence?: string | null; sourceSnippet?: string | null; reason?: string | null; resultId?: string | null;
+}
+
+export interface ChangeEntry { seq: number; at: string; actor: 'user' | 'assistant'; entity: string; entityId: string; action: string; summary: string; undone: boolean }
+
+export interface AssistantState { active: boolean; error?: string | null }
+
+export interface Bootstrap {
+  settings: Settings; members: Member[]; places: Place[]; now: string; assistant: AssistantState; pending: number;
+  trustable: string[]; palette: string[];
+}
+
+export interface Upload { name: string; path: string; original: string; size: number }
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  if (!res.ok) {
+    let message = res.statusText;
+    try { message = (await res.json()).error ?? message; } catch { /* not JSON */ }
+    throw new ApiError(res.status, message);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  bootstrap: () => request<Bootstrap>('GET', '/api/bootstrap'),
+  agenda: (from: string, to: string) => request<Agenda>('GET', `/api/agenda?from=${from}&to=${to}`),
+  today: () => request<Today>('GET', '/api/today'),
+
+  saveMember: (m: Partial<Member>) => request<Member>('POST', '/api/members', m),
+  deleteMember: (id: string) => request<void>('DELETE', `/api/members/${encodeURIComponent(id)}`),
+  savePlace: (p: Partial<Place>) => request<Place>('POST', '/api/places', p),
+  deletePlace: (id: string) => request<void>('DELETE', `/api/places/${encodeURIComponent(id)}`),
+
+  getEvent: (id: string) => request<CalendarEvent>('GET', `/api/events/${encodeURIComponent(id)}`),
+  createEvent: (e: Partial<CalendarEvent>) => request<CalendarEvent>('POST', '/api/events', e),
+  updateOccurrence: (id: string, scope: string, e: Partial<CalendarEvent>) =>
+    request<CalendarEvent>('PUT', `/api/occurrences/${encodeURIComponent(id)}?scope=${scope}`, e),
+  deleteOccurrence: (id: string, scope: string) => request<void>('DELETE', `/api/occurrences/${encodeURIComponent(id)}?scope=${scope}`),
+
+  acceptGap: (g: { children: string[]; start: string; end: string; note: string }) => request<unknown>('POST', '/api/gaps', g),
+  reopenGap: (id: string) => request<void>('DELETE', `/api/gaps/${encodeURIComponent(id)}`),
+  freeTime: (members: string[], from: string, to: string, minMinutes: number) =>
+    request<{ members: string[]; slots: { start: string; end: string }[] }>('POST', '/api/free-time', { members, from, to, minMinutes }),
+
+  proposals: (status?: string) => request<Proposal[]>('GET', `/api/proposals${status ? `?status=${status}` : ''}`),
+  review: (accept: string[], reject: string[], edits?: Record<string, CalendarEvent>) =>
+    request<{ accepted: number; rejected: number; failed: { summary: string; reason: string }[] }>('POST', '/api/proposals/review', { accept, reject, edits }),
+
+  changes: (limit = 150) => request<ChangeEntry[]>('GET', `/api/changes?limit=${limit}`),
+  undo: (seq: number) => request<void>('POST', `/api/changes/${seq}/undo`),
+
+  saveSettings: (s: Settings) => request<Settings>('PUT', '/api/settings', s),
+  timeZones: () => request<{ id: string; name: string }[]>('GET', '/api/time-zones'),
+  notes: () => request<{ text: string }>('GET', '/api/notes'),
+  saveNotes: (text: string) => request<void>('PUT', '/api/notes', { text }),
+
+  assistant: () => request<AssistantState>('GET', '/api/assistant'),
+  startAssistant: () => request<AssistantState>('POST', '/api/assistant/start'),
+  restartAssistant: () => request<AssistantState>('POST', '/api/assistant/restart'),
+  prompt: (text: string, attachments: string[] = []) => request<void>('POST', '/api/assistant/prompt', { text, attachments }),
+  pairing: () => request<{ local: string; phone?: string | null; hint: string }>('GET', '/api/pairing'),
+
+  async upload(files: File[]): Promise<Upload[]> {
+    const form = new FormData();
+    for (const f of files) form.append('files', f, f.name || 'photo.jpg');
+    const res = await fetch('/api/imports', { method: 'POST', body: form, credentials: 'same-origin' });
+    if (!res.ok) {
+      let message = res.statusText;
+      try { message = (await res.json()).error ?? message; } catch { /* not JSON */ }
+      throw new ApiError(res.status, message);
+    }
+    return res.json();
+  },
+};

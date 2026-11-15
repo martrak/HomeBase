@@ -1,0 +1,9 @@
+{
+  "name": "Homebase",
+  "short_name": "Homebase",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#4f7cac",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

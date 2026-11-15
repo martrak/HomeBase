@@ -1,0 +1,686 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Data.Sqlite;
+
+namespace Homebase.Core;
+
+/// <summary>
+/// The source of truth: members, places, events, accepted gaps, settings, notes and proposals, with an
+/// append-only change log. Everything is held in memory (a household is small) and written through to
+/// SQLite. The store enforces the rules in the data model, so neither the UI nor Claude can save
+/// invalid data. Reads return copies.
+/// </summary>
+public sealed class CalendarStore : IDisposable
+{
+    private readonly object _gate = new();
+    private readonly SqliteConnection _db;
+    private readonly string _notesPath;
+    private readonly Dictionary<string, Member> _members = [];
+    private readonly Dictionary<string, Place> _places = [];
+    private readonly Dictionary<string, CalendarEvent> _events = [];
+    private readonly Dictionary<string, AcceptedGap> _gaps = [];
+    private readonly Dictionary<string, Proposal> _proposals = [];
+    private HouseholdSettings _settings = new();
+
+    public IClock Clock { get; }
+    public string DataDirectory { get; }
+
+    /// <summary>Raised after any write, with the entity kind (member, place, event, gap, notes, settings, proposal).</summary>
+    public event Action<string>? Changed;
+
+    public CalendarStore(string dataDirectory, IClock? clock = null)
+    {
+        DataDirectory = dataDirectory;
+        Directory.CreateDirectory(dataDirectory);
+        _notesPath = Path.Combine(dataDirectory, "notes.md");
+        _db = new SqliteConnection($"Data Source={Path.Combine(dataDirectory, "homebase.db")}");
+        _db.Open();
+        Exec("PRAGMA journal_mode=WAL;");
+        Exec("CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (kind, id));");
+        Exec("CREATE TABLE IF NOT EXISTS changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);");
+        Load();
+        Clock = clock ?? new SystemClock(() => Time.Zone);
+        if (!_places.Values.Any(p => p.IsHome))
+        {
+            var home = new Place { Id = "home", Name = "Home", IsHome = true };
+            _places[home.Id] = home;
+            Put("place", home.Id, home);
+        }
+    }
+
+    public HouseholdTime Time => new(HouseholdTime.FindZone(_settings.TimeZone));
+
+    // ------------------------------------------------------------------ persistence
+
+    private void Exec(string sql)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    private void Load()
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT kind, id, json FROM docs";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var kind = r.GetString(0);
+            var json = r.GetString(2);
+            switch (kind)
+            {
+                case "member": var m = Json.Deserialize<Member>(json); _members[m.Id] = m; break;
+                case "place": var p = Json.Deserialize<Place>(json); _places[p.Id] = p; break;
+                case "event": var e = Json.Deserialize<CalendarEvent>(json); _events[e.Id] = e; break;
+                case "gap": var g = Json.Deserialize<AcceptedGap>(json); _gaps[g.Id] = g; break;
+                case "proposal": var pr = Json.Deserialize<Proposal>(json); _proposals[pr.Id] = pr; break;
+                case "settings": _settings = Json.Deserialize<HouseholdSettings>(json); break;
+            }
+        }
+    }
+
+    private void Put<T>(string kind, string id, T value)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "INSERT INTO docs (kind, id, json) VALUES ($k, $i, $j) ON CONFLICT(kind, id) DO UPDATE SET json = excluded.json";
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$i", id);
+        cmd.Parameters.AddWithValue("$j", Json.Serialize(value));
+        cmd.ExecuteNonQuery();
+    }
+
+    private void Remove(string kind, string id)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "DELETE FROM docs WHERE kind = $k AND id = $i";
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$i", id);
+        cmd.ExecuteNonQuery();
+    }
+
+    private void Log(Actor actor, string entity, string id, string action, string summary, object? before, object? after)
+    {
+        var entry = new ChangeEntry
+        {
+            At = Clock.Now,
+            Actor = actor,
+            Entity = entity,
+            EntityId = id,
+            Action = action,
+            Summary = summary,
+            Before = before is null ? null : before as string ?? Json.Serialize(before),
+            After = after is null ? null : after as string ?? Json.Serialize(after),
+        };
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "INSERT INTO changes (json) VALUES ($j); SELECT last_insert_rowid();";
+        cmd.Parameters.AddWithValue("$j", Json.Serialize(entry));
+        entry.Seq = (long)cmd.ExecuteScalar()!;
+        UpdateChange(entry);
+    }
+
+    private void UpdateChange(ChangeEntry entry)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "UPDATE changes SET json = $j WHERE seq = $s";
+        cmd.Parameters.AddWithValue("$j", Json.Serialize(entry));
+        cmd.Parameters.AddWithValue("$s", entry.Seq);
+        cmd.ExecuteNonQuery();
+    }
+
+    private void Raise(string entity) => Changed?.Invoke(entity);
+
+    // ------------------------------------------------------------------ ids
+
+    private static string RandomId(string prefix) => prefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+
+    private static string Slug(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in name.Trim().ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(ch)) sb.Append(ch);
+            else if (sb.Length > 0 && sb[^1] != '-') sb.Append('-');
+        }
+        return sb.ToString().Trim('-') is { Length: > 0 } s ? s : "item";
+    }
+
+    private static string UniqueSlug(string name, ICollection<string> taken)
+    {
+        var baseSlug = Slug(name);
+        var slug = baseSlug;
+        for (var i = 2; taken.Contains(slug); i++) slug = $"{baseSlug}-{i}";
+        return slug;
+    }
+
+    // ------------------------------------------------------------------ settings & notes
+
+    public HouseholdSettings Settings { get { lock (_gate) return Json.Clone(_settings); } }
+
+    public HouseholdSettings SaveSettings(HouseholdSettings settings, Actor actor)
+    {
+        lock (_gate)
+        {
+            settings.TrustedActions = settings.TrustedActions.Where(a => HouseholdSettings.TrustableActions.Contains(a)).Distinct().ToList();
+            HouseholdTime.FindZone(settings.TimeZone);
+            var before = _settings;
+            _settings = Json.Clone(settings);
+            Put("settings", "settings", _settings);
+            Log(actor, "settings", "settings", "update", "Changed settings", before, _settings);
+        }
+        Raise("settings");
+        return Settings;
+    }
+
+    public string Notes
+    {
+        get { lock (_gate) return File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : ""; }
+    }
+
+    public void SaveNotes(string text, Actor actor, string? summary = null)
+    {
+        lock (_gate)
+        {
+            var before = File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : "";
+            File.WriteAllText(_notesPath, text);
+            Log(actor, "notes", "notes", "update", summary ?? "Edited household notes", JsonSerializer.Serialize(before), JsonSerializer.Serialize(text));
+        }
+        Raise("notes");
+    }
+
+    public void AppendNote(string line, Actor actor)
+    {
+        var current = Notes;
+        var text = current.Length == 0 || current.EndsWith('\n') ? current : current + "\n";
+        SaveNotes(text + "- " + line.Trim() + "\n", actor, $"Added note: {line.Trim()}");
+    }
+
+    // ------------------------------------------------------------------ members
+
+    public IReadOnlyList<Member> Members { get { lock (_gate) return _members.Values.OrderBy(m => m.Role).ThenBy(m => m.Name).Select(Json.Clone).ToList(); } }
+
+    public Member? GetMember(string id) { lock (_gate) return _members.TryGetValue(id, out var m) ? Json.Clone(m) : null; }
+
+    public void ValidateMember(Member m)
+    {
+        if (string.IsNullOrWhiteSpace(m.Name)) throw new StoreException("A member needs a name.");
+        if (m.Role != Role.Child && m.CanStayAlone) m.CanStayAlone = false;
+        if (m.Role == Role.Child && m.CanDrive) throw new StoreException("Children can't drive.");
+        foreach (var w in m.WorkHours)
+            if (w.End <= w.Start) throw new StoreException("Work hours must end after they start.");
+    }
+
+    public Member SaveMember(Member member, Actor actor)
+    {
+        Member saved;
+        lock (_gate)
+        {
+            ValidateMember(member);
+            member.Name = member.Name.Trim();
+            member.Aliases = member.Aliases.Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var isNew = string.IsNullOrEmpty(member.Id) || !_members.ContainsKey(member.Id);
+            if (string.IsNullOrEmpty(member.Id)) member.Id = UniqueSlug(member.Name, _members.Keys);
+            _members.TryGetValue(member.Id, out var before);
+            saved = Json.Clone(member);
+            _members[saved.Id] = saved;
+            Put("member", saved.Id, saved);
+            Log(actor, "member", saved.Id, isNew ? "create" : "update", isNew ? $"Added {saved.Name} ({saved.Role.ToString().ToLowerInvariant()})" : $"Updated {saved.Name}", before, saved);
+        }
+        Raise("member");
+        return Json.Clone(saved);
+    }
+
+    public void DeleteMember(string id, Actor actor)
+    {
+        lock (_gate)
+        {
+            if (!_members.TryGetValue(id, out var m)) throw new StoreException($"Unknown member '{id}'.");
+            var used = _events.Values.Where(e => e.Members.Contains(id) || e.DriverOut == id || e.DriverBack == id).Select(e => e.Title).Take(3).ToList();
+            if (used.Count > 0) throw new StoreException($"{m.Name} is on events ({string.Join(", ", used)}…). Reassign or delete those first.");
+            _members.Remove(id);
+            Remove("member", id);
+            Log(actor, "member", id, "delete", $"Removed {m.Name}", m, null);
+        }
+        Raise("member");
+    }
+
+    // ------------------------------------------------------------------ places
+
+    public IReadOnlyList<Place> Places { get { lock (_gate) return _places.Values.OrderByDescending(p => p.IsHome).ThenBy(p => p.Name).Select(Json.Clone).ToList(); } }
+
+    public Place? GetPlace(string id) { lock (_gate) return _places.TryGetValue(id, out var p) ? Json.Clone(p) : null; }
+
+    public Place Home { get { lock (_gate) return Json.Clone(_places.Values.First(p => p.IsHome)); } }
+
+    public void ValidatePlace(Place p)
+    {
+        if (string.IsNullOrWhiteSpace(p.Name)) throw new StoreException("A place needs a name.");
+        if (p.TravelFromHome is < 0) throw new StoreException("Travel time can't be negative.");
+    }
+
+    public Place SavePlace(Place place, Actor actor)
+    {
+        Place saved;
+        lock (_gate)
+        {
+            ValidatePlace(place);
+            var isNew = string.IsNullOrEmpty(place.Id) || !_places.ContainsKey(place.Id);
+            if (string.IsNullOrEmpty(place.Id)) place.Id = UniqueSlug(place.Name, _places.Keys);
+            if (!place.IsHome && _places.TryGetValue(place.Id, out var existing) && existing.IsHome)
+                throw new StoreException("There must be one home place. Mark another place as home first.");
+            if (place.IsHome)
+                foreach (var other in _places.Values.Where(o => o.IsHome && o.Id != place.Id))
+                {
+                    other.IsHome = false;
+                    Put("place", other.Id, other);
+                }
+            _places.TryGetValue(place.Id, out var before);
+            saved = Json.Clone(place);
+            _places[saved.Id] = saved;
+            Put("place", saved.Id, saved);
+            Log(actor, "place", saved.Id, isNew ? "create" : "update", isNew ? $"Added place {saved.Name}" : $"Updated place {saved.Name}", before, saved);
+        }
+        Raise("place");
+        return Json.Clone(saved);
+    }
+
+    public void DeletePlace(string id, Actor actor)
+    {
+        lock (_gate)
+        {
+            if (!_places.TryGetValue(id, out var p)) throw new StoreException($"Unknown place '{id}'.");
+            if (p.IsHome) throw new StoreException("Home can't be deleted.");
+            if (_events.Values.Any(e => e.PlaceId == id)) throw new StoreException($"Events use {p.Name}. Change their location first.");
+            _places.Remove(id);
+            Remove("place", id);
+            Log(actor, "place", id, "delete", $"Removed place {p.Name}", p, null);
+        }
+        Raise("place");
+    }
+
+    // ------------------------------------------------------------------ events
+
+    public IReadOnlyList<CalendarEvent> Events { get { lock (_gate) return _events.Values.Select(Json.Clone).ToList(); } }
+
+    public CalendarEvent? GetEvent(string id) { lock (_gate) return _events.TryGetValue(id, out var e) ? Json.Clone(e) : null; }
+
+    public IReadOnlyList<Occurrence> Occurrences(DateTime from, DateTime to)
+    {
+        lock (_gate) return Expand(_events.Values.Select(Json.Clone), from, to);
+    }
+
+    public static IReadOnlyList<Occurrence> Expand(IEnumerable<CalendarEvent> events, DateTime from, DateTime to) =>
+        events.SelectMany(e => RecurrenceRule.Expand(e, from, to)).OrderBy(o => o.Start).ThenBy(o => o.Event.Title).ToList();
+
+    /// <summary>Finds one occurrence by its ID ("evt" or "evt@20261115T0900").</summary>
+    public Occurrence? GetOccurrence(string occurrenceId)
+    {
+        var (eventId, start) = Occurrence.ParseId(occurrenceId);
+        var e = GetEvent(eventId);
+        if (e is null) return null;
+        if (start is null) return new Occurrence(Occurrence.MakeId(e, e.Start), e, e.Start, e.End);
+        return RecurrenceRule.Expand(e, start.Value, start.Value.AddMinutes(1)).FirstOrDefault(o => o.Start == start.Value);
+    }
+
+    /// <summary>Normalizes and checks an event against the data-model rules. Throws <see cref="StoreException"/>.</summary>
+    public void ValidateEvent(CalendarEvent e)
+    {
+        lock (_gate) ValidateEventLocked(e);
+    }
+
+    private void ValidateEventLocked(CalendarEvent e)
+    {
+        e.Title = e.Title?.Trim() ?? "";
+        if (e.Title.Length == 0) throw new StoreException("An event needs a title.");
+        e.Members = e.Members.Distinct().ToList();
+        if (e.Members.Count == 0) throw new StoreException("missing member: every event must name at least one family member.");
+        foreach (var id in e.Members)
+            if (!_members.ContainsKey(id)) throw new StoreException($"unknown member '{id}'.");
+        if (e.AllDay)
+        {
+            e.Start = e.Start.Date;
+            e.End = e.End.Date <= e.Start ? e.Start.AddDays(1) : e.End.Date;
+        }
+        if (e.End <= e.Start) throw new StoreException("invalid range: the event must end after it starts.");
+        if (e.Recurrence is not null)
+        {
+            e.Recurrence = e.Recurrence.Trim();
+            if (e.Recurrence.StartsWith("RRULE:", StringComparison.OrdinalIgnoreCase)) e.Recurrence = e.Recurrence[6..];
+            if (e.Recurrence.Length == 0) e.Recurrence = null;
+            else RecurrenceRule.Parse(e.Recurrence);
+        }
+        if (e.Kind == EventKind.Care)
+        {
+            var roles = e.Members.Select(id => _members[id].Role).ToList();
+            if (!roles.Contains(Role.Child)) throw new StoreException("A care event must list at least one child.");
+            if (!roles.Any(r => r is Role.Adult or Role.Caregiver)) throw new StoreException("A care event must list an adult or caregiver who is looking after the children.");
+        }
+        foreach (var driver in new[] { e.DriverOut, e.DriverBack })
+        {
+            if (driver is null) continue;
+            if (!_members.TryGetValue(driver, out var d)) throw new StoreException($"unknown member '{driver}' (driver).");
+            if (!d.CanDrive) throw new StoreException($"{d.Name} can't drive, so can't be the driver.");
+        }
+        if (e.PlaceId is not null && !_places.ContainsKey(e.PlaceId)) throw new StoreException($"Unknown place '{e.PlaceId}'.");
+        if (e.TravelIn is < 0 || e.TravelOut is < 0) throw new StoreException("Travel time can't be negative.");
+        e.Category = string.IsNullOrWhiteSpace(e.Category) ? null : e.Category.Trim().ToLowerInvariant();
+    }
+
+    public CalendarEvent CreateEvent(CalendarEvent draft, Actor actor)
+    {
+        CalendarEvent saved;
+        lock (_gate)
+        {
+            saved = Json.Clone(draft);
+            ValidateEventLocked(saved);
+            saved.Id = string.IsNullOrEmpty(saved.Id) || _events.ContainsKey(saved.Id) ? RandomId("e_") : saved.Id;
+            saved.CreatedAt = saved.UpdatedAt = Clock.Now;
+            if (actor == Actor.Assistant && saved.Source == "manual") saved.Source = "assistant";
+            _events[saved.Id] = saved;
+            Put("event", saved.Id, saved);
+            Log(actor, "event", saved.Id, "create", $"Added '{saved.Title}' on {saved.Start:ddd d MMM}{MemberNames(saved)}", null, saved);
+        }
+        Raise("event");
+        return Json.Clone(saved);
+    }
+
+    private string MemberNames(CalendarEvent e) =>
+        " (" + string.Join(", ", e.Members.Select(id => _members.TryGetValue(id, out var m) ? m.Name : id)) + ")";
+
+    private static readonly HashSet<string> ProtectedFields = ["id", "createdAt", "updatedAt", "parentId", "originalStart", "exDates", "source"];
+
+    /// <summary>Applies a JSON patch of event fields (camelCase or snake_case keys) to a copy of the event.</summary>
+    public static CalendarEvent ApplyPatch(CalendarEvent e, JsonObject patch)
+    {
+        var node = JsonSerializer.SerializeToNode(e, Json.Web)!.AsObject();
+        foreach (var (key, value) in patch)
+        {
+            var camel = Json.ToCamel(key);
+            if (ProtectedFields.Contains(camel)) continue;
+            node[camel] = value?.DeepClone();
+        }
+        try
+        {
+            return node.Deserialize<CalendarEvent>(Json.Web)!;
+        }
+        catch (JsonException ex)
+        {
+            throw new StoreException($"Bad event change: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Changes an occurrence or its series. Scope "occurrence" turns one occurrence of a series into its own
+    /// exception event; "following" splits the series at this occurrence; "series" changes the whole series.
+    /// </summary>
+    public CalendarEvent UpdateEvent(string occurrenceId, string scope, JsonObject patch, Actor actor)
+    {
+        CalendarEvent result;
+        lock (_gate)
+        {
+            var (eventId, occStart) = Occurrence.ParseId(occurrenceId);
+            if (!_events.TryGetValue(eventId, out var current)) throw new StoreException($"Unknown event '{eventId}'.");
+            var now = Clock.Now;
+
+            if (current.Recurrence is null || occStart is null || scope == "series")
+            {
+                var updated = ApplyPatch(current, patch);
+                ValidateEventLocked(updated);
+                updated.UpdatedAt = now;
+                _events[updated.Id] = updated;
+                Put("event", updated.Id, updated);
+                Log(actor, "event", updated.Id, "update", $"Changed '{updated.Title}'{(current.Recurrence is null ? "" : " (whole series)")}", current, updated);
+                result = updated;
+            }
+            else if (scope == "following")
+            {
+                var occEnd = occStart.Value + current.Duration;
+                var tail = Json.Clone(current);
+                tail.Id = RandomId("e_");
+                tail.Start = occStart.Value;
+                tail.End = occEnd;
+                tail.Recurrence = RecurrenceRule.WithoutCount(current.Recurrence);
+                tail.ExDates = current.ExDates.Where(d => d >= occStart.Value).ToList();
+                tail = ApplyPatch(tail, patch);
+                ValidateEventLocked(tail);
+                tail.CreatedAt = tail.UpdatedAt = now;
+
+                var head = Json.Clone(current);
+                head.Recurrence = RecurrenceRule.WithUntil(current.Recurrence, occStart.Value);
+                head.ExDates = current.ExDates.Where(d => d < occStart.Value).ToList();
+                head.UpdatedAt = now;
+
+                _events[head.Id] = head;
+                _events[tail.Id] = tail;
+                Put("event", head.Id, head);
+                Put("event", tail.Id, tail);
+                Log(actor, "event", head.Id, "update", $"Ended '{head.Title}' before {occStart:ddd d MMM}", current, head);
+                Log(actor, "event", tail.Id, "create", $"Changed '{tail.Title}' from {occStart:ddd d MMM} on", null, tail);
+                result = tail;
+            }
+            else
+            {
+                if (!RecurrenceRule.Expand(current, occStart.Value, occStart.Value.AddMinutes(1)).Any(o => o.Start == occStart.Value))
+                    throw new StoreException($"'{current.Title}' has no occurrence at {occStart:yyyy-MM-dd HH:mm}.");
+                var single = Json.Clone(current);
+                single.Id = RandomId("e_");
+                single.Recurrence = null;
+                single.ExDates = [];
+                single.ParentId = current.Id;
+                single.OriginalStart = occStart.Value;
+                single.Start = occStart.Value;
+                single.End = occStart.Value + current.Duration;
+                single = ApplyPatch(single, patch);
+                ValidateEventLocked(single);
+                single.CreatedAt = single.UpdatedAt = now;
+
+                var parent = Json.Clone(current);
+                parent.ExDates.Add(occStart.Value);
+                parent.UpdatedAt = now;
+
+                _events[parent.Id] = parent;
+                _events[single.Id] = single;
+                Put("event", parent.Id, parent);
+                Put("event", single.Id, single);
+                Log(actor, "event", parent.Id, "update", $"Made an exception to '{parent.Title}' on {occStart:ddd d MMM}", current, parent);
+                Log(actor, "event", single.Id, "create", $"Changed '{single.Title}' on {single.Start:ddd d MMM} only", null, single);
+                result = single;
+            }
+        }
+        Raise("event");
+        return Json.Clone(result);
+    }
+
+    /// <summary>Deletes an occurrence (cancels it in its series), the following occurrences, or the whole event/series.</summary>
+    public void DeleteEvent(string occurrenceId, string scope, Actor actor)
+    {
+        lock (_gate)
+        {
+            var (eventId, occStart) = Occurrence.ParseId(occurrenceId);
+            if (!_events.TryGetValue(eventId, out var current)) throw new StoreException($"Unknown event '{eventId}'.");
+            if (current.Recurrence is not null && occStart is not null && scope != "series")
+            {
+                var updated = Json.Clone(current);
+                if (scope == "following") updated.Recurrence = RecurrenceRule.WithUntil(current.Recurrence, occStart.Value);
+                else updated.ExDates.Add(occStart.Value);
+                updated.UpdatedAt = Clock.Now;
+                _events[updated.Id] = updated;
+                Put("event", updated.Id, updated);
+                Log(actor, "event", updated.Id, "update",
+                    scope == "following" ? $"Ended '{current.Title}' before {occStart:ddd d MMM}" : $"Cancelled '{current.Title}' on {occStart:ddd d MMM}",
+                    current, updated);
+            }
+            else
+            {
+                foreach (var child in _events.Values.Where(e => e.ParentId == eventId).ToList())
+                {
+                    _events.Remove(child.Id);
+                    Remove("event", child.Id);
+                    Log(actor, "event", child.Id, "delete", $"Deleted '{child.Title}' on {child.Start:ddd d MMM}", child, null);
+                }
+                _events.Remove(eventId);
+                Remove("event", eventId);
+                Log(actor, "event", eventId, "delete", $"Deleted '{current.Title}'{(current.Recurrence is null ? $" on {current.Start:ddd d MMM}" : " (whole series)")}", current, null);
+            }
+        }
+        Raise("event");
+    }
+
+    // ------------------------------------------------------------------ accepted gaps
+
+    public IReadOnlyList<AcceptedGap> AcceptedGaps { get { lock (_gate) return _gaps.Values.Select(Json.Clone).ToList(); } }
+
+    public void ValidateGap(AcceptedGap gap)
+    {
+        lock (_gate)
+        {
+            if (gap.Children.Count == 0) throw new StoreException("An accepted gap must name the children.");
+            foreach (var c in gap.Children)
+                if (!_members.TryGetValue(c, out var m) || m.Role != Role.Child) throw new StoreException($"'{c}' is not a child in this household.");
+            if (gap.End <= gap.Start) throw new StoreException("invalid range: the gap must end after it starts.");
+            if (string.IsNullOrWhiteSpace(gap.Note)) throw new StoreException("Say why the gap is fine (a short note).");
+        }
+    }
+
+    public AcceptedGap AcceptGap(AcceptedGap gap, Actor actor)
+    {
+        ValidateGap(gap);
+        lock (_gate)
+        {
+            gap = Json.Clone(gap);
+            gap.Id = RandomId("g_");
+            _gaps[gap.Id] = gap;
+            Put("gap", gap.Id, gap);
+            Log(actor, "gap", gap.Id, "create", $"Accepted a care gap {gap.Start:ddd d MMM HH:mm}-{gap.End:HH:mm}: {gap.Note}", null, gap);
+        }
+        Raise("gap");
+        return Json.Clone(gap);
+    }
+
+    public void DeleteGap(string id, Actor actor)
+    {
+        lock (_gate)
+        {
+            if (!_gaps.Remove(id, out var g)) throw new StoreException($"Unknown accepted gap '{id}'.");
+            Remove("gap", id);
+            Log(actor, "gap", id, "delete", $"Reopened the care gap {g.Start:ddd d MMM HH:mm}-{g.End:HH:mm}", g, null);
+        }
+        Raise("gap");
+    }
+
+    // ------------------------------------------------------------------ proposals (no change log; their outcomes are logged)
+
+    public IReadOnlyList<Proposal> Proposals { get { lock (_gate) return _proposals.Values.OrderBy(p => p.CreatedAt).Select(Json.Clone).ToList(); } }
+
+    public Proposal? GetProposal(string id) { lock (_gate) return _proposals.TryGetValue(id, out var p) ? Json.Clone(p) : null; }
+
+    public void SaveProposals(IEnumerable<Proposal> proposals)
+    {
+        lock (_gate)
+        {
+            foreach (var p in proposals)
+            {
+                var copy = Json.Clone(p);
+                _proposals[copy.Id] = copy;
+                Put("proposal", copy.Id, copy);
+            }
+        }
+        Raise("proposal");
+    }
+
+    // ------------------------------------------------------------------ change log
+
+    public IReadOnlyList<ChangeEntry> Changes(DateTime? from = null, DateTime? to = null, Actor? actor = null, string? entityId = null, int limit = 200)
+    {
+        lock (_gate)
+        {
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT json FROM changes ORDER BY seq DESC";
+            using var r = cmd.ExecuteReader();
+            var list = new List<ChangeEntry>();
+            while (r.Read() && list.Count < limit)
+            {
+                var c = Json.Deserialize<ChangeEntry>(r.GetString(0));
+                if (from is not null && c.At < from) break;
+                if (to is not null && c.At >= to) continue;
+                if (actor is not null && c.Actor != actor) continue;
+                if (entityId is not null && c.EntityId != entityId) continue;
+                list.Add(c);
+            }
+            return list;
+        }
+    }
+
+    private ChangeEntry GetChange(long seq)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT json FROM changes WHERE seq = $s";
+        cmd.Parameters.AddWithValue("$s", seq);
+        return cmd.ExecuteScalar() is string json ? Json.Deserialize<ChangeEntry>(json) : throw new StoreException($"Unknown change #{seq}.");
+    }
+
+    /// <summary>Reverts one change by restoring its "before" state. The undo is itself logged.</summary>
+    public void Undo(long seq, Actor actor)
+    {
+        string entity;
+        lock (_gate)
+        {
+            var c = GetChange(seq);
+            if (c.Undone) throw new StoreException("That change was already undone.");
+            if (c.Action == "undo") throw new StoreException("Undo the original change instead.");
+            entity = c.Entity;
+            switch (c.Entity)
+            {
+                case "event": Restore(_events, "event", c, actor); break;
+                case "member": Restore(_members, "member", c, actor); break;
+                case "place": Restore(_places, "place", c, actor); break;
+                case "gap": Restore(_gaps, "gap", c, actor); break;
+                case "notes":
+                    var before = c.Before is null ? "" : JsonSerializer.Deserialize<string>(c.Before) ?? "";
+                    var now = File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : "";
+                    File.WriteAllText(_notesPath, before);
+                    Log(actor, "notes", "notes", "undo", $"Undid: {c.Summary}", JsonSerializer.Serialize(now), JsonSerializer.Serialize(before));
+                    break;
+                case "settings":
+                    if (c.Before is null) throw new StoreException("Nothing to restore.");
+                    var current = _settings;
+                    _settings = Json.Deserialize<HouseholdSettings>(c.Before);
+                    Put("settings", "settings", _settings);
+                    Log(actor, "settings", "settings", "undo", $"Undid: {c.Summary}", current, _settings);
+                    break;
+                default: throw new StoreException($"Can't undo {c.Entity} changes.");
+            }
+            c.Undone = true;
+            UpdateChange(c);
+        }
+        Raise(entity);
+    }
+
+    private void Restore<T>(Dictionary<string, T> map, string kind, ChangeEntry c, Actor actor) where T : class
+    {
+        map.TryGetValue(c.EntityId, out var current);
+        if (c.Before is null)
+        {
+            if (current is null) throw new StoreException("It no longer exists.");
+            if (kind == "member" && _events.Values.Any(e => e.Members.Contains(c.EntityId))) throw new StoreException("That member is on events now; remove them from the events first.");
+            map.Remove(c.EntityId);
+            Remove(kind, c.EntityId);
+        }
+        else
+        {
+            var restored = Json.Deserialize<T>(c.Before);
+            if (restored is CalendarEvent e)
+            {
+                foreach (var id in e.Members.Where(id => !_members.ContainsKey(id)))
+                    throw new StoreException($"Can't restore: member '{id}' no longer exists.");
+            }
+            map[c.EntityId] = restored;
+            Put(kind, c.EntityId, restored);
+        }
+        Log(actor, kind, c.EntityId, "undo", $"Undid: {c.Summary}", current, c.Before is null ? null : map[c.EntityId]);
+    }
+
+    public void Dispose() => _db.Dispose();
+}

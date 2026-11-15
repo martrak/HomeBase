@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react';
+import { api, type Proposal } from '../api';
+import { errorText, useApp } from '../state';
+import { Terminal } from './Terminal';
+import { Composer } from './Composer';
+import { ReviewList } from './ReviewList';
+import { ChangeLog } from './ChangeLog';
+
+export function AssistantPane() {
+  const app = useApp();
+  const { boot, version } = app;
+  const [tab, setTab] = useState<'chat' | 'review' | 'history'>('chat');
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+
+  useEffect(() => {
+    api.proposals().then(setProposals).catch(() => {});
+  }, [version, boot.pending]);
+
+  const pending = proposals.filter((p) => p.status === 'pending');
+
+  // Jump to the review list when Claude proposes something new.
+  const [seen, setSeen] = useState(0);
+  useEffect(() => {
+    if (pending.length > seen) setTab('review');
+    setSeen(pending.length);
+  }, [pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const start = async () => {
+    try { await api.startAssistant(); } catch (e) { app.toast(errorText(e), 'error'); }
+  };
+
+  return (
+    <div className="assistant">
+      <nav className="tabs">
+        <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>Assistant</button>
+        <button className={tab === 'review' ? 'on' : ''} onClick={() => setTab('review')}>
+          Review {pending.length > 0 && <span className="badge">{pending.length}</span>}
+        </button>
+        <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History</button>
+        <span className="spacer" />
+        <span className={`status ${boot.assistant.active ? 'on' : 'off'}`} title={boot.assistant.active ? 'Claude is running' : 'Claude is not running'}>
+          ● {boot.assistant.active ? 'Claude' : 'Stopped'}
+        </span>
+        {boot.assistant.active && <button className="btn ghost small" title="Restart the Claude session" onClick={() => api.restartAssistant().catch((e) => app.toast(errorText(e), 'error'))}>↻</button>}
+      </nav>
+      <div className="tab-body" hidden={tab !== 'chat'}>
+        {!boot.assistant.active && (
+          <div className="banner">
+            <span>{boot.assistant.error ?? 'The assistant isn\'t running. The calendar still works.'}</span>
+            <button className="btn primary small" onClick={() => void start()}>Start assistant</button>
+          </div>
+        )}
+        <Terminal />
+        <Composer />
+      </div>
+      <div className="tab-body scroll" hidden={tab !== 'review'}>
+        <ReviewList proposals={proposals} />
+      </div>
+      <div className="tab-body scroll" hidden={tab !== 'history'}>
+        {tab === 'history' && <ChangeLog />}
+      </div>
+    </div>
+  );
+}

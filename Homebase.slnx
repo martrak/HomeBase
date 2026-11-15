@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Homebase.Core/Homebase.Core.csproj" />
+    <Project Path="src/Homebase.Host/Homebase.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Homebase.Core.Tests/Homebase.Core.Tests.csproj" />
+  </Folder>
+</Solution>
