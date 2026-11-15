@@ -4,17 +4,13 @@ import { errorText, useApp } from '../state';
 import { addDays, dateKey, dayLabel, isoWeek, longDayLabel, monthLabel, overlapsDay, parse, range, relativeDays, startOfDay, timeStr } from '../time';
 import { MemberChips } from './Chips';
 import { HolidaySheet } from './HolidaySheet';
-import { problemPrompt } from '../App';
+import { isGap, kindLabel, problemPrompt } from '../problems';
 import { dismissSuggestion, dismissedSuggestions, usHolidays } from '../holidays';
 
 type Item =
   | { type: 'event'; key: string; sort: number; occ: Occ; ghost?: string; removed?: string }
   | { type: 'problem'; key: string; sort: number; problem: Problem }
   | { type: 'free'; key: string; sort: number; start: string; end: string };
-
-const kindLabel: Record<string, string> = {
-  overlap: 'Overlap', travel_infeasible: 'Not enough travel time', care_gap: 'Care gap', ride_gap: 'Ride gap', caregiver_overlap: 'Caregiver double-booked',
-};
 
 export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narrow: boolean; assistantCollapsed: boolean; onToggleAssistant: () => void }) {
   const app = useApp();
@@ -128,7 +124,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
 
   const conflictIds = useMemo(() => {
     const s = new Set<string>();
-    data?.problems.filter((p) => p.kind !== 'care_gap' && p.kind !== 'ride_gap' && !p.resolved).forEach((p) => p.occurrenceIds.forEach((id) => s.add(id)));
+    data?.problems.filter((p) => !isGap(p) && !p.resolved).forEach((p) => p.occurrenceIds.forEach((id) => s.add(id)));
     return s;
   }, [data]);
 
@@ -324,8 +320,8 @@ function TodayStrip({ info, onJump }: { info: Today | null; onJump: (date: strin
   if (!info) return <div className="today-strip" />;
   const now = parse(info.now);
   const next = info.today.filter((o) => !o.allDay && parse(o.end) > now).slice(0, 3);
-  const open = info.problems.filter((p) => p.kind === 'care_gap' || p.kind === 'ride_gap');
-  const conflicts = info.problems.filter((p) => p.kind !== 'care_gap' && p.kind !== 'ride_gap');
+  const open = info.problems.filter(isGap);
+  const conflicts = info.problems.filter((p) => !isGap(p));
   return (
     <div className="today-strip">
       <div className="ts-block">
@@ -441,7 +437,6 @@ function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: b
       </div>
     );
   }
-  const isGap = p.kind === 'care_gap' || p.kind === 'ride_gap';
   const canMarkFine = p.kind !== 'care_gap' && (p.eventIds?.length ?? 0) > 0;
   const carers = p.caregivers ?? [];
   const accept = async () => {
@@ -454,7 +449,7 @@ function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: b
   const freeCarers = carers.filter((c) => c.free);
   const close = () => setMenu(false);
   return (
-    <div className={`band ${isGap ? 'gap' : 'conflict'} ${menu || noting ? 'open' : ''}`}>
+    <div className={`band ${isGap(p) ? 'gap' : 'conflict'} ${menu || noting ? 'open' : ''}`}>
       <div className="band-row">
         <div className="band-text">
           <b>{kindLabel[p.kind]}</b> · {p.message}{multiDay ? ` (${dayLabel(parse(p.start))} ${timeStr(parse(p.start))} – ${dayLabel(parse(p.end))} ${timeStr(parse(p.end))})` : ''}
