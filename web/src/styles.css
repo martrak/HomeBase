@@ -262,7 +262,7 @@ blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line
 .swatch.on { border-color: var(--ink); }
 .daypick { display: flex; gap: 3px; }
 .work .time-input { width: 90px; }
-.time-input { width: 96px; }
+
 .time-input.invalid { border-color: #d33; outline-color: #d33; }
 .qr { display: block; margin: 10px auto; border-radius: 8px; background: #fff; padding: 6px; }
 
@@ -297,3 +297,9 @@ blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line
 }
 .duration { align-self: flex-end; padding-bottom: 8px; font-size: 0.88em; }
 .duration.bad { color: #d33; }
+.time-picker { position: relative; display: inline-block; }
+.time-input { width: 96px; font-size: 1.05em; }
+.time-list { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 100%; max-height: 240px; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); white-space: nowrap; }
+.time-list li { padding: 5px 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.time-list li.active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.time-list li.current { font-weight: 600; }

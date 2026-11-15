@@ -200,7 +200,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
               });
             }} /></label>}
             <label>Ends<input type="date" value={form.endDate} min={form.date} onChange={(e) => set('endDate', e.target.value)} /></label>
-            {!form.allDay && <label>&nbsp;<TimeInput value={form.endTime} required onChange={(v) => {
+            {!form.allDay && <label>&nbsp;<TimeInput value={form.endTime} required from={form.endDate === form.date || form.endDate === dateKey(addDays(parse(form.date), 1)) ? form.startTime : undefined} onChange={(v) => {
               setForm((f) => {
                 if (!f) return f;
                 // Same-day or overnight events: pick the end date that makes this end time come after the start.
