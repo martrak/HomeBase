@@ -429,6 +429,7 @@ function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: b
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
   const [everyTime, setEveryTime] = useState(recurring);
+  const [menu, setMenu] = useState(false);
   const when = `${timeStr(parse(p.start))}–${timeStr(parse(p.end))}`;
   const multiDay = dateKey(parse(p.start)) !== dateKey(parse(p.end)) && !(parse(p.end).getHours() === 0 && parse(p.end).getMinutes() === 0);
   if (p.resolved) {
@@ -450,28 +451,46 @@ function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: b
       setNoting(false);
     } catch (e) { app.toast(errorText(e), 'error'); }
   };
+  const freeCarers = carers.filter((c) => c.free);
+  const close = () => setMenu(false);
   return (
-    <div className={`band ${isGap ? 'gap' : 'conflict'}`}>
-      <div className="band-text">
-        <b>{kindLabel[p.kind]}</b> · {p.message}{multiDay ? ` (${dayLabel(parse(p.start))} ${timeStr(parse(p.start))} – ${dayLabel(parse(p.end))} ${timeStr(parse(p.end))})` : ''}
+    <div className={`band ${isGap ? 'gap' : 'conflict'} ${menu || noting ? 'open' : ''}`}>
+      <div className="band-row">
+        <div className="band-text">
+          <b>{kindLabel[p.kind]}</b> · {p.message}{multiDay ? ` (${dayLabel(parse(p.start))} ${timeStr(parse(p.start))} – ${dayLabel(parse(p.end))} ${timeStr(parse(p.end))})` : ''}
+          {!menu && freeCarers.length > 0 && <span className="band-hint"> · {freeCarers.map((c) => app.member(c.id)?.name ?? c.id).join(', ')} free</span>}
+        </div>
+        {!noting && (
+          <button className="btn small band-options" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+            Options <span aria-hidden>{menu ? '▴' : '▾'}</span>
+          </button>
+        )}
       </div>
-      {p.kind === 'care_gap' && carers.length > 0 && (
-        <div className="band-carers">
-          {carers.map((c) => (
-            <span key={c.id} className={`carer ${c.free ? 'free' : 'busy'}`}>
-              {app.member(c.id)?.name ?? c.id} {c.free ? 'is free' : `busy${c.busyWith && c.busyWith !== 'busy' ? ` (${c.busyWith})` : ''}`}
-            </span>
+      {menu && (
+        <div className="band-menu" role="menu">
+          {p.kind === 'care_gap' && carers.length > 0 && (
+            <div className="band-carers">
+              {carers.map((c) => (
+                <span key={c.id} className={`carer ${c.free ? 'free' : 'busy'}`}>
+                  {app.member(c.id)?.name ?? c.id} {c.free ? 'is free' : `busy${c.busyWith && c.busyWith !== 'busy' ? ` (${c.busyWith})` : ''}`}
+                </span>
+              ))}
+            </div>
+          )}
+          {freeCarers.map((c) => (
+            <button key={c.id} role="menuitem" className="menu-item primary" onClick={() => { close(); app.planCare(p, c.id); }}>
+              Book {app.member(c.id)?.name ?? c.id}<span className="muted"> · care event for this gap</span>
+            </button>
           ))}
+          {p.kind === 'care_gap' && (
+            <button role="menuitem" className="menu-item" onClick={() => { close(); app.planCare(p); }}>Plan care…<span className="muted"> · pick who covers it</span></button>
+          )}
+          <button role="menuitem" className="menu-item" onClick={() => { close(); void app.askClaude(problemPrompt(p)); }}>Ask Claude<span className="muted"> · get options and proposals</span></button>
+          {(p.kind === 'care_gap' || canMarkFine) && (
+            <button role="menuitem" className="menu-item" onClick={() => { close(); setNoting(true); }}>It's fine…<span className="muted"> · mark it OK with a note</span></button>
+          )}
         </div>
       )}
-      <div className="band-actions">
-        {carers.filter((c) => c.free).map((c) => (
-          <button key={c.id} className="btn small primary" onClick={() => app.planCare(p, c.id)}>Book {app.member(c.id)?.name ?? c.id}</button>
-        ))}
-        {p.kind === 'care_gap' && <button className="btn small" onClick={() => app.planCare(p)}>Plan care</button>}
-        <button className="btn small" onClick={() => void app.askClaude(problemPrompt(p))}>Ask Claude</button>
-        {(p.kind === 'care_gap' || canMarkFine) && !noting && <button className="btn small ghost" onClick={() => setNoting(true)}>It's fine…</button>}
-      </div>
       {noting && (
         <form className="band-note" onSubmit={(e) => { e.preventDefault(); void accept(); }}>
           <input autoFocus value={note} onChange={(e) => setNote(e.target.value)}
