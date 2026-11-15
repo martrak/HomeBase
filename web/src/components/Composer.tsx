@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Occ } from '../api';
 import { errorText, useApp } from '../state';
 import { dayLabel, parse, range } from '../time';
+import './Composer.css';
 
 interface Attachment { file: File; url?: string }
 

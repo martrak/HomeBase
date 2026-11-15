@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 import { errorText, useApp } from '../state';
 import { PeopleEditor, PlacesEditor } from './People';
+import './Onboarding.css';
 
 /** First run: people, places, then the calendar. Claude can help from the assistant pane at any step. */
 export function Onboarding() {

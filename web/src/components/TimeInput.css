@@ -1,0 +1,25 @@
+.time-picker { position: relative; display: inline-flex; flex-direction: column; }
+.time-field { position: relative; display: inline-flex; }
+.time-input { width: 108px; padding-right: 24px; font-size: 1.05em; color: var(--ink); font-variant-numeric: tabular-nums; cursor: pointer; }
+.time-input:focus { cursor: text; }
+.time-input.invalid { border-color: var(--gap); outline-color: color-mix(in srgb, var(--gap) 40%, transparent); }
+.time-caret { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.8em; pointer-events: none; }
+.time-error { position: absolute; top: calc(100% + 2px); left: 0; z-index: 5; white-space: nowrap; font-size: 0.8em; color: var(--gap); background: var(--panel); padding: 1px 4px; border-radius: 4px; }
+.time-list { position: fixed; z-index: 80; margin: 0; padding: 4px; list-style: none; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); white-space: nowrap; font-size: 0.95rem; color: var(--ink); }
+.time-list li[role=option] { display: flex; align-items: baseline; gap: 10px; padding: 6px 10px; border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; color: var(--muted); }
+.time-list li.hour { color: var(--ink); }
+.time-list li .t { min-width: 4.2em; }
+.time-list li .len { color: var(--muted); font-size: 0.86em; margin-left: auto; }
+.time-list li .tick { color: var(--accent); font-size: 0.85em; }
+.time-list li.active { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); }
+.time-list li.current { font-weight: 600; color: var(--ink); }
+.time-list-head { padding: 4px 10px 6px; font-size: 0.78em; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.time-list-head.empty { border: 0; margin: 0; padding: 8px 10px; }
+.time-list.up { transform: translateY(-100%); }
+
+@media (pointer: coarse) {
+  /* 16px stops iOS zooming in (see base.css). */
+  .time-input { font-size: 16px; width: 116px; }
+  .time-list { font-size: 1.05rem; }
+  .time-list li[role=option] { padding: 11px 14px; }
+}

@@ -3,6 +3,7 @@ import { api, type Holiday } from '../api';
 import { errorText, useApp } from '../state';
 import { MemberPicker } from './Chips';
 import { ConfirmDelete, Sheet } from './Sheet';
+import './HolidaySheet.css';
 
 /**
  * Add or edit a holiday / day off. Everyone in the family starts ticked as off; untick anyone who isn't

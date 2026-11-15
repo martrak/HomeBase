@@ -1,5 +1,6 @@
 import type { Member } from '../api';
 import { useApp } from '../state';
+import './Chips.css';
 
 export function MemberChip({ id, label = false, uncertain = false }: { id: string; label?: boolean; uncertain?: boolean }) {
   const { member } = useApp();

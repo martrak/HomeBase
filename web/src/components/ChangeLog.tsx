@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type ChangeEntry } from '../api';
 import { errorText, useApp } from '../state';
 import { parse, shortDate, timeStr } from '../time';
+import './ChangeLog.css';
 
 /** The append-only change log, newest first, with undo. */
 export function ChangeLog() {

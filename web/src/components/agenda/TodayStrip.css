@@ -1,0 +1,11 @@
+.today-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 10px 14px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.ts-block { min-width: 0; }
+.ts-title { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+.ts-line { font-size: 0.9em; display: flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
+.ts-line.bad { color: var(--gap); }
+.ts-line.warn { color: var(--warn); }
+
+@media (max-width: 860px) {
+  .today-strip { grid-template-columns: 1fr; gap: 6px; padding: 8px 10px; }
+  .today-strip .ts-block:not(.alert):nth-child(2) { display: none; }
+}

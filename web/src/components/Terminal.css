@@ -1,0 +1,2 @@
+.terminal { flex: 1; min-height: 120px; padding: 6px 0 0 8px; background: var(--panel-2); overflow: hidden; }
+.terminal .xterm { height: 100%; }

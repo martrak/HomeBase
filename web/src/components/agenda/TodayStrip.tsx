@@ -3,6 +3,7 @@ import { isGap } from '../../problems';
 import { useApp } from '../../state';
 import { dayLabel, longDayLabel, parse, relativeDays, timeStr } from '../../time';
 import { MemberChips } from '../Chips';
+import './TodayStrip.css';
 
 /** Today's remaining events, important dates coming up and problems in the next two weeks. */
 export function TodayStrip({ info, onJump }: { info: Today | null; onJump: (date: string) => void }) {

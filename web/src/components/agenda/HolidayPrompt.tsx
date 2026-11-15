@@ -1,5 +1,6 @@
 import { dayLabel, parse, relativeDays } from '../../time';
 import type { Suggestion } from './useHolidaySuggestions';
+import './HolidayPrompt.css';
 
 /** "Coming up: who's off?" for holidays in the next few weeks nobody has set up. */
 export function HolidayPrompt({ items, today, onJump, onSetUp, onDismiss }: {

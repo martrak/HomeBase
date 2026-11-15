@@ -1,0 +1,6 @@
+.changelog .change { display: flex; gap: 8px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 0.9em; }
+.change.undone .what { text-decoration: line-through; color: var(--muted); }
+.actor.assistant { color: var(--ghost); }
+.actor.user { color: var(--accent); }
+.when { color: var(--muted); white-space: nowrap; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.what { flex: 1; }

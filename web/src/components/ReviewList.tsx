@@ -3,6 +3,7 @@ import { api, type CalendarEvent, type Problem, type Proposal } from '../api';
 import { errorText, useApp } from '../state';
 import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
 import { MemberChips } from './Chips';
+import './ReviewList.css';
 
 const statusLabel: Record<string, string> = {
   accepted: 'Accepted', rejected: 'Rejected', auto_accepted: 'Auto-accepted', expired: 'Expired', withdrawn: 'Withdrawn', failed: 'Failed',

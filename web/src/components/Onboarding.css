@@ -1,0 +1,7 @@
+.onboarding { max-width: 760px; margin: 0 auto; padding: 24px 20px 60px; overflow-y: auto; height: 100%; position: relative; }
+.onboarding h1 { margin: 8px 0 6px; }
+.skip { position: absolute; right: 20px; top: 28px; }
+.steps { display: flex; gap: 18px; list-style: none; padding: 0; margin: 18px 0; color: var(--muted); }
+.steps li.on { color: var(--accent); font-weight: 700; }
+.steps li.done { color: var(--ok); }
+.onboarding section > label { margin-bottom: 10px; }

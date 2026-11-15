@@ -3,6 +3,7 @@ import { api, type Problem } from '../../api';
 import { isGap, kindLabel, problemPrompt } from '../../problems';
 import { errorText, useApp } from '../../state';
 import { dateKey, dayLabel, parse, timeStr } from '../../time';
+import './ProblemBand.css';
 
 /** A care gap, ride gap or conflict: one line, with what can be done about it behind Options. */
 export function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: boolean }) {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { clockLabel, durationLabel, fromMinutes, suggestTimes, toMinutes } from '../time';
+import './TimeInput.css';
 
 interface Option { v: string; label: string; hint?: string }
 

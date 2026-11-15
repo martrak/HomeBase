@@ -7,6 +7,7 @@ import { ProblemBand } from './ProblemBand';
 import type { DayContent, Separator } from './dayItems';
 import { isEmptyDay } from './dayItems';
 import type { Highlight } from './useUiCommands';
+import './DaySection.css';
 
 const overlaps = (a: { start: string; end: string }, b: { start: string; end: string }) =>
   parse(a.start) < parse(b.end) && parse(a.end) > parse(b.start);

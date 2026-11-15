@@ -1,5 +1,6 @@
 import { useApp } from '../../state';
 import { dateKey } from '../../time';
+import './AgendaTopbar.css';
 
 export function AgendaTopbar({ today, narrow, assistantCollapsed, onToggleAssistant, onJump }: {
   today: Date;

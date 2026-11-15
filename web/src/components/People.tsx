@@ -3,6 +3,7 @@ import { api, type Day, type Member, type Place, type Role, type WorkBlock } fro
 import { errorText, useApp } from '../state';
 import { dayNames } from '../time';
 import { TimeInput } from './TimeInput';
+import './People.css';
 
 const roleLabel: Record<Role, string> = { adult: 'Adult', child: 'Child', caregiver: 'Caregiver' };
 const weekdays: Day[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];

@@ -1,0 +1,20 @@
+.proposal { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; background: var(--panel); }
+.proposal.has-problems { border-color: color-mix(in srgb, var(--gap) 45%, var(--line)); }
+.proposal header { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+.proposal footer { display: flex; gap: 6px; margin-top: 8px; }
+.ptype { font-size: 0.7em; text-transform: uppercase; font-weight: 700; letter-spacing: 0.04em; color: var(--ghost); white-space: nowrap; }
+.draft-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; font-size: 0.9em; }
+blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line); color: var(--muted); font-size: 0.88em; white-space: pre-wrap; }
+.confidence { font-size: 0.86em; color: var(--warn); margin: 4px 0; }
+.problem-line { font-size: 0.86em; color: var(--gap); margin: 3px 0; }
+.fix-line { font-size: 0.86em; color: var(--ok); margin: 3px 0; }
+.thumb { max-width: 100%; max-height: 140px; border-radius: 6px; border: 1px solid var(--line); margin: 4px 0; }
+.diff { font-size: 0.88em; border-collapse: collapse; }
+.diff th { text-align: left; color: var(--muted); font-weight: 500; padding-right: 10px; }
+.diff .old { text-decoration: line-through; color: var(--muted); }
+.diff .new { font-weight: 600; }
+.done { margin-top: 14px; }
+.done-line { font-size: 0.86em; padding: 3px 0; color: var(--muted); }
+.pstatus { font-weight: 600; font-size: 0.85em; }
+.done-line.accepted .pstatus, .done-line.auto_accepted .pstatus { color: var(--ok); }
+.done-line.failed .pstatus { color: var(--gap); }

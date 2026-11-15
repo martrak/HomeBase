@@ -5,6 +5,7 @@ import {
   endCountsFromStart, endsLabel, formDuration, lengths, withEndTime, withLength, withStartDate, withStartTime,
   type Form, type SetField, type UpdateForm,
 } from './eventForm';
+import './WhenFields.css';
 
 /** All day, start and end, and quick length chips. Moving the start keeps the event's length. */
 export function WhenFields({ form, set, update }: { form: Form; set: SetField; update: UpdateForm }) {

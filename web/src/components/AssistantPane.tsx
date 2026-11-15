@@ -5,6 +5,7 @@ import { Terminal } from './Terminal';
 import { Composer } from './Composer';
 import { ReviewList } from './ReviewList';
 import { ChangeLog } from './ChangeLog';
+import './AssistantPane.css';
 
 export function AssistantPane() {
   const app = useApp();

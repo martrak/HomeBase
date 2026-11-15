@@ -1,0 +1,22 @@
+/* The app shell: calendar and assistant panes side by side, or as tabs on a phone. */
+
+.app { display: flex; height: 100%; }
+.app.narrow { flex-direction: column; }
+.calendar-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.assistant-pane { flex: none; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-width: 0; }
+.app.narrow .assistant-pane { flex: 1; width: 100%; border: 0; }
+.app.narrow .calendar-pane, .app.narrow .assistant-pane { padding-bottom: 56px; }
+.splitter { width: 6px; cursor: col-resize; background: transparent; margin-left: -3px; margin-right: -3px; z-index: 2; }
+.splitter:hover { background: var(--line); }
+.tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: 56px; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 20; }
+.tabbar button { flex: 1; border: 0; background: none; font-weight: 600; color: var(--muted); }
+.tabbar button.on { color: var(--accent); }
+.fatal { max-width: 520px; margin: 15vh auto; padding: 24px; text-align: center; color: var(--muted); }
+
+.toasts { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+.toast { background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: 0.9em; max-width: 90vw; }
+.toast.error { background: var(--gap); color: #fff; }
+
+@media (max-width: 860px) {
+  .toasts { bottom: 76px; }
+}

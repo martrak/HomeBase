@@ -1,0 +1,30 @@
+.sep { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 8px 0 4px; font-weight: 700; }
+.sep.month { font-size: 1.15em; }
+.sep.week { font-size: 0.8em; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+
+.day { padding: 2px 0 8px; border-bottom: 1px solid var(--line); scroll-margin-top: 36px; }
+.day.past { opacity: 0.7; }
+.day.empty { padding-bottom: 2px; }
+.day-head { display: flex; align-items: baseline; gap: 10px; font-size: 0.95em; margin: 6px 0 4px; cursor: pointer; font-weight: 600; }
+.day-head:hover > span:first-child { color: var(--accent); }
+.day.empty .day-head { font-weight: 400; color: var(--muted); font-size: 0.85em; margin: 3px 0; }
+.day.today .day-head { color: var(--accent); font-size: 1.05em; }
+.day.today { border-left: 3px solid var(--accent); padding-left: 10px; margin-left: -13px; }
+.nothing { font-size: 0.9em; color: var(--muted); font-weight: 400; }
+.bday { font-weight: 500; color: var(--ghost); font-size: 0.9em; }
+
+.day-off-btn { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 0.78em; font-weight: 500; cursor: pointer; padding: 2px 4px; border-radius: 4px; opacity: 0.55; }
+.day-off-btn:hover, .day-off-btn:focus-visible { opacity: 1; color: var(--accent); }
+@media (hover: hover) { .day-off-btn { opacity: 0; } .day:hover .day-off-btn { opacity: 0.7; } }
+
+/* Caregivers: when they can't help */
+.carer-busy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 4px; padding: 0 2px; font-size: 0.84em; color: var(--muted); }
+.carer-label { font-weight: 600; }
+.carer-item { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; font: inherit; text-align: left; }
+.carer-item:hover { color: var(--accent); }
+.carer-item + .carer-item::before { content: '·'; margin-right: 8px; color: var(--line); }
+
+.holiday-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 3px 0; padding: 4px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 0.88em; color: var(--muted); }
+
+.free { margin: 3px 0; padding: 5px 10px; border-radius: 8px; background: var(--free-bg); color: var(--free); font-size: 0.88em; border: 1px solid color-mix(in srgb, var(--free) 30%, transparent); }
+.free.hl { box-shadow: 0 0 0 3px var(--hl); }

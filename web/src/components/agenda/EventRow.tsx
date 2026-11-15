@@ -2,6 +2,7 @@ import type { Occ } from '../../api';
 import { useApp } from '../../state';
 import { parse, range, timeStr } from '../../time';
 import { MemberChips } from '../Chips';
+import './EventRow.css';
 
 export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: Occ; ghost?: string; removed?: string; conflict: boolean; highlighted: boolean }) {
   const app = useApp();

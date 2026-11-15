@@ -1,0 +1,26 @@
+/* Problem bands: one line, actions behind Options. */
+
+.band { margin: 4px 0; border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; flex-wrap: wrap; align-items: stretch; gap: 6px; font-size: 0.9em; }
+.band.gap { background: var(--gap-bg); color: var(--gap); border: 1px solid color-mix(in srgb, var(--gap) 35%, transparent); }
+.band.conflict { background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.band.resolved { flex-direction: row; align-items: center; background: transparent; color: var(--muted); border: 1px dashed var(--line); }
+.band .btn { color: var(--ink); }
+
+.band-row { display: flex; align-items: center; gap: 8px; }
+.band-text { flex: 1; min-width: 0; }
+.band-hint { color: var(--ok); font-weight: 600; }
+.band-options { flex: none; white-space: nowrap; }
+
+.band-menu { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.band-carers { width: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.95em; padding: 2px 4px 6px; }
+.band-carers .carer.free { color: var(--ok); font-weight: 600; }
+.band-carers .carer.busy { color: var(--muted); }
+.menu-item { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--ink); font: inherit; padding: 8px 8px; border-radius: 6px; cursor: pointer; }
+.menu-item:hover, .menu-item:focus-visible { background: color-mix(in srgb, var(--panel) 70%, transparent); }
+.menu-item.primary { font-weight: 600; }
+.menu-item .muted { font-weight: 400; font-size: 0.9em; }
+@media (pointer: coarse) { .menu-item { padding: 11px 8px; } }
+
+.band-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.band-note input { flex: 1; }
+.scope-pick { display: inline-flex; gap: 10px; color: var(--ink); font-size: 0.95em; }

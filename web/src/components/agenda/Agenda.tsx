@@ -14,6 +14,7 @@ import { useAgendaData, useFreeSlots, useTodayInfo } from './useAgendaData';
 import { useAgendaScroll, useDayRange } from './useAgendaScroll';
 import { useHolidaySuggestions } from './useHolidaySuggestions';
 import { useUiCommands } from './useUiCommands';
+import './Agenda.css';
 
 /** The scrolling day-by-day calendar. */
 export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narrow: boolean; assistantCollapsed: boolean; onToggleAssistant: () => void }) {

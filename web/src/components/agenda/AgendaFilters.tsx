@@ -1,4 +1,5 @@
 import type { Member } from '../../api';
+import './AgendaFilters.css';
 
 /** What the agenda shows: whose events, problem days only, empty days, free-time search. */
 export interface AgendaView {

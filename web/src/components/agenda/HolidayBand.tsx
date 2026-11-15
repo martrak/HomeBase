@@ -2,6 +2,7 @@ import type { Holiday } from '../../api';
 import { useApp } from '../../state';
 import { dayLabel, parse } from '../../time';
 import { MemberChips } from '../Chips';
+import './HolidayBand.css';
 
 /** A holiday on a day: who's off and which adults still work. */
 export function HolidayBand({ holiday: h, onEdit }: { holiday: Holiday; onEdit: () => void }) {

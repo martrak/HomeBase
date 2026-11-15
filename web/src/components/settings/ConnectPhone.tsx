@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api } from '../../api';
+import './ConnectPhone.css';
 
 /** A QR code to sign a phone in, or how to set up Tailscale first. */
 export function ConnectPhone({ onSettings }: { onSettings: () => void }) {

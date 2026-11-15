@@ -1,0 +1,5 @@
+/* Event length shortcuts */
+.length-row { align-items: center; gap: 6px; margin-top: -2px; }
+.length-label { font-size: 0.88em; color: var(--muted); margin-right: 2px; }
+.duration { font-size: 0.88em; color: var(--muted); }
+.duration.bad { color: var(--gap); font-weight: 600; }

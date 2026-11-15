@@ -1,0 +1,8 @@
+/* Member colour dots and chips (--c is the member's colour). */
+
+.chips { display: inline-flex; gap: 3px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; }
+.dot { width: 20px; height: 20px; border-radius: 50%; background: var(--c); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.chip.uncertain .dot { outline: 2px dashed var(--warn); outline-offset: 1px; }
+.chip-name { font-size: 0.9em; }
+.picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
