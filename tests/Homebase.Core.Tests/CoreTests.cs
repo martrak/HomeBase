@@ -233,6 +233,53 @@ public class CoverageTests
     }
 
     [Fact]
+    public void An_adult_in_the_childs_event_covers_them_without_kids_along()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work shift", ["anna"], sat.AddHours(9), sat.AddHours(17), e => e.PlaceId = "downtown");
+        h.Add("Soccer practice", ["steve", "leo"], sat.AddHours(10), sat.AddHours(11), e => e.PlaceId = "downtown");
+        var gaps = h.Day(sat).CareGaps();
+        Assert.DoesNotContain(gaps, g => g.Children.Contains("leo"));
+        Assert.Contains(gaps, g => g.Children.Contains("mia")); // Mia isn't at soccer, so she's alone while Steve is out
+    }
+
+    [Fact]
+    public void Unsupervised_practice_is_a_gap_from_drop_off_to_pick_up()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work shift", ["anna"], sat.AddHours(9), sat.AddHours(17), e => e.PlaceId = "downtown");
+        h.Add("Soccer practice", ["leo"], sat.AddHours(10), sat.AddHours(11), e =>
+        {
+            e.PlaceId = "downtown";
+            e.DriverOut = "steve";
+            e.DriverBack = "steve";
+        });
+        // Steve is free at home during practice, but Leo isn't with him; Steve has him on the drives.
+        var gap = Assert.Single(h.Day(sat).CareGaps(), g => g.Children.Contains("leo"));
+        Assert.Equal(sat.AddHours(10), gap.Start);
+        Assert.Equal(sat.AddHours(11), gap.End);
+    }
+
+    [Fact]
+    public void Children_at_home_ride_along_on_a_pickup()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work shift", ["anna"], sat.AddHours(9), sat.AddHours(17), e => e.PlaceId = "downtown");
+        h.Add("Practice", ["leo"], sat.AddHours(10), sat.AddHours(11), e =>
+        {
+            e.PlaceId = "downtown";
+            e.Supervised = true;
+            e.DriverOut = "steve";
+            e.DriverBack = "steve";
+        });
+        // Steve is the only adult home; Mia comes with him on both drives.
+        Assert.Empty(h.Day(sat).CareGaps());
+    }
+
+    [Fact]
     public void Kids_along_covers_them()
     {
         using var h = new Household(work: false);

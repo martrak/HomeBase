@@ -101,7 +101,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["members"] = StrArr("Only problems involving these members"),
                 ["kinds"] = StrArr("overlap, travel_infeasible, care_gap, ride_gap, caregiver_overlap"),
             })), FindConflicts),
-        new("find_care_gaps", "Times each child is uncovered (no free adult, supervised event, care event or kids_along), with the events that cause it. Accepted gaps come back with resolved=true.",
+        new("find_care_gaps", "Times each child is uncovered (no free adult while at home, supervised event, care event, event shared with an adult or caregiver, or driver on the way; an unsupervised event away from home with no adult in it is a gap), with the events that cause it. Accepted gaps come back with resolved=true.",
             Obj(With(Range(), new JsonObject { ["children"] = StrArr("Only these children") })), FindCareGaps),
         new("get_coverage", "Who covers each child over the range, segment by segment. For 'who's watching the kids Saturday?'.",
             Obj(With(Range(), new JsonObject { ["children"] = StrArr("Only these children") })), GetCoverage),

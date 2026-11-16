@@ -185,6 +185,8 @@ public sealed class Planner
     private IEnumerable<Member> Adults => _members.Values.Where(m => m.Role == Role.Adult);
     private IEnumerable<Member> Children => _members.Values.Where(m => m.Role == Role.Child);
 
+    private bool IsCarer(string? id) => id is not null && _members.TryGetValue(id, out var m) && m.Role is Role.Adult or Role.Caregiver;
+
     private string Name(string id) => _members.TryGetValue(id, out var m) ? m.Name : id;
     private string Names(IEnumerable<string> ids) => string.Join(", ", ids.Select(Name));
 
@@ -361,19 +363,39 @@ public sealed class Planner
             sources.Add(new(new Span(From, To), "can stay alone"));
             return sources;
         }
+        // While the child is at an event away from home, an adult who is free elsewhere isn't with them: only the
+        // event itself (supervised, or an adult or caregiver in it) covers that time. The drives there and back
+        // are still covered by whoever is free, or by the named driver.
+        var away = Spans.Union(Timeline(child.Id)
+            .Where(t => t.Occurrence.Event.HasLocation && !IsHome(t.Occurrence.Event) && !t.Occurrence.Event.AllDay)
+            .Select(t => new Span(t.Occurrence.Start, t.Occurrence.End)));
         foreach (var a in Adults)
-            foreach (var free in Spans.Complement(Busy(a.Id), From, To))
+        {
+            foreach (var free in Spans.Subtract(Spans.Complement(Busy(a.Id), From, To), away))
                 sources.Add(new(free, a.Name));
+            // Children at home ride along when the adult drives someone else's drop-off or pick-up
+            // (unless the adult is busy with something else then, which the ride check reports).
+            var otherBusy = Timeline(a.Id).Select(t => new Span(t.BusyStart, t.BusyEnd)).Concat(WorkSpans(a));
+            var drives = Spans.Subtract(Spans.Union(DriverTrips(a.Id).Select(d => d.Span)), Spans.Union(otherBusy));
+            foreach (var drive in Spans.Subtract(drives, away))
+                sources.Add(new(drive, $"{a.Name} (driving, kids along)"));
+        }
         foreach (var t in Timeline(child.Id))
         {
             var e = t.Occurrence.Event;
             var whole = new Span(t.BusyStart, t.BusyEnd);
             var carers = e.Members.Where(id => _members.TryGetValue(id, out var m) && m.Role is Role.Adult or Role.Caregiver).ToList();
+            if (IsCarer(e.DriverOut) && t.BusyStart < t.Occurrence.Start)
+                sources.Add(new(new Span(t.BusyStart, t.Occurrence.Start), $"{Name(e.DriverOut!)} driving"));
+            if (IsCarer(e.DriverBack) && t.BusyEnd > t.Occurrence.End)
+                sources.Add(new(new Span(t.Occurrence.End, t.BusyEnd), $"{Name(e.DriverBack!)} driving"));
             if (e.Kind == EventKind.Care && carers.Count > 0)
                 sources.Add(new(new Span(t.Occurrence.Start, t.Occurrence.End), $"{Names(carers)} ({e.Title})"));
             else if (e.Supervised)
                 sources.Add(new(whole, $"{e.Title} (supervised)"));
-            else if (e.KidsAlong && carers.Count > 0)
+            // An adult or caregiver in the child's own event is with them there and on the way (as the ride check
+            // already assumes), whether or not the event is marked kids along.
+            else if (carers.Count > 0)
                 sources.Add(new(whole, $"with {Names(carers)} at {e.Title}"));
         }
         // All-day supervised or care events (e.g. camp entered as all day) still cover the child.
