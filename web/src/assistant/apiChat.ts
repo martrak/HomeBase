@@ -1,11 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
+import type {
+  BetaContentBlockParam, BetaImageBlockParam, BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { useSyncExternalStore } from 'react';
 import { api } from '../api';
 import { getApiKey } from './apiKey';
 import { SYSTEM_PROMPT } from './systemPrompt';
 
 /** Every request in API mode uses this model. */
-export const MODEL = 'claude-haiku-5-5';
+export const MODEL = 'claude-sonnet-5-5';
 const MAX_TOKENS = 64000;
 /** Tool rounds per user message before giving up, so a confused loop can't run forever. */
 const MAX_ROUNDS = 25;
@@ -27,7 +30,7 @@ interface Queued { text: string; display: ChatItem; files: ChatFile[] }
 // ------------------------------------------------------------------ store
 
 let state: ChatState = { items: [], busy: false };
-let history: Anthropic.MessageParam[] = [];
+let history: BetaMessageParam[] = [];
 const queue: Queued[] = [];
 const listeners = new Set<() => void>();
 let abort: AbortController | null = null;
@@ -86,8 +89,8 @@ async function drain() {
 
 // ------------------------------------------------------------------ one user turn
 
-let toolsCache: Promise<Anthropic.Tool[]> | null = null;
-function tools(): Promise<Anthropic.Tool[]> {
+let toolsCache: Promise<BetaTool[]> | null = null;
+function tools(): Promise<BetaTool[]> {
   toolsCache ??= api.assistantTools()
     .then((list) => list.map((t) => ({ ...t, eager_input_streaming: true })))
     .catch((e) => { toolsCache = null; throw e; });
@@ -112,8 +115,11 @@ async function runTurn(q: Queued, gen: number) {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       if (gen !== generation) return;
       let textStarted = false;
-      const stream = client.messages.stream({
+      const stream = client.beta.messages.stream({
         model: MODEL,
+        // If Sonnet 5.5 declines, the API re-runs the request on a fallback model it picks by refusal category.
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
         max_tokens: MAX_TOKENS,
         system: SYSTEM_PROMPT,
         thinking: { type: 'adaptive' },
@@ -128,7 +134,7 @@ async function runTurn(q: Queued, gen: number) {
         else replaceLast((it) => (it.kind === 'assistant' ? { ...it, text: it.text + delta } : it));
       });
 
-      let message: Anthropic.Message;
+      let message: BetaMessage;
       try {
         message = await stream.finalMessage();
         jsonRetries = 0;
@@ -145,14 +151,14 @@ async function runTurn(q: Queued, gen: number) {
         history.length = start; // a refused turn can't be continued; drop it
         return;
       }
-      const uses = message.content.filter((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use');
+      const uses = message.content.filter((b): b is BetaToolUseBlock => b.type === 'tool_use');
       if (message.stop_reason === 'max_tokens' && uses.length > 0) throw new TruncatedToolInput('The reply was cut off mid tool call.');
       history.push({ role: 'assistant', content: message.content });
       if (message.stop_reason === 'pause_turn') continue;
       if (uses.length === 0) return;
 
       // Run every tool the reply asked for, then answer them all in one user message.
-      const results = await Promise.all(uses.map(async (u): Promise<Anthropic.ToolResultBlockParam> => {
+      const results = await Promise.all(uses.map(async (u): Promise<BetaToolResultBlockParam> => {
         push({ kind: 'tool', name: u.name, input: JSON.stringify(u.input), done: false });
         let text: string;
         let isError = false;
@@ -213,9 +219,9 @@ const TEXT_EXT = /\.(ics|txt|csv|eml)$/i;
 /** Longest image edge sent to the API; bigger photos are scaled down (they'd be resized server-side anyway). */
 const MAX_EDGE = 1568;
 
-async function userContent(q: Queued): Promise<Anthropic.ContentBlockParam[] | string> {
+async function userContent(q: Queued): Promise<BetaContentBlockParam[] | string> {
   if (q.files.length === 0) return q.text;
-  const blocks: Anthropic.ContentBlockParam[] = [];
+  const blocks: BetaContentBlockParam[] = [];
   const listed: string[] = [];
   for (const { file, path } of q.files) {
     const name = file.name || 'photo';
@@ -238,7 +244,7 @@ async function userContent(q: Queued): Promise<Anthropic.ContentBlockParam[] | s
   return blocks;
 }
 
-async function imageBlock(file: File): Promise<Anthropic.ImageBlockParam | null> {
+async function imageBlock(file: File): Promise<BetaImageBlockParam | null> {
   let bitmap: ImageBitmap;
   try { bitmap = await createImageBitmap(file); } catch { return null; }
   const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));

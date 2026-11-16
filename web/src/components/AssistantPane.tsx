@@ -4,7 +4,7 @@ import { errorText, useApp } from '../state';
 import { Terminal } from './Terminal';
 import { ApiChat } from './ApiChat';
 import { useApiKey } from '../assistant/apiKey';
-import { apiChat, useChat } from '../assistant/apiChat';
+import { apiChat, MODEL, useChat } from '../assistant/apiChat';
 import { Composer } from './Composer';
 import { ReviewList } from './ReviewList';
 import { ChangeLog } from './ChangeLog';
@@ -49,7 +49,7 @@ export function AssistantPane() {
         <span className="spacer" />
         {apiMode ? (
           <>
-            <span className="status on" title="Testing: talking to the Claude API (claude-haiku-5-5) with the key in Settings">● API</span>
+            <span className="status on" title={`Testing: talking to the Claude API (${MODEL}) with the key in Settings`}>● API</span>
             {chat.busy && <button className="btn ghost small" title="Stop the reply" onClick={() => apiChat.stop()}>■</button>}
             <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => apiChat.reset()}>New chat</button>
           </>
