@@ -413,7 +413,7 @@ public sealed class Planner
                     Children = kids,
                     Members = kids,
                     OccurrenceIds = CausesWithin(span, adultIds).Distinct().ToList(),
-                    Message = $"No one with {Names(kids)} · {span.Start:HH:mm}-{span.End:HH:mm}",
+                    Message = $"No one with {Names(kids)} · {TimeText.Range(span.Start, span.End)}",
                     Resolved = grp.Key.Resolved,
                     ResolutionNote = gap?.Note,
                     AcceptedGapId = gap?.Id,
@@ -530,7 +530,7 @@ public sealed class Planner
             {
                 Kind = "ride_gap", Start = trip.Start, End = trip.End, Children = kids, Members = kids.Append(driver).ToList(),
                 OccurrenceIds = [o.OccurrenceId], Leg = leg,
-                Message = $"{Name(driver)} is driving {Names(kids)} ({what}, {o.Event.Title}) but is busy {trip.Start:HH:mm}-{trip.End:HH:mm}",
+                Message = $"{Name(driver)} is driving {Names(kids)} ({what}, {o.Event.Title}) but is busy {TimeText.Range(trip.Start, trip.End)}",
             });
             return;
         }
@@ -547,7 +547,7 @@ public sealed class Planner
             {
                 Kind = "ride_gap", Start = trip.Start, End = trip.End, Children = kids, Members = kids,
                 OccurrenceIds = [o.OccurrenceId], Leg = leg,
-                Message = $"No driver set for {Names(kids)} ({what}, {o.Event.Title}) {trip.Start:HH:mm}-{trip.End:HH:mm}; free: {Names(free.Select(d => d.Id))}",
+                Message = $"No driver set for {Names(kids)} ({what}, {o.Event.Title}) {TimeText.Range(trip.Start, trip.End)}; free: {Names(free.Select(d => d.Id))}",
             });
             return;
         }
@@ -557,7 +557,7 @@ public sealed class Planner
             OccurrenceIds = [o.OccurrenceId], Leg = leg,
             Message = drivers.Count == 0
                 ? $"No driver for {Names(kids)} ({what}, {o.Event.Title}): nobody is marked as able to drive"
-                : $"Nobody free to drive {Names(kids)} ({what}, {o.Event.Title}) {trip.Start:HH:mm}-{trip.End:HH:mm}",
+                : $"Nobody free to drive {Names(kids)} ({what}, {o.Event.Title}) {TimeText.Range(trip.Start, trip.End)}",
         });
     }
 

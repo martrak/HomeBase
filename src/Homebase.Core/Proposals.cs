@@ -201,7 +201,7 @@ public sealed class ProposalService(CalendarStore store)
             case ProposalTypes.AcceptGap:
                 if (p.Gap is null) throw new StoreException("Missing gap.");
                 store.ValidateGap(p.Gap);
-                p.Summary = $"Accept care gap {p.Gap.Start:ddd d MMM HH:mm}-{p.Gap.End:HH:mm}: {p.Gap.Note}";
+                p.Summary = $"Accept care gap {TimeText.DayRange(p.Gap.Start, p.Gap.End)}: {p.Gap.Note}";
                 p.TargetStart = p.Gap.Start;
                 break;
             case ProposalTypes.Place:
@@ -296,7 +296,7 @@ public sealed class ProposalService(CalendarStore store)
 
     private static string Label(string camel) => System.Text.RegularExpressions.Regex.Replace(camel, "([A-Z])", " $1").ToLowerInvariant();
 
-    private static string Describe(DateTime start, bool allDay) => allDay ? $"{start:ddd d MMM}" : $"{start:ddd d MMM HH:mm}";
+    private static string Describe(DateTime start, bool allDay) => allDay ? TimeText.Day(start) : $"{TimeText.Day(start)} {TimeText.Clock(start)}";
 
     private bool IsTrusted(Proposal p)
     {

@@ -557,7 +557,7 @@ public sealed class CalendarStore : IDisposable
             gap.Id = RandomId("g_");
             _gaps[gap.Id] = gap;
             Put("gap", gap.Id, gap);
-            Log(actor, "gap", gap.Id, "create", $"Accepted a care gap {gap.Start:ddd d MMM HH:mm}-{gap.End:HH:mm}: {gap.Note}", null, gap);
+            Log(actor, "gap", gap.Id, "create", $"Accepted a care gap {TimeText.DayRange(gap.Start, gap.End)}: {gap.Note}", null, gap);
         }
         Raise("gap");
         return Json.Clone(gap);
@@ -569,7 +569,7 @@ public sealed class CalendarStore : IDisposable
         {
             if (!_gaps.Remove(id, out var g)) throw new StoreException($"Unknown accepted gap '{id}'.");
             Remove("gap", id);
-            Log(actor, "gap", id, "delete", $"Reopened the care gap {g.Start:ddd d MMM HH:mm}-{g.End:HH:mm}", g, null);
+            Log(actor, "gap", id, "delete", $"Reopened the care gap {TimeText.DayRange(g.Start, g.End)}", g, null);
         }
         Raise("gap");
     }
