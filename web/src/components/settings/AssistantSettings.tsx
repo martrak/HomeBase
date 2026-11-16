@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { api } from '../../api';
 import { setApiKey, useApiKey } from '../../assistant/apiKey';
 import { MODEL } from '../../assistant/apiChat';
 import { formatCost, resetTotalCost, useTotalCost } from '../../assistant/apiCost';
-import { errorText, useApp } from '../../state';
+import { useApp } from '../../state';
 import { useSettingsForm } from './useSettingsForm';
 
 const trustLabels: Record<string, string> = {
@@ -25,30 +24,27 @@ export function AssistantSettings() {
         ))}
       </fieldset>
       <label>Proposals expire after (days, also when their event starts)<input type="number" min={1} value={s.proposalExpiryDays} onChange={(e) => setS({ ...s, proposalExpiryDays: Number(e.target.value) })} /></label>
-      <label className="check"><input type="checkbox" checked={s.assistantAutoStart} onChange={(e) => setS({ ...s, assistantAutoStart: e.target.checked })} /> Start Claude when Homebase starts</label>
-      <label>Model (optional, e.g. sonnet or opus)<input value={s.assistantModel ?? ''} onChange={(e) => setS({ ...s, assistantModel: e.target.value || null })} /></label>
       <ApiKeyField />
       {error && <div className="error">{error}</div>}
       <div className="row">
         <button className="btn primary">Save</button>
-        <button type="button" className="btn ghost" onClick={() => api.restartAssistant().then(() => app.toast('Assistant restarted')).catch((e) => app.toast(errorText(e), 'error'))}>Restart assistant</button>
         {saved && <span className="ok-line">Saved</span>}
       </div>
     </form>
   );
 }
 
-/** TESTING ONLY: an Anthropic API key in this browser's localStorage switches the assistant to the API. */
+/** The Anthropic API key the assistant uses, kept in this browser's localStorage. */
 function ApiKeyField() {
   const stored = useApiKey();
   const total = useTotalCost();
   const [draft, setDraft] = useState('');
   return (
     <fieldset>
-      <legend>Claude API key (testing)</legend>
+      <legend>Claude API key</legend>
       <p className="muted small">
-        With a key here, this browser's assistant talks to the Claude API directly ({MODEL}) instead of the Claude Code
-        session above. The key is kept in this browser's local storage only, in plain text, so use a temporary key and clear it when you're done.
+        The assistant talks to the Claude API ({MODEL}) from this browser with this key. It's kept in this browser's
+        local storage only, in plain text, so anyone using this browser profile can read it.
       </p>
       {stored ? (
         <div className="row">

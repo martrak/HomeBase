@@ -57,7 +57,7 @@ export function useAgendaScroll({ today, range, ready, loading }: { today: Date;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest('input, textarea, select, .xterm, [contenteditable]')) return;
+      if (t.closest('input, textarea, select, [contenteditable]')) return;
       if (e.key === 't' || e.key === 'T') scrollToDate(dateKey(today));
     };
     window.addEventListener('keydown', onKey);

@@ -2,9 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../storage';
 
 /**
- * TESTING ONLY: an Anthropic API key kept in this browser's localStorage. When one is set, the assistant
- * pane talks to the Claude API directly from the browser instead of the Claude Code session on the host.
- * Anyone with access to this browser profile can read the key, so use a temporary key.
+ * An Anthropic API key kept in this browser's localStorage; the assistant talks to the Claude API with it,
+ * directly from the browser. Anyone with access to this browser profile can read the key.
  */
 const KEY = 'hb.anthropicApiKey';
 const listeners = new Set<() => void>();

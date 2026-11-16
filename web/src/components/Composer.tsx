@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Occ } from '../api';
 import { errorText, useApp, type AskTarget } from '../state';
 import { dayLabel, longDayLabel, parse, range } from '../time';
-import { getApiKey } from '../assistant/apiKey';
 import { apiChat } from '../assistant/apiChat';
 import './Composer.css';
 
@@ -86,8 +85,7 @@ export function Composer() {
     setBusy(true);
     try {
       const uploaded = files.length ? await api.upload(files.map((f) => f.file)) : [];
-      if (getApiKey()) apiChat.send(prompt, uploaded.map((u, i) => ({ file: files[i].file, path: u.path })));
-      else await api.prompt(prompt, uploaded.map((u) => u.path));
+      apiChat.send(prompt, uploaded.map((u, i) => ({ file: files[i].file, path: u.path })));
       if (!override) { setText(''); setAbout(null); }
       files.forEach((f) => f.url && URL.revokeObjectURL(f.url));
       setFiles([]);

@@ -54,7 +54,6 @@ export default function App() {
       if (cmd.type === 'show_date' || cmd.type === 'highlight') setMobileTab('calendar');
       emitUi(cmd);
     },
-    onAssistant: (state) => setBoot((b) => (b ? { ...b, assistant: state } : b)),
   });
 
   if (fatal) return <div className="fatal"><h1>Homebase</h1><p>{fatal}</p></div>;

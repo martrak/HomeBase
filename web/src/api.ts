@@ -61,8 +61,7 @@ export interface Today { now: string; today: Occ[]; important: ImportantDate[]; 
 export interface Settings {
   householdName: string; timeZone: string; wakingStart: string; wakingEnd: string; importantCategories: string[];
   importantLeadDays: number; proposalExpiryDays: number; trustedActions: string[]; travelBufferMinutes: number; wfhDriveMinutes: number;
-  previousLocationWindowMinutes: number; allDayIsBusy: boolean; publicUrl?: string | null; assistantAutoStart: boolean;
-  assistantModel?: string | null; onboardingDone: boolean;
+  previousLocationWindowMinutes: number; allDayIsBusy: boolean; publicUrl?: string | null; onboardingDone: boolean;
 }
 
 export interface Proposal {
@@ -75,10 +74,9 @@ export interface Proposal {
 
 export interface ChangeEntry { seq: number; at: string; actor: 'user' | 'assistant'; entity: string; entityId: string; action: string; summary: string; undone: boolean }
 
-export interface AssistantState { active: boolean; error?: string | null }
 
 export interface Bootstrap {
-  settings: Settings; members: Member[]; places: Place[]; now: string; assistant: AssistantState; pending: number;
+  settings: Settings; members: Member[]; places: Place[]; now: string; pending: number;
   trustable: string[]; palette: string[];
 }
 
@@ -141,11 +139,7 @@ export const api = {
   notes: () => request<{ text: string }>('GET', '/api/notes'),
   saveNotes: (text: string) => request<void>('PUT', '/api/notes', { text }),
 
-  assistant: () => request<AssistantState>('GET', '/api/assistant'),
-  startAssistant: () => request<AssistantState>('POST', '/api/assistant/start'),
-  restartAssistant: () => request<AssistantState>('POST', '/api/assistant/restart'),
-  prompt: (text: string, attachments: string[] = []) => request<void>('POST', '/api/assistant/prompt', { text, attachments }),
-  /** The calendar tools, for the API-based assistant (testing). */
+  /** The calendar tools the assistant calls. */
   assistantTools: () => request<{ name: string; description: string; input_schema: { type: 'object'; [k: string]: unknown } }[]>('GET', '/api/assistant/tools'),
   callTool: (name: string, input: Record<string, unknown>) =>
     request<{ text: string; isError: boolean }>('POST', `/api/assistant/tools/${encodeURIComponent(name)}`, input),

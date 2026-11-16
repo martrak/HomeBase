@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Proposal } from '../api';
-import { errorText, useApp } from '../state';
-import { Terminal } from './Terminal';
+import { useApp } from '../state';
 import { ApiChat } from './ApiChat';
 import { useApiKey } from '../assistant/apiKey';
 import { apiChat, MODEL, useChat } from '../assistant/apiChat';
@@ -14,7 +13,7 @@ import './AssistantPane.css';
 export function AssistantPane() {
   const app = useApp();
   const { boot, version } = app;
-  const apiMode = useApiKey() !== null;
+  const hasKey = useApiKey() !== null;
   const chat = useChat();
   const totalCost = useTotalCost();
   const [tab, setTab] = useState<'chat' | 'review' | 'history'>('chat');
@@ -29,17 +28,6 @@ export function AssistantPane() {
   // Asking about an event happens in the chat tab.
   useEffect(() => { if (app.asking) setTab('chat'); }, [app.asking?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Jump to the review list when Claude proposes something new (API mode shows proposals in the chat instead).
-  const [seen, setSeen] = useState(0);
-  useEffect(() => {
-    if (pending.length > seen && !apiMode) setTab('review');
-    setSeen(pending.length);
-  }, [pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const start = async () => {
-    try { await api.startAssistant(); } catch (e) { app.toast(errorText(e), 'error'); }
-  };
-
   return (
     <div className="assistant">
       <nav className="tabs">
@@ -49,28 +37,22 @@ export function AssistantPane() {
         </button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History</button>
         <span className="spacer" />
-        {apiMode ? (
+        {hasKey && (
           <>
-            <span className="status on" title={`Testing: talking to the Claude API (${MODEL}) with the key in Settings`}>● API</span>
-            <span className="muted small" title={`Estimated cost of this conversation, from list prices. All conversations in this browser: ${formatCost(totalCost)}`}>{formatCost(chat.cost)}</span>
+            <span className="muted small" title={`Estimated cost of this conversation with ${MODEL}, from list prices. All conversations in this browser: ${formatCost(totalCost)}`}>{formatCost(chat.cost)}</span>
             {chat.busy && <button className="btn ghost small" title="Stop the reply" onClick={() => apiChat.stop()}>■</button>}
             <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => apiChat.reset()}>New chat</button>
           </>
-        ) : (
-          <span className={`status ${boot.assistant.active ? 'on' : 'off'}`} title={boot.assistant.active ? 'Claude is running' : 'Claude is not running'}>
-            ● {boot.assistant.active ? 'Claude' : 'Stopped'}
-          </span>
         )}
-        {!apiMode && boot.assistant.active && <button className="btn ghost small" title="Restart the Claude session" onClick={() => api.restartAssistant().catch((e) => app.toast(errorText(e), 'error'))}>↻</button>}
       </nav>
       <div className="tab-body" hidden={tab !== 'chat'}>
-        {!apiMode && !boot.assistant.active && (
+        {!hasKey && (
           <div className="banner">
-            <span>{boot.assistant.error ?? 'The assistant isn\'t running. The calendar still works.'}</span>
-            <button className="btn primary small" onClick={() => void start()}>Start assistant</button>
+            <span>Add a Claude API key to use the assistant. The calendar works without it.</span>
+            <button className="btn primary small" onClick={() => app.openSettings('assistant')}>Add key</button>
           </div>
         )}
-        {apiMode ? <ApiChat proposals={proposals} /> : <Terminal />}
+        <ApiChat proposals={proposals} />
         <Composer />
       </div>
       <div className="tab-body scroll" hidden={tab !== 'review'}>

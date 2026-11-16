@@ -1,12 +1,11 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
-using Homebase.Host.Assistant;
 using Microsoft.Win32;
 
 namespace Homebase.Host;
 
-/// <summary>Tray icon for the host: open in browser, connect a phone, restart Claude, start with Windows, quit.</summary>
+/// <summary>Tray icon for the host: open in browser, connect a phone, start with Windows, quit.</summary>
 public sealed class TrayContext : ApplicationContext
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -15,13 +14,12 @@ public sealed class TrayContext : ApplicationContext
     private readonly NotifyIcon _icon;
     private readonly string _url;
 
-    public TrayContext(string url, AssistantSession session)
+    public TrayContext(string url)
     {
         _url = url;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Homebase", null, (_, _) => Open(_url));
         menu.Items.Add("Connect phone…", null, (_, _) => Open(WithQuery(_url, "pair=1")));
-        menu.Items.Add("Restart assistant", null, (_, _) => session.Restart());
         var autostart = new ToolStripMenuItem("Start with Windows") { Checked = IsAutoStart(), CheckOnClick = true };
         autostart.CheckedChanged += (_, _) => SetAutoStart(autostart.Checked);
         menu.Items.Add(autostart);

@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { api, type Bootstrap, type Occ, type Problem } from '../api';
-import { getApiKey } from '../assistant/apiKey';
 import { apiChat } from '../assistant/apiChat';
 import { errorText, type AppContextValue, type AskTarget, type SheetRequest, type UiCommand } from '../state';
 
@@ -43,13 +42,8 @@ export function useAppContextValue(o: {
       askAboutDay: (date) => { openSheet(null); setAsking({ about: { kind: 'day', date }, nonce: Date.now() }); showAssistant(); },
       clearAsking: () => setAsking(null),
       askClaude: async (text) => {
-        try {
-          if (getApiKey()) apiChat.send(text);
-          else await api.prompt(text);
-          showAssistant();
-        } catch (e) {
-          toast(errorText(e), 'error');
-        }
+        apiChat.send(text);
+        showAssistant();
       },
       planCare: (p: Problem, caregiverId?: string) => openSheet({
         mode: 'new',

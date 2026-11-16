@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../storage';
 
 /**
- * TESTING ONLY: an estimate of what the API assistant has cost, from each reply's `usage` and list prices.
+ * An estimate of what the assistant has cost, from each reply's `usage` and list prices.
  * Requests that fail or are stopped mid-stream report no usage, so they aren't counted.
  */
 

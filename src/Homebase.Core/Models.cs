@@ -143,8 +143,6 @@ public sealed class HouseholdSettings
     public bool AllDayIsBusy { get; set; }
     /// <summary>HTTPS address other devices use, e.g. the tailscale serve URL.</summary>
     public string? PublicUrl { get; set; }
-    public bool AssistantAutoStart { get; set; } = true;
-    public string? AssistantModel { get; set; }
     public bool OnboardingDone { get; set; }
 
     public static readonly string[] TrustableActions = ["event_notes", "event_important"];

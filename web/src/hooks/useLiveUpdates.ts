@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import type { AssistantState } from '../api';
 import type { UiCommand } from '../state';
 
 interface Handlers {
@@ -9,7 +8,6 @@ interface Handlers {
   onBootChanged: () => void;
   /** A command from Claude's UI tools. */
   onUi: (cmd: UiCommand) => void;
-  onAssistant: (state: AssistantState) => void;
 }
 
 const bootEntities = ['member', 'place', 'settings', 'proposal'];
@@ -33,7 +31,6 @@ export function useLiveUpdates(handlers: Handlers): void {
       }
     });
     es.addEventListener('ui', (ev) => latest.current.onUi(JSON.parse((ev as MessageEvent).data) as UiCommand));
-    es.addEventListener('assistant', (ev) => latest.current.onAssistant(JSON.parse((ev as MessageEvent).data) as AssistantState));
     return () => { es.close(); window.clearTimeout(timer); window.clearTimeout(bootTimer); };
   }, []);
 }

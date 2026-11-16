@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,17 +6,15 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Homebase.Core;
-using Homebase.Host.Assistant;
-using Homebase.Host.Mcp;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Homebase.Host.Web;
 
 /// <summary>
 /// The web host (CodeShift pattern): the React frontend, a JSON API over the store, the assistant's
-/// terminal over a WebSocket and an SSE stream of changes. Binds to loopback only; other devices reach
+/// calendar tools and an SSE stream of changes. Binds to loopback only; other devices reach
 /// it through <c>tailscale serve</c>. Access needs a long-lived token, exchanged once (<c>/?token=…</c>)
-/// for an HttpOnly cookie; WebSockets and state-changing requests must come from this origin.
+/// for an HttpOnly cookie; state-changing requests must come from this origin.
 /// </summary>
 public sealed partial class WebHost : IAsyncDisposable
 {
@@ -28,26 +25,22 @@ public sealed partial class WebHost : IAsyncDisposable
     private readonly AppOptions _options;
     private readonly CalendarStore _store;
     private readonly ProposalService _proposals;
-    private readonly AssistantSession _session;
-    private readonly McpServer _mcp;
+    private readonly ToolRunner _tools;
     private readonly EventHub _hub;
 
     public string Token { get; }
     public string LocalUrl => $"http://127.0.0.1:{_options.Port}/?token={Token}";
 
-    private sealed record InboundMessage(string? Type, string? Text, int Cols, int Rows);
     private sealed record ReviewRequest(List<string>? Accept, List<string>? Reject, Dictionary<string, CalendarEvent>? Edits);
-    private sealed record PromptRequest(string? Text, List<string>? Attachments);
     private sealed record NotesRequest(string? Text);
     private sealed record FreeTimeRequest(List<string>? Members, DateTime From, DateTime To, int MinMinutes = 30, string? WithinStart = null, string? WithinEnd = null);
 
-    public WebHost(AppOptions options, CalendarStore store, ProposalService proposals, AssistantSession session, McpServer mcp, EventHub hub)
+    public WebHost(AppOptions options, CalendarStore store, ProposalService proposals, ToolRunner tools, EventHub hub)
     {
-        _mcp = mcp;
+        _tools = tools;
         _options = options;
         _store = store;
         _proposals = proposals;
-        _session = session;
         _hub = hub;
         Token = LoadOrCreateToken(store.DataDirectory);
 
@@ -68,7 +61,6 @@ public sealed partial class WebHost : IAsyncDisposable
 
         _app = builder.Build();
         _app.Use(SecurityHeaders);
-        _app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         _app.Use(Authenticate);
         _app.Use(GuardOrigin);
         _app.Use(MapErrors);
@@ -77,7 +69,7 @@ public sealed partial class WebHost : IAsyncDisposable
         MapApi(_app);
         _app.MapFallback(async ctx =>
         {
-            if (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/ws")) { ctx.Response.StatusCode = 404; return; }
+            if (ctx.Request.Path.StartsWithSegments("/api")) { ctx.Response.StatusCode = 404; return; }
             var index = Path.Combine(webRoot, "index.html");
             if (!File.Exists(index))
             {
@@ -176,7 +168,7 @@ public sealed partial class WebHost : IAsyncDisposable
 
     private async Task GuardOrigin(HttpContext ctx, RequestDelegate next)
     {
-        var needsOrigin = ctx.WebSockets.IsWebSocketRequest || !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method);
+        var needsOrigin = !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method);
         if (needsOrigin && !OriginAllowed(ctx)) { ctx.Response.StatusCode = 403; return; }
         await next(ctx);
     }
@@ -279,7 +271,6 @@ public sealed partial class WebHost : IAsyncDisposable
             members = _store.Members,
             places = _store.Places,
             now = _store.Clock.Now,
-            assistant = AssistantState(),
             pending = _proposals.List(ProposalStatus.Pending).Count,
             trustable = HouseholdSettings.TrustableActions,
             palette = DraftReader.Palette,
@@ -367,7 +358,6 @@ public sealed partial class WebHost : IAsyncDisposable
             var req = await ReadJson<ReviewRequest>(ctx);
             var outcome = _proposals.Review(req.Accept ?? [], req.Reject ?? [], req.Edits);
             var notice = outcome.Accepted.Count + outcome.Rejected.Count + outcome.Failed.Count > 0 ? outcome.Notice() : null;
-            if (notice is not null) _session.SendPrompt(notice);
             return Ok(new { accepted = outcome.Accepted.Count, rejected = outcome.Rejected.Count, failed = outcome.Failed.Select(f => new { f.Summary, f.Reason }), notice });
         });
 
@@ -420,36 +410,15 @@ public sealed partial class WebHost : IAsyncDisposable
         });
 
         // ---------- assistant
-        app.MapGet("/api/assistant", () => Ok(AssistantState()));
-        app.MapPost("/api/assistant/start", () => { _session.Start(); return Ok(AssistantState()); });
-        app.MapPost("/api/assistant/restart", () => { _session.Restart(); return Ok(AssistantState()); });
-        app.MapPost("/api/assistant/stop", () => { _session.Stop(); return Ok(AssistantState()); });
-        app.MapPost("/api/assistant/prompt", async (HttpContext ctx, CancellationToken _) =>
-        {
-            var req = await ReadJson<PromptRequest>(ctx);
-            var text = (req.Text ?? "").Trim();
-            if (req.Attachments is { Count: > 0 })
-            {
-                foreach (var a in req.Attachments)
-                    if (!Regex.IsMatch(a, @"^imports/[A-Za-z0-9_.\-]+$")) throw new ApiException(400, "Attachments must be uploaded imports.");
-                var list = string.Join("\n", req.Attachments.Select(a => "- " + a));
-                text = (text.Length > 0 ? text : "Import the events from these files.") + "\n\nAttached files (in the imports folder):\n" + list;
-            }
-            if (text.Length == 0) throw new ApiException(400, "Nothing to send.");
-            if (!_session.IsActive) throw new ApiException(409, "The assistant isn't running. Start it first.");
-            _session.SendPrompt(text);
-            return Results.NoContent();
-        });
-
-        // The API-based assistant (testing): the browser talks to Claude and runs the calendar tools here.
-        app.MapGet("/api/assistant/tools", () => Ok(_mcp.Tools.Select(t => new { name = t.Name, description = t.Description, input_schema = t.InputSchema })));
+        // The assistant: the browser talks to Claude and runs the calendar tools here.
+        app.MapGet("/api/assistant/tools", () => Ok(_tools.Tools.Select(t => new { name = t.Name, description = t.Description, input_schema = t.InputSchema })));
         app.MapPost("/api/assistant/tools/{name}", async (HttpContext ctx, string name, CancellationToken _) =>
         {
-            if (!_mcp.Tools.Any(t => t.Name == name)) throw new ApiException(404, $"Unknown tool '{name}'.");
+            if (!_tools.Has(name)) throw new ApiException(404, $"Unknown tool '{name}'.");
             using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
             var body = await reader.ReadToEndAsync();
             var args = string.IsNullOrWhiteSpace(body) ? new JsonObject() : JsonNode.Parse(body) as JsonObject ?? throw new ApiException(400, "Tool input must be a JSON object.");
-            var (text, isError) = _mcp.Call(name, args);
+            var (text, isError) = _tools.Call(name, args);
             return Ok(new { text, isError });
         });
 
@@ -467,10 +436,7 @@ public sealed partial class WebHost : IAsyncDisposable
         app.MapGet("/api/export.ics", () => Results.Text(IcsWriter.Write(_store), "text/calendar", Encoding.UTF8));
 
         app.MapGet("/api/stream", ServeEvents);
-        app.Map("/ws/assistant", ServeTerminal);
     }
-
-    private object AssistantState() => new { active = _session.IsActive, error = _session.LastError };
 
     // ------------------------------------------------------------------ SSE
 
@@ -507,58 +473,6 @@ public sealed partial class WebHost : IAsyncDisposable
         finally
         {
             _hub.Unsubscribe(channel);
-        }
-    }
-
-    // ------------------------------------------------------------------ terminal
-
-    private async Task ServeTerminal(HttpContext ctx)
-    {
-        if (!ctx.WebSockets.IsWebSocketRequest) { ctx.Response.StatusCode = 400; return; }
-        using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-        using var sub = _session.Subscribe();
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
-
-        var sender = Task.Run(async () =>
-        {
-            if (sub.Replay.Length > 0) await ws.SendAsync(sub.Replay.AsMemory(), WebSocketMessageType.Binary, true, cts.Token);
-            await foreach (var chunk in sub.Output.ReadAllAsync(cts.Token))
-                await ws.SendAsync(chunk.AsMemory(), WebSocketMessageType.Binary, true, cts.Token);
-        });
-
-        var buffer = new byte[16 * 1024];
-        using var message = new MemoryStream();
-        try
-        {
-            while (ws.State == WebSocketState.Open)
-            {
-                var result = await ws.ReceiveAsync(buffer.AsMemory(), cts.Token);
-                if (result.MessageType == WebSocketMessageType.Close) break;
-                message.Write(buffer, 0, result.Count);
-                if (!result.EndOfMessage) continue;
-                if (message.Length > 1024 * 1024) break;
-                var msg = JsonSerializer.Deserialize<InboundMessage>(message.GetBuffer().AsSpan(0, (int)message.Length), Json.Web);
-                message.SetLength(0);
-                switch (msg?.Type)
-                {
-                    case "input" when msg.Text is not null:
-                        _session.WriteInput(msg.Text);
-                        break;
-                    case "resize" when msg.Cols is > 0 and < 1000 && msg.Rows is > 0 and < 1000:
-                        _session.Resize((short)msg.Cols, (short)msg.Rows);
-                        break;
-                }
-            }
-        }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or JsonException) { }
-        finally
-        {
-            cts.Cancel();
-            try { await sender; } catch { }
-            if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
-            {
-                try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None); } catch { }
-            }
         }
     }
 

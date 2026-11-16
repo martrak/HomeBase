@@ -1,6 +1,5 @@
 /**
- * The API assistant's role. Adapted from the Claude Code session's CLAUDE.md (ClaudeInstructions.cs):
- * same rules, but tools are called directly and imported files arrive inside the message.
+ * The assistant's role. Tools are called through the host's /api/assistant/tools; imported files arrive inside the message.
  * Kept constant so the prompt cache holds across turns; today's date comes from get_context.
  */
 export const SYSTEM_PROMPT = `# Homebase family assistant

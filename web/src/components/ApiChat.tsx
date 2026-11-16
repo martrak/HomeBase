@@ -30,7 +30,7 @@ function toolLabel(name: string) {
   return name.replace(/_/g, ' ');
 }
 
-/** The API assistant's conversation (testing mode). */
+/** The assistant's conversation. */
 export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const { items, busy } = useChat();
   const { busy: reviewing, review } = useReview();
