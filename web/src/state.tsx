@@ -1,6 +1,9 @@
 import { createContext, useContext } from 'react';
 import type { Bootstrap, CalendarEvent, Member, Occ, Problem } from './api';
 
+/** What a prompt in the composer is about: one event occurrence, or a day (yyyy-mm-dd). */
+export type AskTarget = { kind: 'event'; occ: Occ } | { kind: 'day'; date: string };
+
 export type UiCommand =
   | { type: 'show_date'; payload: { date: string } }
   | { type: 'highlight'; payload: { eventIds: string[]; slots: { start: string; end: string }[] } }
@@ -22,8 +25,10 @@ export interface AppContextValue {
   askClaude: (text: string) => Promise<void>;
   /** Open the assistant with a prompt started about this event; the person finishes typing it. */
   askAbout: (occ: Occ) => void;
-  /** The event a prompt is being started about (consumed by the composer), with a nonce so repeats re-trigger. */
-  asking: { occ: Occ; nonce: number } | null;
+  /** Same, about a whole day (yyyy-mm-dd). */
+  askAboutDay: (date: string) => void;
+  /** What a prompt is being started about (consumed by the composer), with a nonce so repeats re-trigger. */
+  asking: { about: AskTarget; nonce: number } | null;
   clearAsking: () => void;
   /** Open a new care event for a gap, optionally with a caregiver already picked. */
   planCare: (p: Problem, caregiverId?: string) => void;

@@ -11,3 +11,13 @@
 .api-chat .tool-chip.bad { color: var(--warn); }
 .chat-typing { align-self: flex-start; color: var(--muted); letter-spacing: 2px; animation: chat-pulse 1.2s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity: 0.3; } }
+
+.api-chat-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-pinned { flex: 0 1 auto; max-height: 45%; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: 0 2px 6px rgb(0 0 0 / 0.06); }
+.chat-pinned-head { display: flex; align-items: center; gap: 8px; font-size: 0.8em; font-weight: 600; color: var(--muted); }
+.chat-pinned .proposal.in-chat { margin: 0; }
+.chat-decided { font-size: 0.82em; color: var(--muted); padding: 2px 8px; border-left: 3px solid var(--line); }
+.chat-decided.accepted, .chat-decided.auto_accepted { border-left-color: var(--ok); }
+.chat-decided.accepted .pstatus, .chat-decided.auto_accepted .pstatus { color: var(--ok); }
+.chat-decided.rejected, .chat-decided.failed { border-left-color: var(--gap); }
+.chat-decided.failed .pstatus { color: var(--gap); }

@@ -5,6 +5,7 @@ import { Terminal } from './Terminal';
 import { ApiChat } from './ApiChat';
 import { useApiKey } from '../assistant/apiKey';
 import { apiChat, MODEL, useChat } from '../assistant/apiChat';
+import { formatCost, useTotalCost } from '../assistant/apiCost';
 import { Composer } from './Composer';
 import { ReviewList } from './ReviewList';
 import { ChangeLog } from './ChangeLog';
@@ -15,6 +16,7 @@ export function AssistantPane() {
   const { boot, version } = app;
   const apiMode = useApiKey() !== null;
   const chat = useChat();
+  const totalCost = useTotalCost();
   const [tab, setTab] = useState<'chat' | 'review' | 'history'>('chat');
   const [proposals, setProposals] = useState<Proposal[]>([]);
 
@@ -27,10 +29,10 @@ export function AssistantPane() {
   // Asking about an event happens in the chat tab.
   useEffect(() => { if (app.asking) setTab('chat'); }, [app.asking?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Jump to the review list when Claude proposes something new.
+  // Jump to the review list when Claude proposes something new (API mode shows proposals in the chat instead).
   const [seen, setSeen] = useState(0);
   useEffect(() => {
-    if (pending.length > seen) setTab('review');
+    if (pending.length > seen && !apiMode) setTab('review');
     setSeen(pending.length);
   }, [pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -50,6 +52,7 @@ export function AssistantPane() {
         {apiMode ? (
           <>
             <span className="status on" title={`Testing: talking to the Claude API (${MODEL}) with the key in Settings`}>● API</span>
+            <span className="muted small" title={`Estimated cost of this conversation, from list prices. All conversations in this browser: ${formatCost(totalCost)}`}>{formatCost(chat.cost)}</span>
             {chat.busy && <button className="btn ghost small" title="Stop the reply" onClick={() => apiChat.stop()}>■</button>}
             <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => apiChat.reset()}>New chat</button>
           </>
@@ -67,7 +70,7 @@ export function AssistantPane() {
             <button className="btn primary small" onClick={() => void start()}>Start assistant</button>
           </div>
         )}
-        {apiMode ? <ApiChat /> : <Terminal />}
+        {apiMode ? <ApiChat proposals={proposals} /> : <Terminal />}
         <Composer />
       </div>
       <div className="tab-body scroll" hidden={tab !== 'review'}>

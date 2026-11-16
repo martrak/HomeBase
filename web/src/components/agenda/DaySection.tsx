@@ -41,6 +41,8 @@ export function DaySection({ day, dayKey, isToday, past, content, separator, sug
       {separator && <div className={`sep ${separator.kind}`}>{separator.label}</div>}
       <h3 className="day-head" onClick={() => app.openSheet({ mode: 'new', draft: { start: `${dayKey}T09:00:00` } })} title="Add an event on this day">
         <span>{isToday ? `Today · ${longDayLabel(day)}` : dayLabel(day)}</span>
+        <button className="day-ask-btn" title="Ask Claude about this day" aria-label={`Ask Claude about ${longDayLabel(day)}`}
+          onClick={(e) => { e.stopPropagation(); app.askAboutDay(dayKey); }}>💬</button>
         {birthdays.map((b) => <span key={b.title} className="bday">🎂 {b.title}</span>)}
         {empty && !suggestion && <span className="nothing">nothing planned</span>}
         <button className="day-off-btn" title="Add a holiday or day off"

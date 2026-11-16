@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Occ } from '../api';
-import { errorText, useApp } from '../state';
-import { dayLabel, parse, range } from '../time';
+import { errorText, useApp, type AskTarget } from '../state';
+import { dayLabel, longDayLabel, parse, range } from '../time';
 import { getApiKey } from '../assistant/apiKey';
 import { apiChat } from '../assistant/apiChat';
 import './Composer.css';
@@ -25,7 +25,20 @@ const eventStarters: { label: string; text: string }[] = [
   { label: 'Add a note…', text: 'Add a note: ' },
 ];
 
-function aboutLine(o: Occ, name: (id: string) => string): string {
+/** Starters for a prompt about one day. */
+const dayStarters: { label: string; text: string }[] = [
+  { label: "What's on?", text: "What's on this day? Flag anything I need to sort out." },
+  { label: 'Kids covered?', text: 'Are the kids covered all day, including rides? If not, propose fixes.' },
+  { label: 'Free time?', text: 'When is everyone free this day?' },
+  { label: 'Add…', text: 'Add ' },
+  { label: 'Day off…', text: 'Make this a day off for ' },
+];
+
+const dayDate = (date: string) => parse(`${date}T00:00:00`);
+
+function aboutLine(a: AskTarget, name: (id: string) => string): string {
+  if (a.kind === 'day') return `[About ${longDayLabel(dayDate(a.date))} · date ${a.date}]`;
+  const o = a.occ;
   const when = `${dayLabel(parse(o.start))} ${o.allDay ? range(o.start, o.end, true) : range(o.start, o.end)}`;
   return `[About the event "${o.title}" · ${when} · ${o.members.map(name).join(', ')}${o.locationName ? ` · at ${o.locationName}` : ''}`
     + `${o.recurring ? ' · repeating' : ''} · occurrence_id ${o.id}]`;
@@ -41,12 +54,12 @@ export function Composer() {
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const [about, setAbout] = useState<Occ | null>(null);
+  const [about, setAbout] = useState<AskTarget | null>(null);
 
-  // "Ask" on an event: show which event this is about and put the cursor in the box.
+  // "Ask" on an event or a day: show what this is about and put the cursor in the box.
   useEffect(() => {
     if (!app.asking) return;
-    setAbout(app.asking.occ);
+    setAbout(app.asking.about);
     app.clearAsking();
     window.setTimeout(() => box.current?.focus(), 50);
   }, [app.asking?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -97,12 +110,11 @@ export function Composer() {
         <>
           <div className="about-chip">
             <span className="about-label">About</span>
-            <b>{about.title}</b>
-            <span className="muted">{dayLabel(parse(about.start))} {about.allDay ? range(about.start, about.end, true) : range(about.start, about.end)}</span>
-            <button className="link" onClick={() => setAbout(null)} aria-label="Not about this event">✕</button>
+            {about.kind === 'day' ? <b>{longDayLabel(dayDate(about.date))}</b> : <AboutEvent occ={about.occ} />}
+            <button className="link" onClick={() => setAbout(null)} aria-label={about.kind === 'day' ? 'Not about this day' : 'Not about this event'}>✕</button>
           </div>
           <div className="quick">
-            {eventStarters.map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
+            {(about.kind === 'day' ? dayStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
           </div>
         </>
       ) : (
@@ -127,7 +139,8 @@ export function Composer() {
         <textarea
           ref={box}
           rows={2}
-          placeholder={about ? `What about ${about.title}? e.g. "move it to 4pm" or "Kristen drives"` : files.length ? 'Add a hint, e.g. "only the no-school days" (optional)' : 'Ask about free time, add events, or paste a screenshot…'}
+          placeholder={about?.kind === 'event' ? `What about ${about.occ.title}? e.g. "move it to 4pm" or "Kristen drives"`
+            : about ? `What about ${longDayLabel(dayDate(about.date))}?` : files.length ? 'Add a hint, e.g. "only the no-school days" (optional)' : 'Ask about free time, add events, or paste a screenshot…'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -144,5 +157,14 @@ export function Composer() {
       <input ref={picker} type="file" hidden multiple accept="image/*,.pdf,.ics,.txt,.csv,.eml" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
       <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
     </div>
+  );
+}
+
+function AboutEvent({ occ }: { occ: Occ }) {
+  return (
+    <>
+      <b>{occ.title}</b>
+      <span className="muted">{dayLabel(parse(occ.start))} {occ.allDay ? range(occ.start, occ.end, true) : range(occ.start, occ.end)}</span>
+    </>
   );
 }

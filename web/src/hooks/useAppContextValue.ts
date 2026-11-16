@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { api, type Bootstrap, type Occ, type Problem } from '../api';
 import { getApiKey } from '../assistant/apiKey';
 import { apiChat } from '../assistant/apiChat';
-import { errorText, type AppContextValue, type SheetRequest, type UiCommand } from '../state';
+import { errorText, type AppContextValue, type AskTarget, type SheetRequest, type UiCommand } from '../state';
 
 /**
  * Builds what components get from useApp(). Holds the "ask about this event" state and the UI-command
@@ -18,7 +18,7 @@ export function useAppContextValue(o: {
   openSettings: (tab: string) => void;
 }): { ctx: AppContextValue | null; emitUi: (cmd: UiCommand) => void } {
   const { boot, version, reloadBoot, toast, showAssistant, openSheet, openSettings } = o;
-  const [asking, setAsking] = useState<{ occ: Occ; nonce: number } | null>(null);
+  const [asking, setAsking] = useState<{ about: AskTarget; nonce: number } | null>(null);
   const listeners = useRef(new Set<(c: UiCommand) => void>());
   const emitUi = useCallback((cmd: UiCommand) => listeners.current.forEach((fn) => fn(cmd)), []);
 
@@ -39,7 +39,8 @@ export function useAppContextValue(o: {
         return () => { listeners.current.delete(fn); };
       },
       asking,
-      askAbout: (occ) => { openSheet(null); setAsking({ occ, nonce: Date.now() }); showAssistant(); },
+      askAbout: (occ) => { openSheet(null); setAsking({ about: { kind: 'event', occ }, nonce: Date.now() }); showAssistant(); },
+      askAboutDay: (date) => { openSheet(null); setAsking({ about: { kind: 'day', date }, nonce: Date.now() }); showAssistant(); },
       clearAsking: () => setAsking(null),
       askClaude: async (text) => {
         try {

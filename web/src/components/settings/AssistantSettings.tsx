@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api } from '../../api';
 import { setApiKey, useApiKey } from '../../assistant/apiKey';
 import { MODEL } from '../../assistant/apiChat';
+import { formatCost, resetTotalCost, useTotalCost } from '../../assistant/apiCost';
 import { errorText, useApp } from '../../state';
 import { useSettingsForm } from './useSettingsForm';
 
@@ -40,6 +41,7 @@ export function AssistantSettings() {
 /** TESTING ONLY: an Anthropic API key in this browser's localStorage switches the assistant to the API. */
 function ApiKeyField() {
   const stored = useApiKey();
+  const total = useTotalCost();
   const [draft, setDraft] = useState('');
   return (
     <fieldset>
@@ -59,6 +61,10 @@ function ApiKeyField() {
           <button type="button" className="btn" disabled={!draft.trim()} onClick={() => { setApiKey(draft); setDraft(''); }}>Use key</button>
         </div>
       )}
+      <div className="row">
+        <span className="muted">Spent in this browser (estimate): {formatCost(total)}</span>
+        <button type="button" className="btn ghost" disabled={total === 0} onClick={resetTotalCost}>Reset</button>
+      </div>
     </fieldset>
   );
 }

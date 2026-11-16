@@ -4,11 +4,12 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { addTotalCost, messageCost } from './apiCost';
 import { getApiKey } from './apiKey';
 import { SYSTEM_PROMPT } from './systemPrompt';
 
 /** Every request in API mode uses this model. */
-export const MODEL = 'claude-sonnet-5-5';
+export const MODEL = 'claude-haiku-5-5';
 const MAX_TOKENS = 64000;
 /** Tool rounds per user message before giving up, so a confused loop can't run forever. */
 const MAX_ROUNDS = 25;
@@ -18,9 +19,12 @@ export type ChatItem =
   | { kind: 'notice'; text: string }
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; name: string; input: string; isError?: boolean; done: boolean }
+  /** Proposals a propose_* call made, shown as cards in the chat (summaries cover until the list loads). */
+  | { kind: 'proposals'; items: { id: string; summary: string }[] }
   | { kind: 'error'; text: string };
 
-export interface ChatState { items: ChatItem[]; busy: boolean }
+/** `cost` is the estimated US$ spent on this conversation. */
+export interface ChatState { items: ChatItem[]; busy: boolean; cost: number }
 
 /** A file the user attached, already saved to the host's imports folder. */
 export interface ChatFile { file: File; path: string }
@@ -29,7 +33,7 @@ interface Queued { text: string; display: ChatItem; files: ChatFile[] }
 
 // ------------------------------------------------------------------ store
 
-let state: ChatState = { items: [], busy: false };
+let state: ChatState = { items: [], busy: false, cost: 0 };
 let history: BetaMessageParam[] = [];
 const queue: Queued[] = [];
 const listeners = new Set<() => void>();
@@ -68,7 +72,7 @@ export const apiChat = {
     queue.length = 0;
     abort?.abort();
     history = [];
-    set({ items: [], busy: false });
+    set({ items: [], busy: false, cost: 0 });
   },
 };
 
@@ -117,9 +121,6 @@ async function runTurn(q: Queued, gen: number) {
       let textStarted = false;
       const stream = client.beta.messages.stream({
         model: MODEL,
-        // If Sonnet 5.5 declines, the API re-runs the request on a fallback model it picks by refusal category.
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
         max_tokens: MAX_TOKENS,
         system: SYSTEM_PROMPT,
         thinking: { type: 'adaptive' },
@@ -144,7 +145,10 @@ async function runTurn(q: Queued, gen: number) {
         if (err instanceof Anthropic.APIError || signal.aborted || jsonRetries++ >= 2) throw err;
         continue;
       }
+      const spent = messageCost(message);
+      addTotalCost(spent);
       if (gen !== generation) return;
+      set({ cost: state.cost + spent });
 
       if (message.stop_reason === 'refusal') {
         push({ kind: 'error', text: 'Claude declined to answer that.' });
@@ -172,6 +176,10 @@ async function runTurn(q: Queued, gen: number) {
           }
         }
         markTool(u.name, JSON.stringify(u.input), isError);
+        if (!isError && u.name.startsWith('propose_') && gen === generation) {
+          const made = proposalsIn(text);
+          if (made.length) push({ kind: 'proposals', items: made });
+        }
         return { type: 'tool_result', tool_use_id: u.id, content: text, ...(isError ? { is_error: true } : {}) };
       }));
       history.push({ role: 'user', content: results });
@@ -188,6 +196,19 @@ async function runTurn(q: Queued, gen: number) {
     if (gen === generation && state.items.some((it) => it.kind === 'tool' && !it.done)) {
       set({ items: state.items.map((it) => (it.kind === 'tool' && !it.done ? { ...it, done: true, isError: true } : it)) });
     }
+  }
+}
+
+/** The proposals listed in a propose_* tool result ({ proposals: [{ proposal_id, summary }] }). */
+function proposalsIn(text: string): { id: string; summary: string }[] {
+  try {
+    const list: unknown = JSON.parse(text).proposals;
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((p): p is { proposal_id: string; summary?: string } => typeof p?.proposal_id === 'string')
+      .map((p) => ({ id: p.proposal_id, summary: p.summary ?? '' }));
+  } catch {
+    return [];
   }
 }
 

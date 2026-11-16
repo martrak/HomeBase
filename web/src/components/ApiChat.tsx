@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
+import type { Proposal } from '../api';
 import { useChat, type ChatItem } from '../assistant/apiChat';
+import { ProposalCard, statusLabel, useReview, type Review } from './ProposalCard';
 import './ApiChat.css';
 
 /** Friendly names for the tool chips; anything missing shows the tool name. */
@@ -29,8 +31,12 @@ function toolLabel(name: string) {
 }
 
 /** The API assistant's conversation (testing mode). */
-export function ApiChat() {
+export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const { items, busy } = useChat();
+  const { busy: reviewing, review } = useReview();
+  const byId = new Map(proposals.map((p) => [p.id, p]));
+  // Every proposal made in this conversation, oldest first; they're pinned above the messages.
+  const made = [...new Map(items.flatMap((it) => (it.kind === 'proposals' ? it.items : [])).map((m) => [m.id, m])).values()];
   const box = useRef<HTMLDivElement>(null);
   /** Follow new text only while the reader is at the bottom, so scrolling up during a reply sticks. */
   const atBottom = useRef(true);
@@ -39,21 +45,24 @@ export function ApiChat() {
   useEffect(() => {
     const el = box.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, last, busy]);
+  }, [items.length, last, busy, proposals]);
 
   return (
-    <div className="api-chat" ref={box} onScroll={(e) => {
-      const el = e.currentTarget;
-      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    }}>
-      {items.length === 0 && (
-        <p className="empty-note">
-          Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
-          Anything Claude wants to change goes to Review first.
-        </p>
-      )}
-      {items.map((it, i) => <Item key={i} item={it} />)}
-      {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
+    <div className="api-chat-wrap">
+      {made.length > 0 && <PinnedProposals made={made} byId={byId} busy={reviewing} review={review} />}
+      <div className="api-chat" ref={box} onScroll={(e) => {
+        const el = e.currentTarget;
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      }}>
+        {items.length === 0 && (
+          <p className="empty-note">
+            Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
+            Anything Claude wants to change goes to Review first.
+          </p>
+        )}
+        {items.map((it, i) => <Item key={i} item={it} />)}
+        {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
+      </div>
     </div>
   );
 }
@@ -79,5 +88,34 @@ function Item({ item }: { item: ChatItem }) {
       );
     case 'error':
       return <div className="msg error-msg">{item.text}</div>;
+    case 'proposals':
+      return null; // pinned above the messages
   }
+}
+
+/** This conversation's proposals, above the messages: full cards while pending, then a one-line outcome. */
+function PinnedProposals({ made, byId, busy, review }: {
+  made: { id: string; summary: string }[]; byId: Map<string, Proposal>; busy: boolean; review: Review;
+}) {
+  const pending = made.filter((m) => byId.get(m.id)?.status === 'pending').map((m) => m.id);
+  return (
+    <div className="chat-pinned">
+      <div className="chat-pinned-head">
+        <span>{pending.length ? `${pending.length} waiting for you` : 'Proposals in this chat'}</span>
+        <span className="spacer" />
+        {pending.length > 1 && <button className="btn small" disabled={busy} onClick={() => void review(pending, [])}>Accept all</button>}
+      </div>
+      {made.map(({ id, summary }) => {
+        const p = byId.get(id);
+        if (!p) return <div key={id} className="chat-decided">{summary}</div>;
+        if (p.status === 'pending') return <ProposalCard key={id} p={p} busy={busy} review={review} inChat />;
+        return (
+          <div key={id} className={`chat-decided ${p.status}`}>
+            <span className="pstatus">{statusLabel[p.status] ?? p.status}</span> {p.summary}
+            {p.reason && <span className="muted"> · {p.reason}</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
 }

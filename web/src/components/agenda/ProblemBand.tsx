@@ -5,8 +5,11 @@ import { errorText, useApp } from '../../state';
 import { dateKey, dayLabel, parse, timeStr } from '../../time';
 import './ProblemBand.css';
 
-/** A care gap, ride gap or conflict: one line, with what can be done about it behind Options. */
-export function ProblemBand({ problem: p, recurring }: { problem: Problem; recurring: boolean }) {
+/**
+ * A care gap, ride gap or conflict: one line, with what can be done about it behind Options.
+ * `inChat` leaves out "Ask Claude" (the band is already inside a conversation with Claude).
+ */
+export function ProblemBand({ problem: p, recurring, inChat = false }: { problem: Problem; recurring: boolean; inChat?: boolean }) {
   const app = useApp();
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
@@ -66,7 +69,9 @@ export function ProblemBand({ problem: p, recurring }: { problem: Problem; recur
           {p.kind === 'care_gap' && (
             <button role="menuitem" className="menu-item" onClick={() => { close(); app.planCare(p); }}>Plan care…<span className="muted"> · pick who covers it</span></button>
           )}
-          <button role="menuitem" className="menu-item" onClick={() => { close(); void app.askClaude(problemPrompt(p)); }}>Ask Claude<span className="muted"> · get options and proposals</span></button>
+          {!inChat && (
+            <button role="menuitem" className="menu-item" onClick={() => { close(); void app.askClaude(problemPrompt(p)); }}>Ask Claude<span className="muted"> · get options and proposals</span></button>
+          )}
           {(p.kind === 'care_gap' || canMarkFine) && (
             <button role="menuitem" className="menu-item" onClick={() => { close(); setNoting(true); }}>It's fine…<span className="muted"> · mark it OK with a note</span></button>
           )}
