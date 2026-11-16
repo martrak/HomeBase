@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { api, type CalendarEvent, type Problem, type Proposal } from '../api';
+import { getApiKey } from '../assistant/apiKey';
+import { apiChat } from '../assistant/apiChat';
 import { errorText, useApp } from '../state';
 import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
 import { MemberChips } from './Chips';
@@ -93,6 +95,7 @@ export function ReviewList({ proposals }: { proposals: Proposal[] }) {
     setBusy(true);
     try {
       const r = await api.review(accept, reject, edits);
+      if (r.notice && getApiKey()) apiChat.notify(r.notice);
       if (r.failed.length) app.toast(`Couldn't apply: ${r.failed.map((f) => `${f.summary} (${f.reason})`).join('; ')}`, 'error');
       else if (r.accepted) app.toast(`${r.accepted} accepted${r.rejected ? `, ${r.rejected} rejected` : ''}`);
       else if (r.rejected) app.toast(`${r.rejected} rejected`);

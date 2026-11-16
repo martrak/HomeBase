@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { api, type Proposal } from '../api';
 import { errorText, useApp } from '../state';
 import { Terminal } from './Terminal';
+import { ApiChat } from './ApiChat';
+import { useApiKey } from '../assistant/apiKey';
+import { apiChat, useChat } from '../assistant/apiChat';
 import { Composer } from './Composer';
 import { ReviewList } from './ReviewList';
 import { ChangeLog } from './ChangeLog';
@@ -10,6 +13,8 @@ import './AssistantPane.css';
 export function AssistantPane() {
   const app = useApp();
   const { boot, version } = app;
+  const apiMode = useApiKey() !== null;
+  const chat = useChat();
   const [tab, setTab] = useState<'chat' | 'review' | 'history'>('chat');
   const [proposals, setProposals] = useState<Proposal[]>([]);
 
@@ -42,19 +47,27 @@ export function AssistantPane() {
         </button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History</button>
         <span className="spacer" />
-        <span className={`status ${boot.assistant.active ? 'on' : 'off'}`} title={boot.assistant.active ? 'Claude is running' : 'Claude is not running'}>
-          ● {boot.assistant.active ? 'Claude' : 'Stopped'}
-        </span>
-        {boot.assistant.active && <button className="btn ghost small" title="Restart the Claude session" onClick={() => api.restartAssistant().catch((e) => app.toast(errorText(e), 'error'))}>↻</button>}
+        {apiMode ? (
+          <>
+            <span className="status on" title="Testing: talking to the Claude API (claude-haiku-5-5) with the key in Settings">● API</span>
+            {chat.busy && <button className="btn ghost small" title="Stop the reply" onClick={() => apiChat.stop()}>■</button>}
+            <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => apiChat.reset()}>New chat</button>
+          </>
+        ) : (
+          <span className={`status ${boot.assistant.active ? 'on' : 'off'}`} title={boot.assistant.active ? 'Claude is running' : 'Claude is not running'}>
+            ● {boot.assistant.active ? 'Claude' : 'Stopped'}
+          </span>
+        )}
+        {!apiMode && boot.assistant.active && <button className="btn ghost small" title="Restart the Claude session" onClick={() => api.restartAssistant().catch((e) => app.toast(errorText(e), 'error'))}>↻</button>}
       </nav>
       <div className="tab-body" hidden={tab !== 'chat'}>
-        {!boot.assistant.active && (
+        {!apiMode && !boot.assistant.active && (
           <div className="banner">
             <span>{boot.assistant.error ?? 'The assistant isn\'t running. The calendar still works.'}</span>
             <button className="btn primary small" onClick={() => void start()}>Start assistant</button>
           </div>
         )}
-        <Terminal />
+        {apiMode ? <ApiChat /> : <Terminal />}
         <Composer />
       </div>
       <div className="tab-body scroll" hidden={tab !== 'review'}>

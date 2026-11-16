@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Homebase.Core;
 using Homebase.Host.Assistant;
+using Homebase.Host.Mcp;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Homebase.Host.Web;
@@ -28,6 +29,7 @@ public sealed partial class WebHost : IAsyncDisposable
     private readonly CalendarStore _store;
     private readonly ProposalService _proposals;
     private readonly AssistantSession _session;
+    private readonly McpServer _mcp;
     private readonly EventHub _hub;
 
     public string Token { get; }
@@ -39,8 +41,9 @@ public sealed partial class WebHost : IAsyncDisposable
     private sealed record NotesRequest(string? Text);
     private sealed record FreeTimeRequest(List<string>? Members, DateTime From, DateTime To, int MinMinutes = 30, string? WithinStart = null, string? WithinEnd = null);
 
-    public WebHost(AppOptions options, CalendarStore store, ProposalService proposals, AssistantSession session, EventHub hub)
+    public WebHost(AppOptions options, CalendarStore store, ProposalService proposals, AssistantSession session, McpServer mcp, EventHub hub)
     {
+        _mcp = mcp;
         _options = options;
         _store = store;
         _proposals = proposals;
@@ -115,7 +118,7 @@ public sealed partial class WebHost : IAsyncDisposable
         var connect = "'self' " + string.Join(' ', hosts.SelectMany(h => new[] { $"wss://{h}", $"ws://{h}" }));
         var headers = ctx.Response.Headers;
         headers.ContentSecurityPolicy =
-            $"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {connect}; " +
+            $"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {connect} https://api.anthropic.com; " +
             "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
@@ -363,8 +366,9 @@ public sealed partial class WebHost : IAsyncDisposable
         {
             var req = await ReadJson<ReviewRequest>(ctx);
             var outcome = _proposals.Review(req.Accept ?? [], req.Reject ?? [], req.Edits);
-            if (outcome.Accepted.Count + outcome.Rejected.Count + outcome.Failed.Count > 0) _session.SendPrompt(outcome.Notice());
-            return Ok(new { accepted = outcome.Accepted.Count, rejected = outcome.Rejected.Count, failed = outcome.Failed.Select(f => new { f.Summary, f.Reason }) });
+            var notice = outcome.Accepted.Count + outcome.Rejected.Count + outcome.Failed.Count > 0 ? outcome.Notice() : null;
+            if (notice is not null) _session.SendPrompt(notice);
+            return Ok(new { accepted = outcome.Accepted.Count, rejected = outcome.Rejected.Count, failed = outcome.Failed.Select(f => new { f.Summary, f.Reason }), notice });
         });
 
         // ---------- change log
@@ -435,6 +439,18 @@ public sealed partial class WebHost : IAsyncDisposable
             if (!_session.IsActive) throw new ApiException(409, "The assistant isn't running. Start it first.");
             _session.SendPrompt(text);
             return Results.NoContent();
+        });
+
+        // The API-based assistant (testing): the browser talks to Claude and runs the calendar tools here.
+        app.MapGet("/api/assistant/tools", () => Ok(_mcp.Tools.Select(t => new { name = t.Name, description = t.Description, input_schema = t.InputSchema })));
+        app.MapPost("/api/assistant/tools/{name}", async (HttpContext ctx, string name, CancellationToken _) =>
+        {
+            if (!_mcp.Tools.Any(t => t.Name == name)) throw new ApiException(404, $"Unknown tool '{name}'.");
+            using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
+            var body = await reader.ReadToEndAsync();
+            var args = string.IsNullOrWhiteSpace(body) ? new JsonObject() : JsonNode.Parse(body) as JsonObject ?? throw new ApiException(400, "Tool input must be a JSON object.");
+            var (text, isError) = _mcp.Call(name, args);
+            return Ok(new { text, isError });
         });
 
         app.MapGet("/api/pairing", () =>

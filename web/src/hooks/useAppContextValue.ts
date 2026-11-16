@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { api, type Bootstrap, type Occ, type Problem } from '../api';
+import { getApiKey } from '../assistant/apiKey';
+import { apiChat } from '../assistant/apiChat';
 import { errorText, type AppContextValue, type SheetRequest, type UiCommand } from '../state';
 
 /**
@@ -41,7 +43,8 @@ export function useAppContextValue(o: {
       clearAsking: () => setAsking(null),
       askClaude: async (text) => {
         try {
-          await api.prompt(text);
+          if (getApiKey()) apiChat.send(text);
+          else await api.prompt(text);
           showAssistant();
         } catch (e) {
           toast(errorText(e), 'error');

@@ -137,21 +137,30 @@ public sealed class McpServer : IDisposable
                     }).ToArray()),
                 };
             case "tools/call":
-                var name = p?["name"]?.GetValue<string>();
-                if (name is null || !_tools.TryGetValue(name, out var tool)) throw new InvalidOperationException($"Unknown tool '{name}'.");
-                try
-                {
-                    var text = tool.Handler(p?["arguments"] as JsonObject ?? new JsonObject());
-                    ToolCalled?.Invoke(name, false);
-                    return ToolResult(text, isError: false);
-                }
-                catch (Exception ex) when (ex is StoreException or InvalidOperationException or FormatException or System.Text.Json.JsonException or ArgumentException or KeyNotFoundException)
-                {
-                    ToolCalled?.Invoke(name, true);
-                    return ToolResult(ex.Message, isError: true);
-                }
+                var (text, isError) = Call(p?["name"]?.GetValue<string>(), p?["arguments"] as JsonObject);
+                return ToolResult(text, isError);
             default:
                 throw new InvalidOperationException($"Method '{method}' not supported.");
+        }
+    }
+
+    /// <summary>The tools, for clients that call them directly (the API-based assistant in the browser).</summary>
+    public IEnumerable<ToolDef> Tools => _tools.Values;
+
+    /// <summary>Runs a tool. Bad input and store errors come back as an error result for Claude to read.</summary>
+    public (string Text, bool IsError) Call(string? name, JsonObject? arguments)
+    {
+        if (name is null || !_tools.TryGetValue(name, out var tool)) throw new InvalidOperationException($"Unknown tool '{name}'.");
+        try
+        {
+            var text = tool.Handler(arguments ?? new JsonObject());
+            ToolCalled?.Invoke(name, false);
+            return (text, false);
+        }
+        catch (Exception ex) when (ex is StoreException or InvalidOperationException or FormatException or System.Text.Json.JsonException or ArgumentException or KeyNotFoundException)
+        {
+            ToolCalled?.Invoke(name, true);
+            return (ex.Message, true);
         }
     }
 

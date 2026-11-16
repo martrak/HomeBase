@@ -36,7 +36,7 @@ mcp.Start();
 using var session = new AssistantSession(store, mcp);
 session.StateChanged += () => hub.Publish("assistant", new { active = session.IsActive, error = session.LastError });
 
-await using var web = new WebHost(options, store, proposals, session, hub);
+await using var web = new WebHost(options, store, proposals, session, mcp, hub);
 await web.StartAsync();
 
 // Proposals expire when their event starts or after N days; sweep regularly so open calendars update.

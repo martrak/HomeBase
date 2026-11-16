@@ -131,7 +131,7 @@ export const api = {
 
   proposals: (status?: string) => request<Proposal[]>('GET', `/api/proposals${status ? `?status=${status}` : ''}`),
   review: (accept: string[], reject: string[], edits?: Record<string, CalendarEvent>) =>
-    request<{ accepted: number; rejected: number; failed: { summary: string; reason: string }[] }>('POST', '/api/proposals/review', { accept, reject, edits }),
+    request<{ accepted: number; rejected: number; failed: { summary: string; reason: string }[]; notice?: string | null }>('POST', '/api/proposals/review', { accept, reject, edits }),
 
   changes: (limit = 150) => request<ChangeEntry[]>('GET', `/api/changes?limit=${limit}`),
   undo: (seq: number) => request<void>('POST', `/api/changes/${seq}/undo`),
@@ -145,6 +145,10 @@ export const api = {
   startAssistant: () => request<AssistantState>('POST', '/api/assistant/start'),
   restartAssistant: () => request<AssistantState>('POST', '/api/assistant/restart'),
   prompt: (text: string, attachments: string[] = []) => request<void>('POST', '/api/assistant/prompt', { text, attachments }),
+  /** The calendar tools, for the API-based assistant (testing). */
+  assistantTools: () => request<{ name: string; description: string; input_schema: { type: 'object'; [k: string]: unknown } }[]>('GET', '/api/assistant/tools'),
+  callTool: (name: string, input: Record<string, unknown>) =>
+    request<{ text: string; isError: boolean }>('POST', `/api/assistant/tools/${encodeURIComponent(name)}`, input),
   pairing: () => request<{ local: string; phone?: string | null; hint: string }>('GET', '/api/pairing'),
 
   async upload(files: File[]): Promise<Upload[]> {
