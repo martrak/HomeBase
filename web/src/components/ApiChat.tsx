@@ -31,13 +31,21 @@ function toolLabel(name: string) {
 /** The API assistant's conversation (testing mode). */
 export function ApiChat() {
   const { items, busy } = useChat();
-  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  /** Follow new text only while the reader is at the bottom, so scrolling up during a reply sticks. */
+  const atBottom = useRef(true);
   const last = items[items.length - 1];
 
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [items.length, last]);
+  useEffect(() => {
+    const el = box.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [items.length, last, busy]);
 
   return (
-    <div className="api-chat">
+    <div className="api-chat" ref={box} onScroll={(e) => {
+      const el = e.currentTarget;
+      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    }}>
       {items.length === 0 && (
         <p className="empty-note">
           Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
@@ -46,7 +54,6 @@ export function ApiChat() {
       )}
       {items.map((it, i) => <Item key={i} item={it} />)}
       {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
-      <div ref={end} />
     </div>
   );
 }
