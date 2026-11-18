@@ -17,6 +17,12 @@ export function WhenFields({ form, set, update }: { form: Form; set: SetField; u
       <div className="row">
         <label className="check"><input type="checkbox" checked={form.allDay} onChange={(e) => set('allDay', e.target.checked)} /> All day</label>
       </div>
+      {form.allDay && (
+        <div className="row wrap" role="radiogroup" aria-label="Are they around that day?">
+          <label className="check"><input type="radio" name="busy" required checked={form.busy === true} onChange={() => set('busy', true)} /> Away or busy all day</label>
+          <label className="check"><input type="radio" name="busy" required checked={form.busy === false} onChange={() => set('busy', false)} /> Just a reminder (they're around)</label>
+        </div>
+      )}
       <div className="row wrap">
         <label>Starts<input type="date" value={form.date} onChange={(e) => { const d = e.target.value; if (d) update((f) => withStartDate(f, d)); }} required /></label>
         {!form.allDay && (

@@ -229,6 +229,8 @@ public sealed partial class WebHost : IAsyncDisposable
             start = o.Start,
             end = o.End,
             allDay = e.AllDay,
+            busy = e.Busy,
+            busyEffective = !e.AllDay || planner.CountsAsBusy(o),
             members = e.Members,
             placeId = e.PlaceId,
             address = e.Address,

@@ -55,6 +55,8 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
         {d.kind === 'care' && <span className="tag care">care</span>}
         {d.supervised && <span className="tag">supervised</span>}
         {d.kidsAlong && <span className="tag">kids along</span>}
+        {d.allDay && d.busy === true && <span className="tag">away all day</span>}
+        {d.allDay && d.busy === false && <span className="tag">reminder only</span>}
         {d.important && <span className="star">★</span>}
       </div>
       {d.notes && <div className="muted small">{d.notes}</div>}
@@ -129,8 +131,8 @@ export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal;
       )}
       {p.type === 'holiday' && p.holiday && (
         <div className="muted">Off: {p.holiday.off.length ? p.holiday.off.map((id) => app.member(id)?.name ?? id).join(', ') : 'nobody'}{(() => {
-          const working = app.boot.members.filter((m) => m.role === 'adult' && !p.holiday!.off.includes(m.id));
-          return working.length ? ` · still working: ${working.map((m) => m.name).join(', ')}` : '';
+          const notOff = app.boot.members.filter((m) => m.role === 'adult' && !p.holiday!.off.includes(m.id));
+          return notOff.length ? ` · not off: ${notOff.map((m) => m.name).join(', ')}` : '';
         })()}</div>
       )}
       {p.type === 'place' && p.place && <div className="muted">{p.place.address}{p.place.travelFromHome != null ? ` · ${p.place.travelFromHome} min from home` : ''}</div>}

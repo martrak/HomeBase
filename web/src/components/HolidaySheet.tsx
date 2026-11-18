@@ -8,7 +8,7 @@ import './HolidaySheet.css';
 /**
  * Add or edit a holiday / day off. Everyone in the family starts ticked as off; untick anyone who isn't
  * (e.g. a parent who still works). Kids who are off skip school and other repeating supervised events;
- * adults who are off have no work hours that day.
+ * adults who are off have no work hours and skip their repeating work meetings that day.
  */
 export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; onClose: () => void }) {
   const app = useApp();
@@ -49,10 +49,12 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
   };
 
   const offKids = kids.filter((k) => off.includes(k));
-  const working = adults.filter((a) => !off.includes(a));
+  const offAdults = adults.filter((a) => off.includes(a));
+  const notOff = adults.filter((a) => !off.includes(a));
   const summary = [
     offKids.length ? `${names(app, offKids)} skip school and other repeating supervised events.` : 'No kids are off: school runs as normal.',
-    working.length ? `${names(app, working)} still work${working.length === 1 ? 's' : ''} as usual.` : 'No one works that day.',
+    offAdults.length ? `${names(app, offAdults)} skip work hours and repeating work meetings.` : 'No adults are off.',
+    ...(notOff.length ? [`Not off: ${names(app, notOff)}. Their day carries on as usual.`] : []),
   ];
 
   return (

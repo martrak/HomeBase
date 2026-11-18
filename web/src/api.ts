@@ -20,6 +20,8 @@ export interface Place {
 
 export interface CalendarEvent {
   id: string; title: string; members: string[]; start: string; end: string; allDay: boolean;
+  /** All-day events: out all day (true) or only a marker (false). Null on older events. */
+  busy?: boolean | null;
   recurrence?: string | null; exDates?: string[]; parentId?: string | null; originalStart?: string | null;
   placeId?: string | null; address?: string | null; travelIn?: number | null; travelOut?: number | null;
   kind: Kind; supervised: boolean; kidsAlong: boolean; transport?: TransportMode | null; transportNote?: string | null;
@@ -29,6 +31,9 @@ export interface CalendarEvent {
 
 export interface Occ {
   id: string; eventId: string; title: string; start: string; end: string; allDay: boolean; members: string[];
+  busy?: boolean | null;
+  /** Whether it blocks its members' time, after the fallbacks for older all-day events. */
+  busyEffective: boolean;
   placeId?: string | null; address?: string | null; locationName?: string | null; kind: Kind; supervised: boolean;
   kidsAlong: boolean; important: boolean; category?: string | null; notes?: string | null; recurring: boolean;
   transport?: TransportMode | null; driverOut?: string | null; driverBack?: string | null; source: string;

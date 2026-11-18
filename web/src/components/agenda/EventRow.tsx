@@ -28,6 +28,7 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
           {occ.supervised && <span className="tag">supervised</span>}
           {occ.kind === 'care' && <span className="tag care">care</span>}
           {occ.kidsAlong && <span className="tag">kids along</span>}
+          {occ.allDay && occ.busyEffective && <span className="tag" title="Counts as busy all day: no childcare or driving from them">away all day</span>}
           {conflict && <span className="warn-icon" title="Conflict">⚠</span>}
           {ghost && <span className="tag proposed">proposed</span>}
           {removed && <span className="tag proposed">proposed delete</span>}

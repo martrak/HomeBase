@@ -52,6 +52,12 @@ public sealed class CalendarEvent
     public DateTime Start { get; set; }
     public DateTime End { get; set; }
     public bool AllDay { get; set; }
+    /// <summary>
+    /// For all-day events: true when the members are out or unavailable all day (a trip, a conference, "Grandma
+    /// away"), false when it's only a marker and they're around as usual. Null (older events) falls back to the
+    /// household's AllDayIsBusy setting. Timed events are always busy.
+    /// </summary>
+    public bool? Busy { get; set; }
     /// <summary>iCalendar RRULE value, without the "RRULE:" prefix.</summary>
     public string? Recurrence { get; set; }
     /// <summary>Original start times of cancelled or overridden occurrences.</summary>

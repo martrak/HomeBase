@@ -4,19 +4,19 @@ import { dayLabel, parse } from '../../time';
 import { MemberChips } from '../Chips';
 import './HolidayBand.css';
 
-/** A holiday on a day: who's off and which adults still work. */
+/** A holiday on a day: who's off and which adults aren't. */
 export function HolidayBand({ holiday: h, onEdit }: { holiday: Holiday; onEdit: () => void }) {
   const app = useApp();
   const family = app.boot.members.filter((m) => m.role !== 'caregiver');
   const off = family.filter((m) => h.off.includes(m.id));
-  const working = family.filter((m) => m.role === 'adult' && !h.off.includes(m.id));
+  const notOff = family.filter((m) => m.role === 'adult' && !h.off.includes(m.id));
   const multi = h.start !== h.end;
   return (
     <div className="holiday-band" onClick={onEdit} title="Edit who's off">
       <span className="holiday-name">🏖 {h.name}{multi && <span className="muted"> · {dayLabel(parse(h.start))} – {dayLabel(parse(h.end))}</span>}</span>
       <span className="holiday-who">
         {off.length > 0 ? <>off: <MemberChips ids={off.map((m) => m.id)} /></> : <span className="muted">nobody off</span>}
-        {working.length > 0 && <span className="muted"> · working: {working.map((m) => m.name).join(', ')}</span>}
+        {notOff.length > 0 && <span className="muted"> · not off: {notOff.map((m) => m.name).join(', ')}</span>}
       </span>
     </div>
   );

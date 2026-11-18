@@ -152,14 +152,20 @@ public sealed class Planner
     public Holiday? OffOn(string memberId, DateTime day) => _holidays.FirstOrDefault(h => h.Covers(day) && h.Off.Contains(memberId));
 
     /// <summary>
-    /// A child who is off skips their repeating supervised events (school, after-school club) that day.
-    /// One-off events (a party, a match) still happen.
+    /// A child who is off skips their repeating supervised events (school, after-school club) that day; an adult
+    /// who is off skips their repeating work events (category "work": standing meetings, shifts). One-off events
+    /// (a party, a match, a meeting booked for that day) still happen.
     /// </summary>
     public bool SkippedFor(Occurrence o, string memberId) =>
-        (IsChild(memberId) && SupervisedSkip(o, memberId)) || RideNotNeeded(o);
+        (IsChild(memberId) && SupervisedSkip(o, memberId)) || (IsAdult(memberId) && WorkSkip(o, memberId)) || RideNotNeeded(o);
+
+    private static bool Repeats(Occurrence o) => o.Event.Recurrence is not null || o.Event.ParentId is not null;
 
     private bool SupervisedSkip(Occurrence o, string childId) =>
-        o.Event.Supervised && (o.Event.Recurrence is not null || o.Event.ParentId is not null) && OffOn(childId, o.Start) is not null;
+        o.Event.Supervised && Repeats(o) && OffOn(childId, o.Start) is not null;
+
+    private bool WorkSkip(Occurrence o, string adultId) =>
+        o.Event.Category == "work" && Repeats(o) && OffOn(adultId, o.Start) is not null;
 
     private readonly Dictionary<string, bool> _rideNotNeeded = [];
 
@@ -211,7 +217,11 @@ public sealed class Planner
 
     private bool IsHome(CalendarEvent e) => e.PlaceId == _homeId;
 
-    private bool CountsAsBusy(Occurrence o) => !o.Event.AllDay || _settings.AllDayIsBusy;
+    /// <summary>
+    /// Timed events always count. All-day events count when marked busy; older ones without the mark follow the
+    /// household's AllDayIsBusy setting. Where the event is plays no part.
+    /// </summary>
+    public bool CountsAsBusy(Occurrence o) => !o.Event.AllDay || (o.Event.Busy ?? _settings.AllDayIsBusy);
 
     /// <summary>The member's timed occurrences with busy windows (travel included), in start order.</summary>
     public List<TimelineEntry> Timeline(string memberId)
@@ -228,10 +238,11 @@ public sealed class Planner
             int tin = 0, tout = 0;
             var unknown = false;
             string? fromPlace = null;
-            if (e.HasLocation && !IsHome(e))
+            // All-day events already span the whole day: no travel padding around midnight.
+            if (e.HasLocation && !IsHome(e) && !e.AllDay)
             {
-                var prev = occs.Take(i).LastOrDefault(p => p.Event.HasLocation && p.End <= o.Start && o.Start - p.End <= window);
-                var next = occs.Skip(i + 1).FirstOrDefault(n => n.Event.HasLocation && n.Start >= o.End && n.Start - o.End <= window);
+                var prev = occs.Take(i).LastOrDefault(p => p.Event.HasLocation && !p.Event.AllDay && p.End <= o.Start && o.Start - p.End <= window);
+                var next = occs.Skip(i + 1).FirstOrDefault(n => n.Event.HasLocation && !n.Event.AllDay && n.Start >= o.End && n.Start - o.End <= window);
                 fromPlace = prev is null ? _homeId : PlaceOf(prev.Event);
                 if (e.TravelIn is int manualIn) tin = manualIn;
                 else
@@ -491,6 +502,7 @@ public sealed class Planner
     // ------------------------------------------------------------------ rides
 
     private bool IsChild(string id) => _members.TryGetValue(id, out var m) && m.Role == Role.Child;
+    private bool IsAdult(string id) => _members.TryGetValue(id, out var m) && m.Role == Role.Adult;
 
     /// <summary>
     /// <paramref name="ride"/> is the drop-off or pick-up drive for <paramref name="o"/>: it has that leg's driver and

@@ -52,6 +52,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         ["end"] = Str("ISO 8601 end. Or give duration_minutes. Default 1 hour, or 1 day for all-day."),
         ["duration_minutes"] = Int("Alternative to end"),
         ["all_day"] = Bool("All-day event"),
+        ["busy"] = Bool("Required with all_day. true: the members are out or unavailable all day (a trip, a show in another city, 'Grandma away'), so they can't watch kids or drive. false: only a marker (spirit day, bin day), they're around as usual. Never inferred from the location: if the user hasn't said, ask them before proposing. Not for days off from work or school: those are propose_holiday."),
         ["recurrence"] = Str("RRULE, e.g. FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20270625"),
         ["location"] = Str("A saved place ID/name, or a free-text address"),
         ["kind"] = Str("normal (default) or care (an adult or caregiver looking after the listed children)"),
@@ -80,7 +81,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
     private List<ToolDef> Build() =>
     [
         // ---------------- read
-        new("get_context", "Today's date and time, the household time zone, members (id, name, aliases, role, can_drive, can_stay_alone, work hours, birthday), saved places, settings that matter, and the household notes. Call this first in a session.",
+        new("get_context", "Today's date and time, the household time zone, members (id, name, aliases, role, can_drive, can_stay_alone, work hours, birthday), saved places, settings that matter, upcoming holidays, the one-off (non-repeating) events of the next 90 days, a summary of the repeating ones (rule, time, next date), and the household notes. Call this first in a session; when the user mentions an event by name, match it against upcoming_events.",
             Obj(new JsonObject()), _ => GetContext()),
         new("list_events", "Events in a range, with recurrences expanded into occurrences. Each has an occurrence_id to use with other tools.",
             Obj(With(Range(), new JsonObject { ["members"] = StrArr("Only events for these members"), ["category"] = Str("Only this category") })), ListEvents),
@@ -205,14 +206,15 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             }, "changes"), ProposeSettings),
         new("list_holidays", "Holidays and days off in a range (default: the next year), with who is off.",
             Obj(Range()), ListHolidays),
-        new("propose_holiday", "Propose a holiday or day off (one day or a range), or change one (pass holiday_id). Members in 'off' are off: their work hours don't apply and children skip their repeating supervised events (school, clubs). Anyone not listed carries on as normal, so a parent who still works is simply left out. If 'off' is omitted, every adult and child is off. Ask if it isn't clear who is off. Comes back with the care and ride gaps it creates or fixes (e.g. kids off school while both parents work).",
+        new("propose_holiday", "Propose a holiday or day off (one day or a range), or change one (pass holiday_id). Every adult and child is off unless listed in not_off: adults who are off have no work hours and skip their repeating work-category events (standing meetings), children who are off skip their repeating supervised events (school, clubs). List in not_off only the people the user said carry on as normal (a parent who still works). For a personal day off (Steve's PTO, a sick day) use only_off instead: just those people are off. A new holiday needs exactly one of them (not_off: [] when everyone is off). When changing a holiday, omit both to keep who is off as it is. Comes back with the care and ride gaps it creates or fixes (e.g. kids off school while both parents work).",
             Obj(new JsonObject
             {
                 ["holiday_id"] = Str("To change an existing holiday"),
                 ["name"] = Str("e.g. Thanksgiving, Winter break, Teacher work day"),
                 ["start"] = Str("First day off, YYYY-MM-DD"),
                 ["end"] = Str("Last day off, YYYY-MM-DD (default: same as start)"),
-                ["off"] = StrArr("Members who are off (IDs, names or aliases; 'the kids' style groups must be listed out)"),
+                ["not_off"] = StrArr("Exceptions: members who are NOT off and carry on as normal (IDs, names or aliases; groups listed out). [] when everyone is off."),
+                ["only_off"] = StrArr("A personal day off: only these members are off, everyone else carries on as normal (IDs, names or aliases)."),
             }, "name", "start"), ProposeHoliday),
         new("propose_delete_holiday", "Propose removing a holiday.",
             Obj(new JsonObject { ["holiday_id"] = Str("Holiday ID") }, "holiday_id"), a => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.DeleteHoliday, TargetId = S(a, "holiday_id") }]))),
@@ -251,7 +253,11 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             ["end"] = e.AllDay ? HouseholdTime.FormatDate(o.End.AddDays(-1)) : t.Format(o.End),
             ["members"] = new JsonArray(e.Members.Select(m => (JsonNode)m).ToArray()),
         };
-        if (e.AllDay) j["all_day"] = true;
+        if (e.AllDay)
+        {
+            j["all_day"] = true;
+            j["busy"] = e.Busy is bool b ? b : planner?.CountsAsBusy(o);
+        }
         if (e.Recurrence is not null) j["repeats"] = e.Recurrence;
         if (e.PlaceId is not null) j["location"] = store.GetPlace(e.PlaceId)?.Name ?? e.PlaceId;
         else if (e.Address is not null) j["location"] = e.Address;
@@ -372,9 +378,80 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             ["auto_accepted_actions"] = new JsonArray(s.TrustedActions.Select(c => (JsonNode)c).ToArray()),
             ["holidays"] = new JsonArray(store.Holidays.Where(h => h.End >= DateOnly.FromDateTime(now) && h.Start <= DateOnly.FromDateTime(now.AddDays(180)))
                 .Select(h => (JsonNode)HolidayJson(h)).ToArray()),
+            ["upcoming_events"] = UpcomingOneOffs(now),
+            ["repeating_events"] = RepeatingSummary(now),
             ["pending_proposals"] = proposals.List(ProposalStatus.Pending).Count,
             ["notes"] = store.Notes,
         });
+    }
+
+    private const int UpcomingDays = 90, UpcomingMax = 60;
+
+    /// <summary>
+    /// One line per repeating series with occurrences in the next few months: when it happens, who, where, and
+    /// the next date. Single changed occurrences show up in list_events, not here.
+    /// </summary>
+    private JsonArray RepeatingSummary(DateTime now)
+    {
+        var series = store.Occurrences(now.Date, now.Date.AddDays(UpcomingDays))
+            .Where(o => o.Event.Recurrence is not null && o.End > now)
+            .GroupBy(o => o.Event.Id)
+            .Select(g => (Event: g.First().Event, Next: g.Min(o => o.Start)))
+            .OrderBy(s => s.Event.Start.TimeOfDay).ThenBy(s => s.Event.Title);
+        return new JsonArray(series.Select(s =>
+        {
+            var e = s.Event;
+            var j = new JsonObject
+            {
+                ["event_id"] = e.Id,
+                ["title"] = e.Title,
+                ["members"] = new JsonArray(e.Members.Select(m => (JsonNode)m).ToArray()),
+                ["repeats"] = e.Recurrence,
+                ["time"] = e.AllDay ? "all day" : $"{e.Start:HH\\:mm}-{e.End:HH\\:mm}",
+                ["next"] = HouseholdTime.FormatDate(s.Next),
+            };
+            if (e.AllDay) j["busy"] = e.Busy;
+            if (e.PlaceId is not null) j["location"] = store.GetPlace(e.PlaceId)?.Name ?? e.PlaceId;
+            else if (e.Address is not null) j["location"] = e.Address;
+            if (e.Supervised) j["supervised"] = true;
+            if (e.Kind == EventKind.Care) j["kind"] = "care";
+            return (JsonNode)j;
+        }).ToArray());
+    }
+
+    /// <summary>
+    /// One-off events over the next few months, compact, so the user can mention one by name ("the Rockettes")
+    /// without the assistant having to think of searching. Repeating events (school, practice) are left out.
+    /// </summary>
+    private JsonObject UpcomingOneOffs(DateTime now)
+    {
+        var t = store.Time;
+        var list = store.Occurrences(now.Date, now.Date.AddDays(UpcomingDays))
+            .Where(o => o.Event.Recurrence is null && o.Event.ParentId is null && o.End > now)
+            .OrderBy(o => o.Start).ToList();
+        var items = list.Take(UpcomingMax).Select(o =>
+        {
+            var e = o.Event;
+            var j = new JsonObject
+            {
+                ["event_id"] = e.Id,
+                ["title"] = e.Title,
+                ["start"] = e.AllDay ? HouseholdTime.FormatDate(o.Start) : t.Format(o.Start),
+                ["end"] = e.AllDay ? HouseholdTime.FormatDate(o.End.AddDays(-1)) : t.Format(o.End),
+                ["members"] = new JsonArray(e.Members.Select(m => (JsonNode)m).ToArray()),
+            };
+            if (e.AllDay)
+            {
+                j["all_day"] = true;
+                j["busy"] = e.Busy; // null: not set yet, ask the user if it matters
+            }
+            if (e.PlaceId is not null) j["location"] = store.GetPlace(e.PlaceId)?.Name ?? e.PlaceId;
+            else if (e.Address is not null) j["location"] = e.Address;
+            return (JsonNode)j;
+        }).ToArray();
+        var result = new JsonObject { ["days"] = UpcomingDays, ["events"] = new JsonArray(items) };
+        if (list.Count > UpcomingMax) result["more"] = $"{list.Count - UpcomingMax} more one-off events in this window: use list_events or search_events.";
+        return result;
     }
 
     private string ListEvents(JsonObject a)
@@ -752,13 +829,14 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.UpdateSettings, Changes = changes }]));
     }
 
-    private static JsonObject HolidayJson(Holiday h) => new()
+    private JsonObject HolidayJson(Holiday h) => new()
     {
         ["holiday_id"] = h.Id,
         ["name"] = h.Name,
         ["start"] = h.Start.ToString("yyyy-MM-dd"),
         ["end"] = h.End.ToString("yyyy-MM-dd"),
         ["off"] = new JsonArray(h.Off.Select(id => (JsonNode)id).ToArray()),
+        ["not_off"] = new JsonArray(store.Members.Where(m => m.Role is Role.Adult or Role.Child && !h.Off.Contains(m.Id)).Select(m => (JsonNode)m.Id).ToArray()),
     };
 
     private string ListHolidays(JsonObject a)
@@ -772,16 +850,35 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
     {
         static DateOnly Day(string? s, string name) =>
             DateOnly.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : throw new StoreException($"'{name}' must be a date like 2026-11-26.");
+        if (a["off"] is not null)
+            throw new StoreException("'off' isn't a parameter: everyone is off by default. List the people who carry on as normal in not_off, or use only_off for a personal day off.");
+        if (a["not_off"] is not null && a["only_off"] is not null)
+            throw new StoreException("Give not_off (a family holiday with exceptions) or only_off (a personal day off), not both.");
         var start = Day(S(a, "start"), "start");
+        var id = S(a, "holiday_id");
+        var existing = id is null ? null : store.Holidays.FirstOrDefault(x => x.Id == id) ?? throw new StoreException($"Unknown holiday '{id}'.");
+        if (existing is null && a["not_off"] is null && a["only_off"] is null)
+            throw new StoreException("Say who is off: not_off for a holiday everyone has ([] if nobody carries on as normal), or only_off for a personal day off.");
+        var family = store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToList();
+        List<string> off;
+        if (a["only_off"] is not null)
+        {
+            off = Reader.ResolveMembers(a["only_off"]);
+            if (off.Count == 0) throw new StoreException("only_off needs at least one member.");
+        }
+        else if (a["not_off"] is null && existing is not null) off = existing.Off.ToList();
+        else
+        {
+            var notOff = Reader.ResolveMembers(a["not_off"]);
+            off = family.Where(m => !notOff.Contains(m)).ToList();
+        }
         var h = new Holiday
         {
-            Id = S(a, "holiday_id") ?? "",
+            Id = id ?? "",
             Name = S(a, "name") ?? "",
             Start = start,
             End = S(a, "end") is { } e ? Day(e, "end") : start,
-            Off = a["off"] is null
-                ? store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToList()
-                : Reader.ResolveMembers(a["off"]),
+            Off = off,
         };
         return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Holiday, Holiday = h }]));
     }

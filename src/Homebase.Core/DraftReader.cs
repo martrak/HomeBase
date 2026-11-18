@@ -87,8 +87,15 @@ public sealed class DraftReader(CalendarStore store)
         ReadLocation(d, e);
         if (Str(d, "driver_out") is { } dout) e.DriverOut = ResolveMember(dout);
         if (Str(d, "driver_back") is { } dback) e.DriverBack = ResolveMember(dback);
+        if (e.AllDay)
+            e.Busy = Bool(d, "busy") ?? throw new StoreException(BusyRequired);
         return e;
     }
+
+    public const string BusyRequired =
+        "all-day events need busy: true if the members are out or unavailable all day (a trip, a show in another city, 'Grandma away'), " +
+        "false if it's only a marker and they're around as usual. Don't infer it from the location: if the user hasn't said, ask them and wait. " +
+        "A day off from work or school is propose_holiday, not an event.";
 
     private void ReadLocation(JsonObject d, CalendarEvent e)
     {
@@ -139,7 +146,7 @@ public sealed class DraftReader(CalendarStore store)
                 case "transport":
                     patch[key] = value is null ? null : JsonValue.Create(JsonNamingPolicy.SnakeCaseLower.ConvertName(value.GetValue<string>().Replace("-", "_")));
                     break;
-                case "title": case "all_day": case "recurrence": case "travel_in": case "travel_out": case "supervised":
+                case "title": case "all_day": case "busy": case "recurrence": case "travel_in": case "travel_out": case "supervised":
                 case "kids_along": case "transport_note": case "notes": case "category": case "important": case "remind_minutes": case "address":
                     patch[Json.ToCamel(key)] = value?.DeepClone();
                     break;
@@ -147,6 +154,8 @@ public sealed class DraftReader(CalendarStore store)
                     throw new StoreException($"Can't change '{rawKey}'.");
             }
         }
+        if (patch["allDay"] is JsonValue ad && ad.TryGetValue<bool>(out var allDay) && allDay && patch["busy"] is null)
+            throw new StoreException("Making an event all-day: " + BusyRequired);
         return patch;
     }
 

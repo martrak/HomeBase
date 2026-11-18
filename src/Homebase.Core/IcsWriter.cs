@@ -25,6 +25,7 @@ public static class IcsWriter
             {
                 Line(sb, $"DTSTART;VALUE=DATE:{e.Start:yyyyMMdd}");
                 Line(sb, $"DTEND;VALUE=DATE:{e.End:yyyyMMdd}");
+                if (e.Busy is bool busy) Line(sb, busy ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT");
             }
             else
             {

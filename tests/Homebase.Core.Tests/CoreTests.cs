@@ -289,6 +289,84 @@ public class CoverageTests
     }
 
     [Fact]
+    public void All_day_trip_away_while_the_other_adult_works_is_a_gap()
+    {
+        using var h = new Household();
+        var anna = h.Store.GetMember("anna")!;
+        anna.WorkHours.Clear();
+        h.Store.SaveMember(anna, Actor.User);
+        var tue = Household.Monday.AddDays(1);
+        h.Add("Day in the city", ["anna"], tue, tue.AddDays(1), e => { e.AllDay = true; e.Busy = true; });
+        var gap = Assert.Single(h.Day(tue).CareGaps());
+        Assert.Equal(tue.AddHours(9), gap.Start); // Steve covers until work starts, and again after it ends
+        Assert.Equal(tue.AddHours(17), gap.End);
+        Assert.Single(gap.OccurrenceIds);
+    }
+
+    [Fact]
+    public void Unmarked_all_day_events_follow_the_setting_not_the_location()
+    {
+        using var h = new Household(work: false);
+        var tue = Household.Monday.AddDays(1);
+        h.Add("Pajama day", ["steve", "anna"], tue, tue.AddDays(1), e => e.AllDay = true);
+        h.Add("Conference", ["steve", "anna"], tue, tue.AddDays(1), e => { e.AllDay = true; e.PlaceId = "downtown"; });
+        h.Add("Dentist", ["anna"], tue.AddHours(10), tue.AddHours(11));
+        Assert.Empty(h.Day(tue).CareGaps());
+        Assert.Empty(h.Day(tue).Problems());
+    }
+
+    [Fact]
+    public void All_day_busy_mark_overrides_the_fallbacks()
+    {
+        using var h = new Household(work: false);
+        var tue = Household.Monday.AddDays(1);
+        // Marked busy with no place: both parents away leaves the kids uncovered.
+        h.Add("Away", ["steve", "anna"], tue, tue.AddDays(1), e => { e.AllDay = true; e.Busy = true; });
+        Assert.Single(h.Day(tue).CareGaps());
+        // Marked free with a place: a reminder, not an absence.
+        var wed = tue.AddDays(1);
+        h.Add("Bake sale", ["steve", "anna"], wed, wed.AddDays(1), e => { e.AllDay = true; e.Busy = false; e.PlaceId = "lincoln-elementary"; });
+        Assert.Empty(h.Day(wed).CareGaps());
+    }
+
+    [Fact]
+    public void Assistant_must_say_whether_an_all_day_event_is_busy()
+    {
+        using var h = new Household();
+        var reader = new DraftReader(h.Store);
+        var missing = Assert.Throws<StoreException>(() => reader.ReadEvent(JsonNode.Parse("""{"title":"Rockettes","members":["anna"],"start":"2026-12-10","all_day":true}""")!.AsObject()));
+        Assert.Contains("busy", missing.Message);
+        Assert.Contains("propose_holiday", missing.Message);
+        var e = reader.ReadEvent(JsonNode.Parse("""{"title":"Rockettes","members":["anna"],"start":"2026-12-10","all_day":true,"busy":true}""")!.AsObject());
+        Assert.True(e.Busy);
+        Assert.Throws<StoreException>(() => reader.ReadChanges(JsonNode.Parse("""{"all_day":true}""")!.AsObject()));
+        Assert.False(reader.ReadChanges(JsonNode.Parse("""{"all_day":true,"busy":false}""")!.AsObject())["busy"]!.GetValue<bool>());
+        // Timed events don't need it.
+        Assert.Null(reader.ReadEvent(JsonNode.Parse("""{"title":"Call","members":["steve"],"start":"2026-11-21T15:00"}""")!.AsObject()).Busy);
+    }
+
+    [Fact]
+    public void Pto_clears_repeating_work_meetings_but_not_one_offs()
+    {
+        using var h = new Household(work: false);
+        var thu = Household.Monday.AddDays(3);
+        h.Add("Away", ["anna"], thu, thu.AddDays(1), e => { e.AllDay = true; e.Busy = true; });
+        h.Add("Steve meetings", ["steve"], Household.Monday.AddHours(13.5), Household.Monday.AddHours(14.5), e =>
+        {
+            e.Recurrence = "FREQ=WEEKLY;BYDAY=MO,WE,TH";
+            e.Category = "work";
+        });
+        Assert.Single(h.Day(thu).CareGaps()); // the meeting leaves nobody with the kids
+        h.Store.SaveHoliday(new Holiday { Name = "Steve PTO", Start = DateOnly.FromDateTime(thu), End = DateOnly.FromDateTime(thu), Off = ["steve"] }, Actor.User);
+        var day = h.Day(thu);
+        Assert.Empty(day.CareGaps());
+        Assert.Equal(["steve"], day.OffFor(h.Store.Occurrences(thu, thu.AddDays(1)).Single(o => o.Event.Title == "Steve meetings")));
+        // A one-off meeting booked on the PTO day still counts.
+        h.Add("Vendor call", ["steve"], thu.AddHours(16), thu.AddHours(17), e => e.Category = "work");
+        Assert.Single(h.Day(thu).CareGaps());
+    }
+
+    [Fact]
     public void Overnight_trip_is_a_gap()
     {
         using var h = new Household(work: false);
@@ -460,7 +538,7 @@ public class RideEventTests
     {
         using var h = new Household(work: false);
         var tue = Household.Monday.AddDays(1);
-        h.Add("Leo – Preschool", ["leo"], tue.AddHours(9), tue.AddHours(11).AddMinutes(20), e =>
+        h.Add("Leo â€“ Preschool", ["leo"], tue.AddHours(9), tue.AddHours(11).AddMinutes(20), e =>
         {
             e.Recurrence = "FREQ=WEEKLY;BYDAY=TU,TH";
             e.Supervised = true;
@@ -468,7 +546,7 @@ public class RideEventTests
             e.DriverOut = "steve";
             e.DriverBack = "anna";
         });
-        h.Add("Preschool pickup – Anna & Leo", ["anna", "leo"], tue.AddHours(11).AddMinutes(14), tue.AddHours(11).AddMinutes(26), e =>
+        h.Add("Preschool pickup â€“ Anna & Leo", ["anna", "leo"], tue.AddHours(11).AddMinutes(14), tue.AddHours(11).AddMinutes(26), e =>
         {
             e.Recurrence = "FREQ=WEEKLY;BYDAY=TU,TH";
             e.Kind = EventKind.Care;
@@ -586,15 +664,29 @@ public class HolidayTests
     {
         using var h = new Household();
         h.School();
-        var p = h.Call("propose_holiday", """{"name":"Teacher work day","start":"2026-11-17","off":["Mia","Leo"]}""")["proposals"]![0]!;
-        Assert.Equal("Holiday: Teacher work day, Tue 17 Nov (off: Mia, Leo)", p["summary"]!.ToString());
+        // 'off' lists are refused: everyone is off unless named as an exception.
+        Assert.Contains("not_off", Assert.Throws<StoreException>(() => h.Call("propose_holiday", """{"name":"Teacher work day","start":"2026-11-17","off":["Mia"]}""")).Message);
+        var p = h.Call("propose_holiday", """{"name":"Teacher work day","start":"2026-11-17","not_off":["Steve","Mom"]}""")["proposals"]![0]!;
+        Assert.Equal("Holiday: Teacher work day, Tue 17 Nov (off: Leo, Mia)", p["summary"]!.ToString());
         Assert.Contains(p["new_problems"]!.AsArray(), x => x!["kind"]!.ToString() == "care_gap");
         Assert.Empty(h.Store.Holidays);
         h.Proposals.Review([p["proposal_id"]!.ToString()], []);
         var holiday = Assert.Single(h.Store.Holidays);
 
-        // No 'off' given: every adult and child is off (not caregivers).
-        var all = h.Call("propose_holiday", """{"name":"Christmas","start":"2026-12-25"}""")["proposals"]![0]!;
+        // Changing it without not_off keeps who is off.
+        var moved = h.Call("propose_holiday", $$$"""{"holiday_id":"{{{holiday.Id}}}","name":"Teacher work day","start":"2026-11-18"}""")["proposals"]![0]!;
+        Assert.Contains("off: Leo, Mia", moved["summary"]!.ToString());
+
+        // A personal day off names just that person; mixing the two modes is refused.
+        var pto = h.Call("propose_holiday", """{"name":"Steve PTO","start":"2026-11-25","only_off":["Dad"]}""")["proposals"]![0]!;
+        Assert.EndsWith("(off: Steve)", pto["summary"]!.ToString());
+        Assert.Throws<StoreException>(() => h.Call("propose_holiday", """{"name":"x","start":"2026-11-25","only_off":["steve"],"not_off":["anna"]}"""));
+
+        // A new holiday has to say which kind it is.
+        Assert.Contains("not_off", Assert.Throws<StoreException>(() => h.Call("propose_holiday", """{"name":"Christmas","start":"2026-12-25"}""")).Message);
+
+        // No exceptions: every adult and child is off (not caregivers).
+        var all = h.Call("propose_holiday", """{"name":"Christmas","start":"2026-12-25","not_off":[]}""")["proposals"]![0]!;
         Assert.Contains("off: Anna, Steve, Leo, Mia", all["summary"]!.ToString());
 
         var context = h.Call("get_context");
@@ -806,6 +898,31 @@ public class ToolTests
         Assert.True(r["ok"]!.GetValue<bool>());
         var e = new DraftReader(h.Store).ReadEvent(JsonNode.Parse("""{"title":"Call","members":["steve"],"start":"2026-11-21T15:00:00Z"}""")!.AsObject());
         Assert.Equal(new DateTime(2026, 11, 21, 10, 0, 0), e.Start);
+    }
+
+    [Fact]
+    public void Context_lists_upcoming_one_off_events()
+    {
+        using var h = new Household();
+        h.School();
+        var dec10 = new DateTime(2026, 12, 10);
+        h.Add("Rockettes in NYC", ["anna", "grandma"], dec10, dec10.AddDays(1), e => { e.AllDay = true; e.Address = "Radio City Music Hall"; });
+        h.Add("Dentist", ["mia"], Household.Monday.AddDays(3).AddHours(10), Household.Monday.AddDays(3).AddHours(11));
+        h.Add("Far off", ["mia"], Household.Monday.AddDays(200), Household.Monday.AddDays(200).AddHours(1));
+        var events = h.Call("get_context")["upcoming_events"]!["events"]!.AsArray();
+        Assert.Equal(["Dentist", "Rockettes in NYC"], events.Select(e => e!["title"]!.ToString()));
+        var show = events[1]!;
+        Assert.Equal("2026-12-10", show["start"]!.ToString());
+        Assert.True(show["all_day"]!.GetValue<bool>());
+        Assert.Null(show["busy"]);
+        Assert.Equal("Radio City Music Hall", show["location"]!.ToString());
+
+        var school = Assert.Single(h.Call("get_context")["repeating_events"]!.AsArray())!;
+        Assert.Equal("School", school["title"]!.ToString());
+        Assert.Equal("08:30-15:00", school["time"]!.ToString());
+        Assert.Equal("Lincoln Elementary", school["location"]!.ToString());
+        Assert.True(school["supervised"]!.GetValue<bool>());
+        Assert.StartsWith("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", school["repeats"]!.ToString());
     }
 
     [Fact]

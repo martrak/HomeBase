@@ -3,7 +3,10 @@ import { addDays, dateKey, hhmm, parse, stamp } from '../../time';
 
 /** The event sheet's fields, as the inputs hold them. */
 export interface Form {
-  title: string; members: string[]; allDay: boolean; date: string; startTime: string; endDate: string; endTime: string;
+  title: string; members: string[]; allDay: boolean;
+  /** All-day only: out all day (true) or a marker (false); null until chosen. */
+  busy: boolean | null;
+  date: string; startTime: string; endDate: string; endTime: string;
   repeat: string; customRule: string; until: string; location: string; address: string; kind: Kind; supervised: boolean;
   kidsAlong: boolean; transport: TransportMode | ''; transportNote: string; driverOut: string; driverBack: string;
   category: string; important: boolean; notes: string; travelIn: string; travelOut: string;
@@ -57,7 +60,7 @@ export function fromEvent(e: Partial<CalendarEvent>, start: string, end: string)
   const endShown = allDay ? addDays(en, -1) : en;
   const r = splitRule(e.recurrence);
   return {
-    title: e.title ?? '', members: e.members ?? [], allDay,
+    title: e.title ?? '', members: e.members ?? [], allDay, busy: e.busy ?? null,
     date: dateKey(s), startTime: hhmm(s), endDate: dateKey(endShown), endTime: hhmm(en),
     repeat: r.repeat, customRule: r.custom, until: r.until,
     location: e.placeId ?? (e.address ? ADDRESS : ''), address: e.address ?? '',
@@ -139,7 +142,7 @@ export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string
   }
   const placeId = form.location && form.location !== ADDRESS ? form.location : null;
   return {
-    title: form.title, members: form.members, allDay: form.allDay, start, end, recurrence,
+    title: form.title, members: form.members, allDay: form.allDay, busy: form.allDay ? form.busy : null, start, end, recurrence,
     placeId, address: form.location === ADDRESS ? form.address : null,
     kind: form.kind, supervised: form.supervised, kidsAlong: form.kidsAlong,
     transport: rides && form.transport ? form.transport : null,
