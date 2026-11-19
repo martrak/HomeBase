@@ -59,7 +59,12 @@ public static class HomebaseServices
         services.AddSingleton<IRealtimePublisher>(sp => sp.GetRequiredService<LocalRealtimeHub>());
         services.AddSingleton<IChangeNotifier, RealtimeChangeNotifier>();
 
-        services.AddSingleton<Import.SqliteImporter>();
+        // ---- attached files: a folder with signed URLs locally (S3 with presigned URLs in the cloud)
+        services.AddSingleton<Files.LocalFileStore>();
+        services.AddSingleton<Files.IFileStore>(sp => sp.GetRequiredService<Files.LocalFileStore>());
+        services.AddScoped<Files.ImportService>();
+
+        services.AddSingleton<FamilyPc.SqliteImporter>();
         services.AddSingleton<WebApi>();
         services.AddSingleton<ExpirySweepService>();
         services.AddHostedService(sp => sp.GetRequiredService<ExpirySweepService>());

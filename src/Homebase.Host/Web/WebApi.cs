@@ -9,6 +9,7 @@ using Homebase.Core;
 using Homebase.Data;
 using Homebase.Data.Shared;
 using Homebase.Host.Calendar;
+using Homebase.Host.Files;
 using Homebase.Host.Identity;
 using Homebase.Host.Realtime;
 using Microsoft.AspNetCore.Http.Features;
@@ -41,6 +42,7 @@ public sealed partial class WebApi
 
     private sealed record ReviewRequest(List<string>? Accept, List<string>? Reject, Dictionary<string, CalendarEvent>? Edits);
     private sealed record NotesRequest(string? Text);
+    private sealed record UploadRequest(string? Name, long Size);
     private sealed record FreeTimeRequest(List<string>? Members, DateTime From, DateTime To, int MinMinutes = 30, string? WithinStart = null, string? WithinEnd = null);
 
     public WebApi(AppOptions options, IHttpContextAccessor http, LocalRealtimeHub hub)
@@ -65,6 +67,11 @@ public sealed partial class WebApi
         app.UseStaticFiles();
         MapApi(app.MapGroup("").AddEndpointFilter<CommitFilter>());
         app.MapGet("/api/realtime", ServeRealtime);
+        if (app.Services.GetRequiredService<IFileStore>() is LocalFileStore files)
+        {
+            app.MapPut(LocalFileStore.RoutePrefix + "{**key}", (HttpContext ctx, string key) => files.HandlePutAsync(ctx, key));
+            app.MapGet(LocalFileStore.RoutePrefix + "{**key}", (HttpContext ctx, string key) => files.HandleGet(ctx, key));
+        }
         app.MapFallback(async ctx =>
         {
             if (ctx.Request.Path.StartsWithSegments("/api")) { ctx.Response.StatusCode = 404; return; }
@@ -152,6 +159,8 @@ public sealed partial class WebApi
             ctx.Response.Redirect(ctx.Request.Path + (rest.Length > 0 ? "?" + rest : ""));
             return;
         }
+        // Signed file URLs carry their own authority, like presigned S3 URLs.
+        if (ctx.Request.Path.StartsWithSegments("/api/local/files")) { await next(ctx); return; }
         if (!TokenMatches(ctx.Request.Cookies[CookieName]))
         {
             ctx.Response.StatusCode = 401;
@@ -195,6 +204,7 @@ public sealed partial class WebApi
             ctx.Response.StatusCode = ex switch
             {
                 ApiException a => a.Status,
+                ImportRefusedException r => r.Status,
                 StoreException => 400,
                 JsonException or BadHttpRequestException => 400,
                 _ => 500,
@@ -393,27 +403,24 @@ public sealed partial class WebApi
         });
 
         // ---------- imports
-        app.MapPost("/api/imports", async (HttpContext ctx, CancellationToken _) =>
+        // Attachments: ask for an upload URL, PUT the file there (straight to the file store), then complete.
+        app.MapPost("/api/imports/upload-url", async (HttpContext ctx, CancellationToken ct) =>
         {
-            if (!ctx.Request.HasFormContentType) throw new ApiException(415, "Expected a file upload.");
-            var form = await ctx.Request.ReadFormAsync();
-            var saved = new List<object>();
-            var dir = Path.Combine(_options.DataDirectory, "imports");
-            Directory.CreateDirectory(dir);
-            foreach (var file in form.Files)
-            {
-                var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-                if (ext.Length == 0 && file.ContentType.StartsWith("image/")) ext = "." + file.ContentType[6..].Split(';')[0];
-                if (!ImportExtensions.Contains(ext)) throw new ApiException(415, $"Can't import {ext} files.");
-                var baseName = Regex.Replace(Path.GetFileNameWithoutExtension(file.FileName), @"[^A-Za-z0-9_\-]+", "-").Trim('-');
-                if (baseName.Length is 0 or > 40) baseName = baseName.Length == 0 ? "import" : baseName[..40];
-                var name = $"{_store.Clock.Now:yyyyMMdd-HHmmss}-{baseName}-{RandomNumberGenerator.GetHexString(4).ToLowerInvariant()}{ext}";
-                await using (var fs = File.Create(Path.Combine(dir, name)))
-                    await file.CopyToAsync(fs);
-                saved.Add(new { name, path = $"imports/{name}", original = file.FileName, size = file.Length });
-            }
-            return Ok(saved);
+            var req = await ReadJson<UploadRequest>(ctx);
+            var householdId = ctx.RequestServices.GetRequiredService<ICurrentUserService>().HouseholdId ?? throw new ApiException(401, "No household.");
+            var started = await ctx.RequestServices.GetRequiredService<ImportService>().StartAsync(householdId, req.Name ?? "", req.Size, ct);
+            return Ok(new { importId = started.ImportId, url = started.Upload.Url, method = started.Upload.Method, headers = started.Upload.Headers });
         });
+        app.MapPost("/api/imports/{id:long}/complete", async (HttpContext ctx, long id, CancellationToken ct) =>
+            Ok(await ctx.RequestServices.GetRequiredService<ImportService>().CompleteAsync(id, ct)));
+        app.MapGet("/api/imports/{id:long}/info", async (HttpContext ctx, long id, CancellationToken ct) =>
+            Ok(await ctx.RequestServices.GetRequiredService<ImportService>().GetAsync(id, ct) ?? throw new ApiException(404, "Unknown attachment.")));
+        app.MapGet("/api/imports/{id:long}", async (HttpContext ctx, long id, CancellationToken ct) =>
+            await ctx.RequestServices.GetRequiredService<ImportService>().DownloadUrlAsync(id, ct) is { } url
+                ? Results.Redirect(url)
+                : Results.Json(new { error = "The source file is no longer kept." }, Json.Web, statusCode: StatusCodes.Status410Gone));
+
+        // Files attached before the move to the cloud design, copied in by --import-sqlite (source_ref "imports/<name>").
         app.MapGet("/api/imports/{name}", (HttpContext ctx, string name) =>
         {
             if (name.Contains('/') || name.Contains('\\') || name.Contains("..")) throw new ApiException(400, "Bad name.");

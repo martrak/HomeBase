@@ -90,8 +90,6 @@ export interface Bootstrap {
   trustable: string[]; palette: string[];
 }
 
-export interface Upload { name: string; path: string; original: string; size: number }
-
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -157,15 +155,19 @@ export const api = {
     request<{ text: string; isError: boolean; ui?: UiCommand | null }>('POST', `/api/assistant/tools/${encodeURIComponent(name)}`, input),
   pairing: () => request<{ local: string; phone?: string | null; hint: string }>('GET', '/api/pairing'),
 
-  async upload(files: File[]): Promise<Upload[]> {
-    const form = new FormData();
-    for (const f of files) form.append('files', f, f.name || 'photo.jpg');
-    const res = await fetch('/api/imports', { method: 'POST', body: form, credentials: 'same-origin' });
-    if (!res.ok) {
-      let message = res.statusText;
-      try { message = (await res.json()).error ?? message; } catch { /* not JSON */ }
-      throw new ApiError(res.status, message);
-    }
-    return res.json();
+  /**
+   * Uploads one attachment: asks for an upload URL, PUTs the file straight to it (the file store; S3 in the cloud),
+   * then completes. Returns the import's source_ref ("import:<id>").
+   */
+  async upload(blob: Blob, name: string): Promise<ImportInfo> {
+    const target = await request<{ importId: number; url: string; method: string; headers: Record<string, string> }>(
+      'POST', '/api/imports/upload-url', { name, size: blob.size });
+    const res = await fetch(target.url, { method: target.method, headers: target.headers, body: blob, credentials: 'same-origin' });
+    if (!res.ok) throw new ApiError(res.status, res.status === 413 ? 'That file is too large.' : `Upload failed (${res.status}).`);
+    return request<ImportInfo>('POST', `/api/imports/${target.importId}/complete`);
   },
+  importInfo: (id: number) => request<ImportInfo>('GET', `/api/imports/${id}/info`),
 };
+
+/** An attached file. `status` "deleted" means the source is no longer kept. */
+export interface ImportInfo { importId: number; name: string; contentType: string; sizeBytes: number; status: string; sourceRef: string }

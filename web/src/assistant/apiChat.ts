@@ -8,6 +8,7 @@ import { addTotalCost, messageCost } from './apiCost';
 import { getApiKey } from './apiKey';
 import { SYSTEM_PROMPT } from './systemPrompt';
 import { uiBus } from './uiBus';
+import type { AttachmentKind } from '../imports/prepare';
 
 /** Every request in API mode uses this model. */
 export const MODEL = 'claude-haiku-5-5';
@@ -27,8 +28,8 @@ export type ChatItem =
 /** `cost` is the estimated US$ spent on this conversation. */
 export interface ChatState { items: ChatItem[]; busy: boolean; cost: number }
 
-/** A file the user attached, already saved to the host's imports folder. */
-export interface ChatFile { file: File; path: string }
+/** A file the user attached, prepared (prepare.ts) and uploaded; `path` is its source_ref, "import:<id>". */
+export interface ChatFile { blob: Blob; name: string; path: string; kind: AttachmentKind; text?: string; unreadable?: boolean }
 
 interface Queued { text: string; display: ChatItem; files: ChatFile[] }
 
@@ -55,7 +56,7 @@ export function useChat(): ChatState {
 export const apiChat = {
   /** Sends (or queues, while a reply is running) a message from the user. */
   send(text: string, files: ChatFile[] = []) {
-    queue.push({ text, files, display: { kind: 'user', text, files: files.map((f) => f.file.name || 'photo') } });
+    queue.push({ text, files, display: { kind: 'user', text, files: files.map((f) => f.name) } });
     void drain();
   },
   /** A [Homebase] note from the app, e.g. a review result. Only sent when a conversation is under way. */
@@ -239,50 +240,37 @@ function describe(err: unknown): string {
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 type ImageType = (typeof IMAGE_TYPES)[number];
-const TEXT_EXT = /\.(ics|txt|csv|eml)$/i;
-/** Longest image edge sent to the API; bigger photos are scaled down (they'd be resized server-side anyway). */
-const MAX_EDGE = 1568;
 
+/**
+ * The user's message with its attachments. Each file was prepared before upload (prepare.ts): images are already
+ * shrunk (what's stored is exactly what Claude sees), Word/Excel/text files arrive as their converted text.
+ */
 async function userContent(q: Queued): Promise<BetaContentBlockParam[] | string> {
   if (q.files.length === 0) return q.text;
   const blocks: BetaContentBlockParam[] = [];
   const listed: string[] = [];
-  for (const { file, path } of q.files) {
-    const name = file.name || 'photo';
-    if (file.type.startsWith('image/')) {
-      const img = await imageBlock(file);
-      if (img) { blocks.push(img); listed.push(`- ${path} (image: ${name})`); }
-      else listed.push(`- ${path} (${name}: this image format can't be read; ask for a PNG or JPEG)`);
-    } else if (file.type === 'application/pdf' || /\.pdf$/i.test(name)) {
-      blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await base64(file) }, title: name });
+  for (const f of q.files) {
+    const { blob, name, path } = f;
+    if (f.text !== undefined) {
+      blocks.push({ type: 'text', text: `<file source_ref="${path}" name="${name}">\n${f.text}\n</file>` });
+      listed.push(`- ${path} (${f.kind === 'docx' ? 'Word document' : f.kind === 'xlsx' ? 'spreadsheet' : 'text'}: ${name})`);
+    } else if (f.kind === 'image') {
+      if (!f.unreadable && (IMAGE_TYPES as readonly string[]).includes(blob.type)) {
+        blocks.push({ type: 'image', source: { type: 'base64', media_type: blob.type as ImageType, data: await base64(blob) } } satisfies BetaImageBlockParam);
+        listed.push(`- ${path} (image: ${name})`);
+      } else {
+        listed.push(`- ${path} (${name}: this image format can't be read; ask for a PNG or JPEG)`);
+      }
+    } else if (f.kind === 'pdf') {
+      blocks.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: await base64(blob) }, title: name });
       listed.push(`- ${path} (PDF: ${name})`);
-    } else if (TEXT_EXT.test(name) || file.type.startsWith('text/')) {
-      blocks.push({ type: 'text', text: `<file path="${path}" name="${name}">\n${await file.text()}\n</file>` });
-      listed.push(`- ${path} (text: ${name})`);
     } else {
       listed.push(`- ${path} (${name}: unsupported file type)`);
     }
   }
   const ask = q.text.trim() || 'Import the events from these files.';
-  blocks.push({ type: 'text', text: `${ask}\n\nAttached files (saved in the imports folder; use the path as source_ref):\n${listed.join('\n')}` });
+  blocks.push({ type: 'text', text: `${ask}\n\nAttached files (use each one's source_ref as source_ref):\n${listed.join('\n')}` });
   return blocks;
-}
-
-async function imageBlock(file: File): Promise<BetaImageBlockParam | null> {
-  let bitmap: ImageBitmap;
-  try { bitmap = await createImageBitmap(file); } catch { return null; }
-  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-  if (scale === 1 && (IMAGE_TYPES as readonly string[]).includes(file.type) && file.size < 3_500_000) {
-    bitmap.close();
-    return { type: 'image', source: { type: 'base64', media_type: file.type as ImageType, data: await base64(file) } };
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const url = canvas.toDataURL('image/jpeg', 0.85);
-  return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) } };
 }
 
 async function base64(file: Blob): Promise<string> {

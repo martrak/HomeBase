@@ -4,6 +4,7 @@ import { api, type CalendarEvent } from '../../api';
 import { errorText, useApp, type SheetRequest } from '../../state';
 import { addMinutes, dateKey, parse, stamp } from '../../time';
 import { MemberPicker } from '../Chips';
+import { SourceThumb } from '../ProposalCard';
 import { ConfirmDelete, Sheet } from '../Sheet';
 import { ChildcareFields } from './ChildcareFields';
 import { RepeatFields } from './RepeatFields';
@@ -122,7 +123,9 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
       <textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} />
 
       {isRecurring && <ScopeFields scope={scope} onChange={setScope} />}
-      {series?.source && series.source !== 'manual' && <p className="muted small">Added by {series.source.replace('_', ' ')}{series.sourceRef ? ` · ${series.sourceRef}` : ''}</p>}
+      {series?.source && series.source !== 'manual' && (
+        <p className="muted small">Added by {series.source.replace('_', ' ')}{series.sourceRef && <> · <SourceThumb path={series.sourceRef} /></>}</p>
+      )}
       {error && <div className="error">{error}</div>}
     </Sheet>
   );

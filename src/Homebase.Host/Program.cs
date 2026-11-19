@@ -33,7 +33,7 @@ await app.Services.PrepareLocalAsync();
 
 if (options.ImportSqlite is { } source)
 {
-    var r = await app.Services.GetRequiredService<Homebase.Host.Import.SqliteImporter>().ImportAsync(source);
+    var r = await app.Services.GetRequiredService<Homebase.Host.FamilyPc.SqliteImporter>().ImportAsync(source);
     Console.WriteLine($"Imported {r.Documents} documents, {r.Changes} history entries and {r.Files} files from {source}.");
     return;
 }

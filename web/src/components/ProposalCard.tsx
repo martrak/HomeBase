@@ -1,6 +1,6 @@
 import { ArrowRight, Check, FileText, MapPin, Star, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
-import { api, type CalendarEvent, type Problem, type Proposal } from '../api';
+import { useEffect, useState } from 'react';
+import { api, type CalendarEvent, type ImportInfo, type Problem, type Proposal } from '../api';
 import { getApiKey } from '../assistant/apiKey';
 import { apiChat } from '../assistant/apiChat';
 import { errorText, useApp } from '../state';
@@ -102,7 +102,29 @@ function ChangeDetails({ p }: { p: Proposal }) {
   );
 }
 
-function SourceThumb({ path }: { path?: string | null }) {
+/**
+ * The file a proposal came from. New attachments are "import:<id>" (kept until 30 days after review, then
+ * "no longer kept"); files from the family PC are "imports/<name>".
+ */
+export function SourceThumb({ path }: { path?: string | null }) {
+  const importId = path?.startsWith('import:') ? Number(path.slice('import:'.length)) : null;
+  const [info, setInfo] = useState<ImportInfo | null | 'missing'>(null);
+  useEffect(() => {
+    if (!importId) return;
+    let live = true;
+    api.importInfo(importId).then((i) => live && setInfo(i), () => live && setInfo('missing'));
+    return () => { live = false; };
+  }, [importId]);
+
+  if (importId) {
+    if (info === null) return null;
+    if (info === 'missing' || info.status === 'deleted' || info.status === 'pending') return <span className="muted small"><FileText aria-hidden /> Source file no longer kept</span>;
+    const href = `/api/imports/${importId}`;
+    return info.contentType.startsWith('image/') && info.contentType !== 'image/heic'
+      ? <a href={href} target="_blank" rel="noreferrer"><img className="thumb" src={href} alt="source" /></a>
+      : <a className="muted small" href={href} target="_blank" rel="noreferrer"><FileText aria-hidden /> {info.name}</a>;
+  }
+
   if (!path || !path.startsWith('imports/')) return null;
   const name = path.slice('imports/'.length);
   const isImage = /\.(png|jpe?g|gif|webp)$/i.test(name);

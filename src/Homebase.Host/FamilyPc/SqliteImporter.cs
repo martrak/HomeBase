@@ -5,7 +5,7 @@ using Homebase.Host.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace Homebase.Host.Import;
+namespace Homebase.Host.FamilyPc;
 
 /// <summary>
 /// Brings a family PC's data (the self-hosted Homebase folder: <c>homebase.db</c>, <c>notes.md</c>, <c>imports/</c>)

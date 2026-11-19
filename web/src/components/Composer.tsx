@@ -3,10 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Occ } from '../api';
 import { errorText, useApp, type AskTarget } from '../state';
 import { dayLabel, longDayLabel, parse, range } from '../time';
-import { apiChat } from '../assistant/apiChat';
+import { apiChat, type ChatFile } from '../assistant/apiChat';
+import { messageProblem, prepare, type Prepared } from '../imports/prepare';
 import './Composer.css';
 
-interface Attachment { file: File; url?: string }
+/** An attached file: prepared (shrunk, converted, checked) as soon as it's added, uploaded on Send. */
+interface Attachment { key: number; file: File; url?: string; prepared?: Prepared }
+
+let nextKey = 1;
 
 const quick: { label: string; text: string }[] = [
   { label: "What's this week?", text: "What's on this week? Give me a short summary per person, and flag anything I need to sort out." },
@@ -44,7 +48,10 @@ function aboutLine(a: AskTarget, name: (id: string) => string): string {
     + `${o.recurring ? ' · repeating' : ''} · occurrence_id ${o.id}]`;
 }
 
-/** Text, pasted or dropped images, phone photos; files are uploaded to imports/ and their paths sent with the prompt. */
+/**
+ * Text, pasted or dropped images, phone photos and documents. Files are checked against the attachment limits
+ * when added, uploaded on Send, and passed to the assistant with their source_ref ("import:<id>").
+ */
 export function Composer() {
   const app = useApp();
   const [text, setText] = useState('');
@@ -75,18 +82,31 @@ export function Composer() {
   useEffect(() => () => files.forEach((f) => f.url && URL.revokeObjectURL(f.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const add = (list: FileList | File[]) => {
-    const next = Array.from(list).map((file) => ({ file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }));
+    const next: Attachment[] = Array.from(list).map((file) => ({ key: nextKey++, file, url: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }));
     setFiles((f) => [...f, ...next]);
+    for (const a of next) {
+      void prepare(a.file)
+        .catch((e): Prepared => ({ blob: a.file, name: a.file.name || 'file', kind: 'other', error: `Couldn't read this file (${errorText(e)}).` }))
+        .then((prepared) => setFiles((all) => all.map((x) => (x.key === a.key ? { ...x, prepared } : x))));
+    }
   };
+
+  const preparing = files.some((f) => !f.prepared);
+  const problem = preparing ? null : messageProblem(files.map((f) => f.prepared!));
 
   const send = async (override?: string) => {
     const typed = (override ?? text).trim();
     if (!typed && files.length === 0) return;
+    if (preparing || problem) return;
     const prompt = about && !override ? `${aboutLine(about, (id) => app.member(id)?.name ?? id)}\n${typed}` : typed;
     setBusy(true);
     try {
-      const uploaded = files.length ? await api.upload(files.map((f) => f.file)) : [];
-      apiChat.send(prompt, uploaded.map((u, i) => ({ file: files[i].file, path: u.path })));
+      const uploaded: ChatFile[] = [];
+      for (const { prepared: p } of files) {
+        const info = await api.upload(p!.blob, p!.name);
+        uploaded.push({ blob: p!.blob, name: p!.name, path: info.sourceRef, kind: p!.kind, text: p!.text, unreadable: p!.unreadable });
+      }
+      apiChat.send(prompt, uploaded);
       if (!override) { setText(''); setAbout(null); }
       files.forEach((f) => f.url && URL.revokeObjectURL(f.url));
       setFiles([]);
@@ -124,15 +144,17 @@ export function Composer() {
       )}
       {files.length > 0 && (
         <div className="attachments">
-          {files.map((f, i) => (
-            <span key={i} className="att">
+          {files.map((f) => (
+            <span key={f.key} className={`att ${f.prepared?.error ? 'att-error' : ''}`} title={f.prepared?.error ?? f.prepared?.warning ?? undefined}>
               {f.url ? <img src={f.url} alt="" /> : <span className="file-ico"><FileText aria-hidden /></span>}
-              <span className="att-name">{f.file.name || 'photo'}</span>
-              <button className="link" onClick={() => setFiles((all) => all.filter((_, j) => j !== i))} aria-label="Remove"><X aria-hidden /></button>
+              <span className="att-name">{f.file.name || 'photo'}{!f.prepared && <span className="muted"> · checking…</span>}</span>
+              <button className="link" onClick={() => setFiles((all) => all.filter((x) => x.key !== f.key))} aria-label="Remove"><X aria-hidden /></button>
+              {(f.prepared?.error || f.prepared?.warning) && <span className="att-note">{f.prepared.error ?? f.prepared.warning}</span>}
             </span>
           ))}
         </div>
       )}
+      {problem && <p className="att-problem" role="alert">{problem}</p>}
       <div className="compose-row">
         <button className="icon-btn" title="Take a photo (phone) or pick an image" aria-label="Add a photo" onClick={() => camera.current?.click()}><Camera aria-hidden /></button>
         <textarea
@@ -151,9 +173,9 @@ export function Composer() {
             if (e.key === 'Escape' && about && !text) setAbout(null);
           }}
         />
-        <button className="btn primary" disabled={busy || (!text.trim() && files.length === 0)} onClick={() => void send()}>{busy ? '…' : 'Send'}</button>
+        <button className="btn primary" disabled={busy || preparing || !!problem || (!text.trim() && files.length === 0)} onClick={() => void send()}>{busy ? '…' : 'Send'}</button>
       </div>
-      <input ref={picker} type="file" hidden multiple accept="image/*,.pdf,.ics,.txt,.csv,.eml" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
+      <input ref={picker} type="file" hidden multiple accept="image/*,.pdf,.ics,.txt,.csv,.eml,.docx,.xlsx,.xls" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
       <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
     </div>
   );

@@ -153,6 +153,62 @@ namespace Homebase.Data.Migrations
                     b.ToTable("HouseholdWrites", (string)null);
                 });
 
+            modelBuilder.Entity("Homebase.Data.Entities.Import", b =>
+                {
+                    b.Property<long>("ImportId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("ImportId"));
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("CreatedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("HouseholdId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OriginalName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime?>("SettledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("UpdatedByUserId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ImportId");
+
+                    b.HasIndex("HouseholdId", "Status");
+
+                    b.ToTable("Imports", (string)null);
+                });
+
             modelBuilder.Entity("Homebase.Data.Entities.User", b =>
                 {
                     b.Property<long>("UserId")
@@ -207,6 +263,15 @@ namespace Homebase.Data.Migrations
                 });
 
             modelBuilder.Entity("Homebase.Data.Entities.HouseholdWrite", b =>
+                {
+                    b.HasOne("Homebase.Data.Entities.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Homebase.Data.Entities.Import", b =>
                 {
                     b.HasOne("Homebase.Data.Entities.Household", null)
                         .WithMany()

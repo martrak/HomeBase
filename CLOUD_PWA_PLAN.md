@@ -1,6 +1,6 @@
 # Plan: Homebase in the cloud, as an installable web app (Family Playbook)
 
-Status: local mode in progress on branch `family-playbook-local`. Done locally: phase 1 (M1) and phase 2 (M2).
+Status: local mode in progress on branch `family-playbook-local`. Done locally: phase 1 (M1), phase 2 (M2) and phase 2b (M3: attachments through signed URLs to a local file store; PDFs still go to Claude inline from the browser until phase 2c).
 
 **Changed while building (M1–M2):**
 - **No EF compiled models.** EF Core 10 can't compile a model that has query filters, and the household filter matters more. Cold starts in phase 6 use ReadyToRun or SnapStart instead.
