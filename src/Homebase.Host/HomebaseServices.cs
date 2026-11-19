@@ -7,6 +7,8 @@ using Homebase.Host.Identity;
 using Homebase.Host.Logging;
 using Homebase.Host.Realtime;
 using Homebase.Host.Web;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace Homebase.Host;
@@ -44,6 +46,37 @@ public static class HomebaseServices
         services.AddDbContext<HomebaseDbContext>((sp, o) => o
             .UseNpgsql(connection)
             .AddInterceptors(sp.GetRequiredService<AuditableEntitySaveChangesInterceptor>()));
+
+        // ---- sign-in: Google/Apple redirect sign-in, rotating refresh tokens, 15-minute access tokens
+        var auth = Auth.AuthOptions.From(config, options);
+        services.AddSingleton(auth);
+        services.AddSingleton<Auth.AccessTokens>();
+        services.AddSingleton<Auth.IProviderKeys, Auth.ProviderKeys>();
+        services.AddSingleton<Auth.IdTokenValidator>();
+        services.AddSingleton<Auth.ExternalSignIn>();
+        services.AddScoped<Auth.RefreshTokens>();
+        services.AddScoped<Auth.Accounts>();
+        services.AddHttpClient("signin", c => c.Timeout = TimeSpan.FromSeconds(15));
+        // Encrypts the short-lived sign-in state cookie. Locally the keys live in the data folder.
+        services.AddDataProtection()
+            .SetApplicationName("Homebase")
+            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(options.DataDirectory, "keys")));
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+        {
+            o.MapInboundClaims = false;
+            o.TokenValidationParameters = Auth.AccessTokens.Validation(auth);
+            o.Events = new JwtBearerEvents
+            {
+                // EventSource can't send headers, so the realtime stream carries the token in its URL. Request
+                // logging is at Warning, so the URL isn't logged.
+                OnMessageReceived = ctx =>
+                {
+                    if (ctx.Request.Path.StartsWithSegments("/api/realtime") && ctx.Request.Query["access_token"] is { Count: > 0 } t)
+                        ctx.Token = t.ToString();
+                    return Task.CompletedTask;
+                },
+            };
+        });
 
         // ---- who's acting: set once per scope by the request middleware or the job that opened the scope
         services.AddSingleton<LocalOwner>();

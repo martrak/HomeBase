@@ -9,7 +9,7 @@ if (options.ShowHelp)
 
           --data <dir>     Data folder (default %LOCALAPPDATA%\FamilyPlaybook-dev)
           --port <n>       Web port on 127.0.0.1 (default 5290)
-          --dev            Development: no sign-in, allow the Vite dev server origin
+          --dev            Development: allow the Vite dev server origin
           --import-sqlite <dir>
                            Copy a family PC's Homebase folder (homebase.db, notes.md, imports/) into
                            the local household, then exit. The household must be empty.
@@ -40,9 +40,8 @@ if (options.ImportSqlite is { } source)
 
 await app.StartAsync();
 
-var web = app.Services.GetRequiredService<WebApi>();
 Console.WriteLine($"Homebase is running. Data: {options.DataDirectory}");
-Console.WriteLine($"Open: {(options.Dev ? "http://localhost:5173/" : web.LocalUrl)}");
+Console.WriteLine($"Open: {(options.Dev ? "http://localhost:5173/" : $"http://localhost:{options.Port}/")}");
 
 await app.WaitForShutdownAsync();
 

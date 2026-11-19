@@ -1,4 +1,5 @@
 import type { ChatItem } from './assistant/apiChat';
+import { auth } from './auth';
 
 // Types mirror the host's JSON (camelCase properties, snake_case enum values).
 // Times are household wall-clock strings: "2026-11-16T08:30:00".
@@ -68,7 +69,7 @@ export interface Today { now: string; today: Occ[]; important: ImportantDate[]; 
 export interface Settings {
   householdName: string; timeZone: string; wakingStart: string; wakingEnd: string; importantCategories: string[];
   importantLeadDays: number; proposalExpiryDays: number; trustedActions: string[]; travelBufferMinutes: number; wfhDriveMinutes: number;
-  previousLocationWindowMinutes: number; allDayIsBusy: boolean; publicUrl?: string | null; onboardingDone: boolean;
+  previousLocationWindowMinutes: number; allDayIsBusy: boolean; onboardingDone: boolean;
 }
 
 export interface Proposal {
@@ -94,12 +95,27 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
+/** A signed-in fetch: the access token goes along, and a 401 refreshes it and tries once more. */
+export async function authedFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const send = (token: string | null) => fetch(url, {
+    ...init,
+    credentials: 'same-origin',
+    headers: { ...(init.headers as Record<string, string> | undefined), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  let res = await send(await auth.token());
+  if (res.status === 401) {
+    const fresh = await auth.refresh();
+    if (fresh) res = await send(fresh.accessToken);
+    if (res.status === 401) auth.expired();
+  }
+  return res;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
+  const res = await authedFetch(url, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: 'same-origin',
   });
   if (!res.ok) {
     let message = res.statusText;
@@ -155,7 +171,6 @@ export const api = {
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),
   newChat: () => request<void>('POST', '/api/assistant/conversations/new'),
-  pairing: () => request<{ local: string; phone?: string | null; hint: string }>('GET', '/api/pairing'),
 
   /**
    * Uploads one attachment: asks for an upload URL, PUTs the file straight to it (the file store; S3 in the cloud),
@@ -169,6 +184,22 @@ export const api = {
     return request<ImportInfo>('POST', `/api/imports/${target.importId}/complete`);
   },
   importInfo: (id: number) => request<ImportInfo>('GET', `/api/imports/${id}/info`),
+  /** A short-lived signed link to an attachment, usable in an <img> or a new tab. */
+  importLink: (id: number) => request<{ url: string }>('GET', `/api/imports/${id}`).then((r) => r.url),
+  /** A file the page must fetch itself (it needs the access token), as an object URL. */
+  async blobUrl(path: string): Promise<string> {
+    const res = await authedFetch(path);
+    if (!res.ok) throw new ApiError(res.status, res.statusText);
+    return URL.createObjectURL(await res.blob());
+  },
+
+  // ---- account and household
+  account: () => request<{ userId: number; name: string; email?: string | null }>('GET', '/api/account'),
+  sessions: () => request<{ id: string; device?: string | null; signedInAtUtc: string; lastUsedAtUtc: string; current: boolean }[]>('GET', '/api/account/sessions'),
+  endSession: (id: string) => request<void>('DELETE', `/api/account/sessions/${id}`),
+  people: () => request<{ people: { userId: number; name: string; role: string; lastSignIn?: string | null }[]; activeInvites: number }>('GET', '/api/household/people'),
+  createInvite: () => request<{ url: string; expiresAt: string }>('POST', '/api/household/invites'),
+  revokeInvites: () => request<{ revoked: number }>('DELETE', '/api/household/invites'),
 };
 
 /** An attached file. `status` "deleted" means the source is no longer kept. */

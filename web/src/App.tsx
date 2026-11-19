@@ -1,6 +1,8 @@
 import { CalendarDays, MessageCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError, type Bootstrap } from './api';
+import { api, type Bootstrap } from './api';
+import { auth } from './auth';
+import { SignIn } from './components/SignIn';
 import { AppContext, errorText, type SheetRequest } from './state';
 import { Agenda } from './components/agenda/Agenda';
 import { AssistantPane } from './components/AssistantPane';
@@ -17,6 +19,11 @@ import { useNarrow } from './hooks/useNarrow';
 export default function App() {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
+  // 'checking' until the refresh cookie has been tried; then signed in or not.
+  const [signedIn, setSignedIn] = useState<'checking' | 'in' | 'out'>('checking');
+  // From the address: an invite link, or a sign-in that came back with an error. Read once, then cleared.
+  const [invite] = useState(() => new URLSearchParams(location.search).get('invite'));
+  const [signInError] = useState(() => new URLSearchParams(location.search).get('signin_error'));
   const [version, setVersion] = useState(0);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
@@ -30,17 +37,22 @@ export default function App() {
     try {
       setBoot(await api.bootstrap());
     } catch (e) {
-      setFatal(e instanceof ApiError && e.status === 401
-        ? 'Not signed in. Open Homebase from the tray icon on the family PC, or scan the "Connect phone" code.'
-        : `Can't reach Homebase: ${errorText(e)}`);
+      if (auth.session) setFatal(`Can't reach Homebase: ${errorText(e)}`);
     }
   }, []);
 
-  useEffect(() => { void reloadBoot(); }, [reloadBoot]);
-
   useEffect(() => {
-    if (new URLSearchParams(location.search).get('pair') === '1') setSettingsTab('phone');
-  }, []);
+    if (invite || signInError) history.replaceState(null, '', location.pathname);
+    // Signed out anywhere (sign-out, a session ended from another device): back to the sign-in screen.
+    const off = auth.onChange((s) => {
+      setSignedIn(s ? 'in' : 'out');
+      if (!s) { setBoot(null); setSettingsTab(null); }
+    });
+    void auth.refresh().then((s) => setSignedIn(s && !invite ? 'in' : 'out'));
+    return off;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (signedIn === 'in') void reloadBoot(); }, [signedIn, reloadBoot]);
 
   const showAssistant = useCallback(() => {
     setMobileTab('assistant');
@@ -59,6 +71,7 @@ export default function App() {
     emitUi(cmd);
   }), [emitUi]);
 
+  if (signedIn === 'out') return <SignIn invite={invite} error={signInError} onSignedIn={() => setSignedIn('in')} />;
   if (fatal) return <div className="fatal"><h1>Homebase</h1><p>{fatal}</p></div>;
   if (!boot || !ctx) return <div className="fatal"><p>Loading…</p></div>;
 

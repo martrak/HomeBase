@@ -14,6 +14,10 @@ public sealed class HomebaseDbContext(DbContextOptions<HomebaseDbContext> option
 {
     public DbSet<Household> Households => Set<Household>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserLogin> UserLogins => Set<UserLogin>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<HouseholdMembership> HouseholdMemberships => Set<HouseholdMembership>();
+    public DbSet<HouseholdInvite> HouseholdInvites => Set<HouseholdInvite>();
     public DbSet<CalendarDoc> CalendarDocs => Set<CalendarDoc>();
     public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
     public DbSet<HouseholdWrite> HouseholdWrites => Set<HouseholdWrite>();

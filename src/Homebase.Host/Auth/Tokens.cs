@@ -1,0 +1,187 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Homebase.Data;
+using Homebase.Data.Entities;
+using Homebase.Host.Logging;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Homebase.Host.Auth;
+
+/// <summary>The access token: an HS256 JWT with <c>sub</c>, <c>household_id</c> and <c>role</c>, valid 15 minutes,
+/// kept only in the page's memory.</summary>
+public sealed class AccessTokens(AuthOptions options, TimeProvider clock)
+{
+    public const string HouseholdClaim = "household_id";
+    public const string RoleClaim = "role";
+    /// <summary>The device's session, so the devices list can mark "this device" (the refresh cookie is only sent to /api/auth).</summary>
+    public const string SessionClaim = "sid";
+
+    public (string Token, DateTime ExpiresAtUtc) Create(long userId, long householdId, HouseholdRole role, Guid? session = null)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        var expires = now + options.AccessTokenLifetime;
+        var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = AuthOptions.Issuer,
+            Audience = AuthOptions.Audience,
+            IssuedAt = now,
+            NotBefore = now,
+            Expires = expires,
+            Claims = new Dictionary<string, object>
+            {
+                [JwtRegisteredClaimNames.Sub] = userId.ToString(),
+                [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString("N"),
+                [HouseholdClaim] = householdId.ToString(),
+                [RoleClaim] = role.ToString().ToLowerInvariant(),
+                [SessionClaim] = (session ?? Guid.Empty).ToString("N"),
+            },
+            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(options.JwtKey), SecurityAlgorithms.HmacSha256),
+        });
+        return (token, expires);
+    }
+
+    public static TokenValidationParameters Validation(AuthOptions options) => new()
+    {
+        ValidIssuer = AuthOptions.Issuer,
+        ValidAudience = AuthOptions.Audience,
+        IssuerSigningKey = new SymmetricSecurityKey(options.JwtKey),
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+        ClockSkew = TimeSpan.FromSeconds(30),
+        NameClaimType = JwtRegisteredClaimNames.Sub,
+    };
+
+    public static long? UserId(ClaimsPrincipal p) => long.TryParse(p.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var v) ? v : null;
+    public static long? HouseholdId(ClaimsPrincipal p) => long.TryParse(p.FindFirst(HouseholdClaim)?.Value, out var v) ? v : null;
+    public static Guid? SessionId(ClaimsPrincipal? p) => Guid.TryParse(p?.FindFirst(SessionClaim)?.Value, out var v) && v != Guid.Empty ? v : null;
+}
+
+/// <summary>Random tokens and their stored form.</summary>
+public static class Secrets
+{
+    public static string NewToken() => Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
+    public static string Hash(string raw) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+    public static bool Equal(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
+}
+
+/// <summary>A signed-in device, for the devices list.</summary>
+public sealed record SessionInfo(Guid Id, string? Device, DateTime SignedInAtUtc, DateTime LastUsedAtUtc, bool Current);
+
+/// <summary>
+/// Refresh tokens, ported from Contactify: stored hashed, rotated on every use, with reuse detection. The raw token
+/// lives only in an HttpOnly cookie scoped to <c>/api/auth</c>.
+/// </summary>
+public sealed class RefreshTokens(HomebaseDbContext db, AuthOptions options, TimeProvider clock, ICallSiteLogger<RefreshTokens> log)
+{
+    public const string CookieName = "hb_refresh";
+
+    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>Starts a session on a device; returns the raw token for the cookie.</summary>
+    public async Task<string> IssueAsync(long userId, string? userAgent, CancellationToken ct) =>
+        (await AddAsync(userId, Guid.NewGuid(), userAgent, ct)).Raw;
+
+    /// <summary>The session a raw token belongs to.</summary>
+    public Task<Guid> SessionOfAsync(string raw, CancellationToken ct) =>
+        db.RefreshTokens.Where(t => t.TokenHash == Secrets.Hash(raw)).Select(t => t.SessionId).SingleAsync(ct);
+
+    private async Task<(RefreshToken Row, string Raw)> AddAsync(long userId, Guid session, string? userAgent, CancellationToken ct)
+    {
+        var raw = Secrets.NewToken();
+        var row = new RefreshToken
+        {
+            UserId = userId,
+            SessionId = session,
+            TokenHash = Secrets.Hash(raw),
+            ExpiresAtUtc = Now + options.RefreshTokenLifetime,
+            UserAgent = userAgent is { Length: > 500 } ? userAgent[..500] : userAgent,
+        };
+        db.RefreshTokens.Add(row);
+        await db.SaveChangesAsync(ct);
+        return (row, raw);
+    }
+
+    /// <summary>
+    /// Swaps a refresh token for a new one in the same session. Null if it isn't valid. A token that was already
+    /// rotated means a copy is in use somewhere: every session of the user is revoked.
+    /// </summary>
+    public async Task<(long UserId, Guid SessionId, string Raw)?> RotateAsync(string raw, string? userAgent, CancellationToken ct)
+    {
+        var token = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == Secrets.Hash(raw), ct);
+        if (token is null) return null;
+        if (token.RevokedAtUtc is not null)
+        {
+            if (token.ReplacedByHash is not null)
+            {
+                log.LogWarning("Refresh token reuse detected; revoking all sessions: UserId={UserId}", [token.UserId]);
+                await RevokeAllAsync(token.UserId, ct);
+            }
+            return null;
+        }
+        if (token.ExpiresAtUtc <= Now) return null;
+
+        var (next, nextRaw) = await AddAsync(token.UserId, token.SessionId, userAgent ?? token.UserAgent, ct);
+        token.RevokedAtUtc = Now;
+        token.ReplacedByHash = next.TokenHash;
+        await db.SaveChangesAsync(ct);
+        return (token.UserId, token.SessionId, nextRaw);
+    }
+
+    /// <summary>Signs a device out: its whole session.</summary>
+    public async Task RevokeAsync(string raw, CancellationToken ct)
+    {
+        var token = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == Secrets.Hash(raw), ct);
+        if (token is not null) await RevokeSessionAsync(token.UserId, token.SessionId, ct);
+    }
+
+    public Task<bool> RevokeSessionAsync(long userId, Guid sessionId, CancellationToken ct) =>
+        RevokeWhereAsync(t => t.UserId == userId && t.SessionId == sessionId, ct);
+
+    public Task<bool> RevokeAllAsync(long userId, CancellationToken ct) => RevokeWhereAsync(t => t.UserId == userId, ct);
+
+    /// <summary>Through tracked rows (not a bulk update), so tokens this request already loaded see it too.</summary>
+    private async Task<bool> RevokeWhereAsync(System.Linq.Expressions.Expression<Func<RefreshToken, bool>> which, CancellationToken ct)
+    {
+        var live = await db.RefreshTokens.Where(which).Where(t => t.RevokedAtUtc == null).ToListAsync(ct);
+        foreach (var t in live) t.RevokedAtUtc = Now;
+        await db.SaveChangesAsync(ct);
+        return live.Count > 0;
+    }
+
+    /// <summary>The user's signed-in devices: each session with a live token.</summary>
+    public async Task<List<SessionInfo>> SessionsAsync(long userId, Guid? currentSession, CancellationToken ct)
+    {
+        var now = Now;
+        var rows = await db.RefreshTokens.Where(t => t.UserId == userId).ToListAsync(ct);
+        return rows.GroupBy(t => t.SessionId)
+            .Where(g => g.Any(t => t.IsActive(now)))
+            .Select(g =>
+            {
+                var live = g.Where(t => t.IsActive(now)).OrderByDescending(t => t.CreatedAtUtc).First();
+                return new SessionInfo(g.Key, live.UserAgent, g.Min(t => t.CreatedAtUtc), live.CreatedAtUtc, g.Key == currentSession);
+            })
+            .OrderByDescending(s => s.LastUsedAtUtc)
+            .ToList();
+    }
+
+    /// <summary>The cookie: HttpOnly, sent only to /api/auth, Lax (a top-level return from Google or Apple still
+    /// carries it), Secure whenever the page is on https.</summary>
+    public static void SetCookie(HttpContext ctx, string raw, DateTime expiresUtc) =>
+        ctx.Response.Cookies.Append(CookieName, raw, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = IsHttps(ctx),
+            SameSite = SameSiteMode.Lax,
+            Path = "/api/auth",
+            Expires = expiresUtc,
+        });
+
+    public static void ClearCookie(HttpContext ctx) =>
+        ctx.Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/api/auth", Secure = IsHttps(ctx), SameSite = SameSiteMode.Lax, HttpOnly = true });
+
+    /// <summary>Behind <c>tailscale serve</c> (or CloudFront) the request reaches Kestrel as http.</summary>
+    public static bool IsHttps(HttpContext ctx) =>
+        ctx.Request.IsHttps || string.Equals(ctx.Request.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
+}

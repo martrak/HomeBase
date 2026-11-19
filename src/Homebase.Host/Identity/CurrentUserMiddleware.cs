@@ -1,48 +1,56 @@
-using Homebase.Data;
-using Microsoft.EntityFrameworkCore;
+using Homebase.Core;
+using Homebase.Host.Auth;
 
 namespace Homebase.Host.Identity;
 
 /// <summary>
-/// Ported from Contactify: works out who the request is for, refuses a disabled account, and puts the user
-/// and household into the log scope of everything the request logs. Only for <c>/api</c>, so static files
-/// don't hit the database. Never logs names, emails or calendar content.
-/// Until sign-in (M5) every request is the local owner.
+/// Ported from Contactify: works out who the request is for from the access token (checked by the JwtBearer
+/// handler before this runs), refuses a missing or disabled account or a membership that's gone, and puts the user
+/// and household into the log scope of everything the request logs. Only for <c>/api</c>, so static files don't hit
+/// the database; sign-in endpoints are public. Never logs names, emails, tokens or calendar content.
 /// </summary>
 public sealed class CurrentUserMiddleware(RequestDelegate next, ILogger<CurrentUserMiddleware> logger)
 {
-    public async Task InvokeAsync(HttpContext ctx, ScopedCurrentUser currentUser, LocalOwner owner, HomebaseDbContext db)
+    public async Task InvokeAsync(HttpContext ctx, ScopedCurrentUser currentUser, Accounts accounts)
     {
-        if (!ctx.Request.Path.StartsWithSegments("/api")) { await next(ctx); return; }
+        if (!ctx.Request.Path.StartsWithSegments("/api") || AuthEndpoints.IsPublic(ctx.Request.Path)) { await next(ctx); return; }
 
-        if (owner.Ready) currentUser.Set(owner.UserId, owner.HouseholdId);
-
-        if (currentUser.UserId is { } userId)
+        var principal = ctx.User;
+        if (principal.Identity?.IsAuthenticated != true || AccessTokens.UserId(principal) is not { } userId || AccessTokens.HouseholdId(principal) is not { } householdId)
         {
-            var active = await db.Users.AsNoTracking().Where(u => u.UserId == userId).Select(u => (bool?)u.IsActive).FirstOrDefaultAsync(ctx.RequestAborted);
-            if (active is null)
-            {
-                logger.LogWarning("Signed-in user not found: UserId={UserId}", userId);
-                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                return;
-            }
-            if (active == false)
-            {
-                logger.LogWarning("Disabled user refused: UserId={UserId}", userId);
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                await ctx.Response.WriteAsJsonAsync(new { error = "This account is disabled." });
-                return;
-            }
+            await RefuseAsync(ctx, StatusCodes.Status401Unauthorized, "Not signed in.");
+            return;
         }
+
+        var membership = await accounts.MembershipAsync(userId, householdId, ctx.RequestAborted);
+        if (membership is null)
+        {
+            logger.LogWarning("Token for a membership that no longer exists: UserId={UserId} HouseholdId={HouseholdId}", userId, householdId);
+            await RefuseAsync(ctx, StatusCodes.Status401Unauthorized, "Not signed in.");
+            return;
+        }
+        if (!membership.Value.Active)
+        {
+            logger.LogWarning("Disabled user refused: UserId={UserId}", userId);
+            await RefuseAsync(ctx, StatusCodes.Status403Forbidden, "This account is disabled.");
+            return;
+        }
+        currentUser.Set(userId, householdId, principal);
 
         using (logger.BeginScope(new Dictionary<string, object?>
         {
-            ["UserId"] = currentUser.UserId,
-            ["HouseholdId"] = currentUser.HouseholdId,
+            ["UserId"] = userId,
+            ["HouseholdId"] = householdId,
             ["TraceId"] = ctx.TraceIdentifier,
         }))
         {
             await next(ctx);
         }
+    }
+
+    private static Task RefuseAsync(HttpContext ctx, int status, string message)
+    {
+        ctx.Response.StatusCode = status;
+        return ctx.Response.WriteAsJsonAsync(new { error = message }, Json.Web);
     }
 }

@@ -1,0 +1,19 @@
+using Homebase.Data.Shared.Entities;
+
+namespace Homebase.Data.Entities;
+
+public enum HouseholdRole { Owner, Adult }
+
+/// <summary>
+/// A user's place in a household. Not filtered by household: it's what decides the household in the first place,
+/// so it's read at sign-in and by the request middleware, always by user.
+/// </summary>
+public sealed class HouseholdMembership : EntityBase
+{
+    public long HouseholdMembershipId { get; set; }
+    public long UserId { get; set; }
+    public long HouseholdId { get; set; }
+    public HouseholdRole Role { get; set; }
+    /// <summary>Optionally the calendar member this account is (a <c>Member.Id</c> in the household's store).</summary>
+    public string? MemberId { get; set; }
+}

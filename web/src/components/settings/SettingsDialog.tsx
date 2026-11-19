@@ -1,7 +1,7 @@
 import { PeopleEditor, PlacesEditor } from '../People';
 import { Sheet } from '../Sheet';
 import { AssistantSettings } from './AssistantSettings';
-import { ConnectPhone } from './ConnectPhone';
+import { AccountSettings } from './AccountSettings';
 import { HouseholdSettings } from './HouseholdSettings';
 import { NotesEditor } from './NotesEditor';
 
@@ -11,7 +11,7 @@ const tabs: { key: string; label: string }[] = [
   { key: 'places', label: 'Places' },
   { key: 'notes', label: 'Notes' },
   { key: 'assistant', label: 'Assistant' },
-  { key: 'phone', label: 'Connect phone' },
+  { key: 'account', label: 'Account' },
 ];
 
 export function SettingsDialog({ tab, onTab, onClose }: { tab: string; onTab: (t: string) => void; onClose: () => void }) {
@@ -27,7 +27,7 @@ export function SettingsDialog({ tab, onTab, onClose }: { tab: string; onTab: (t
       {tab === 'places' && <PlacesEditor />}
       {tab === 'notes' && <NotesEditor />}
       {tab === 'assistant' && <AssistantSettings />}
-      {tab === 'phone' && <ConnectPhone onSettings={() => onTab('household')} />}
+      {tab === 'account' && <AccountSettings />}
     </Sheet>
   );
 }

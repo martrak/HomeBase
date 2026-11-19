@@ -20,12 +20,11 @@ namespace Homebase.Host.Web;
 /// <summary>
 /// The web API (CodeShift pattern): the React frontend, a JSON API over the store, the assistant's
 /// turns and a realtime stream of changes. Binds to loopback only; other devices reach
-/// it through <c>tailscale serve</c>. Access needs a long-lived token, exchanged once (<c>/?token=…</c>)
-/// for an HttpOnly cookie; state-changing requests must come from this origin. (The token goes with sign-in, M5.)
+/// it through <c>tailscale serve</c>. People sign in with Google or Apple (or the dev sign-in); every API call
+/// carries a 15-minute access token, and state-changing requests must come from this origin.
 /// </summary>
 public sealed partial class WebApi
 {
-    private const string CookieName = "homebase_auth";
     private static readonly string[] ImportExtensions = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".pdf", ".ics", ".txt", ".csv", ".eml"];
 
     private readonly AppOptions _options;
@@ -38,9 +37,6 @@ public sealed partial class WebApi
     private ProposalService _proposals => Calendar.Proposals;
     private ToolRunner _tools => Calendar.Runner;
 
-    public string Token { get; }
-    public string LocalUrl => $"http://127.0.0.1:{_options.Port}/?token={Token}";
-
     private sealed record ReviewRequest(List<string>? Accept, List<string>? Reject, Dictionary<string, CalendarEvent>? Edits);
     private sealed record NotesRequest(string? Text);
     private sealed record UploadRequest(string? Name, long Size);
@@ -52,7 +48,6 @@ public sealed partial class WebApi
         _http = http;
         _hub = hub;
         Directory.CreateDirectory(options.DataDirectory);
-        Token = LoadOrCreateToken(options.DataDirectory);
     }
 
     /// <summary>Adds the middleware and endpoints to an app built by <see cref="HomebaseServices.AddHomebaseServices"/>.</summary>
@@ -60,7 +55,8 @@ public sealed partial class WebApi
     {
         var webRoot = app.Environment.WebRootPath;
         app.Use(SecurityHeaders);
-        app.Use(Authenticate);
+        // Who's asking: the access token (JwtBearer; the realtime stream passes it in its URL), then the membership.
+        app.UseAuthentication();
         app.UseMiddleware<CurrentUserMiddleware>();
         app.Use(GuardOrigin);
         app.Use(MapErrors);
@@ -68,6 +64,7 @@ public sealed partial class WebApi
         app.UseStaticFiles();
         MapApi(app.MapGroup("").AddEndpointFilter<CommitFilter>());
         app.MapGet("/api/realtime", ServeRealtime);
+        Auth.AuthEndpoints.Map(app);
         if (app.Services.GetRequiredService<IFileStore>() is LocalFileStore files)
         {
             app.MapPut(LocalFileStore.RoutePrefix + "{**key}", (HttpContext ctx, string key) => files.HandlePutAsync(ctx, key));
@@ -119,57 +116,6 @@ public sealed partial class WebApi
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
         return next(ctx);
-    }
-
-    /// <summary>Kept across restarts so a phone's cookie keeps working.</summary>
-    private static string LoadOrCreateToken(string dataDir)
-    {
-        var path = Path.Combine(dataDir, "web-token.txt");
-        try
-        {
-            var existing = File.ReadAllText(path).Trim();
-            if (existing.Length >= 32) return existing;
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        File.WriteAllText(path, token);
-        return token;
-    }
-
-    private bool TokenMatches(string? candidate) =>
-        candidate is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(candidate), Encoding.UTF8.GetBytes(Token));
-
-    private async Task Authenticate(HttpContext ctx, RequestDelegate next)
-    {
-        if (_options.Dev) { await next(ctx); return; }
-        var queryToken = ctx.Request.Query["token"].ToString();
-        if (queryToken.Length > 0)
-        {
-            if (!TokenMatches(queryToken)) { ctx.Response.StatusCode = 401; return; }
-            var https = ctx.Request.IsHttps || string.Equals(ctx.Request.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
-            ctx.Response.Cookies.Append(CookieName, Token, new CookieOptions
-            {
-                HttpOnly = true,
-                SameSite = SameSiteMode.Lax,
-                Secure = https,
-                MaxAge = TimeSpan.FromDays(180),
-                Path = "/",
-            });
-            var rest = string.Join('&', ctx.Request.Query.Where(q => q.Key != "token").Select(q => $"{q.Key}={Uri.EscapeDataString(q.Value.ToString())}"));
-            ctx.Response.Redirect(ctx.Request.Path + (rest.Length > 0 ? "?" + rest : ""));
-            return;
-        }
-        // Signed file URLs carry their own authority, like presigned S3 URLs.
-        if (ctx.Request.Path.StartsWithSegments("/api/local/files")) { await next(ctx); return; }
-        if (!TokenMatches(ctx.Request.Cookies[CookieName]))
-        {
-            ctx.Response.StatusCode = 401;
-            ctx.Response.ContentType = "text/plain";
-            await ctx.Response.WriteAsync("Not signed in. Open Homebase from the tray icon on the family PC, or scan the 'Connect phone' code.");
-            return;
-        }
-        await next(ctx);
     }
 
     private async Task GuardOrigin(HttpContext ctx, RequestDelegate next)
@@ -411,9 +357,10 @@ public sealed partial class WebApi
             Ok(await ctx.RequestServices.GetRequiredService<ImportService>().CompleteAsync(id, ct)));
         app.MapGet("/api/imports/{id:long}/info", async (HttpContext ctx, long id, CancellationToken ct) =>
             Ok(await ctx.RequestServices.GetRequiredService<ImportService>().GetAsync(id, ct) ?? throw new ApiException(404, "Unknown attachment.")));
+        // A short-lived signed link to the file, for an <img> or a new tab (neither can send the access token).
         app.MapGet("/api/imports/{id:long}", async (HttpContext ctx, long id, CancellationToken ct) =>
             await ctx.RequestServices.GetRequiredService<ImportService>().DownloadUrlAsync(id, ct) is { } url
-                ? Results.Redirect(url)
+                ? Ok(new { url })
                 : Results.Json(new { error = "The source file is no longer kept." }, Json.Web, statusCode: StatusCodes.Status410Gone));
 
         // Files attached before the move to the cloud design, copied in by --import-sqlite (source_ref "imports/<name>").
@@ -443,17 +390,6 @@ public sealed partial class WebApi
         {
             await assistant.NewChatAsync(ct);
             return Results.NoContent();
-        });
-
-        app.MapGet("/api/pairing", () =>
-        {
-            var publicUrl = _store.Settings.PublicUrl?.TrimEnd('/');
-            return Ok(new
-            {
-                local = LocalUrl,
-                phone = string.IsNullOrWhiteSpace(publicUrl) ? null : $"{publicUrl}/?token={Token}",
-                hint = $"Run 'tailscale serve --bg {_options.Port}' on this PC, then put its https://… address in Settings.",
-            });
         });
 
         app.MapGet("/api/export.ics", () => Results.Text(IcsWriter.Write(_store), "text/calendar", Encoding.UTF8));

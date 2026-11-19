@@ -13,7 +13,8 @@ export function HouseholdSettings() {
       <label>Household name<input value={s.householdName} onChange={(e) => set('householdName', e.target.value)} /></label>
       <label>Time zone
         <select value={s.timeZone} onChange={(e) => set('timeZone', e.target.value)}>
-          {zones.length === 0 && <option value={s.timeZone}>{s.timeZone}</option>}
+          {/* A zone from the browser (e.g. America/Chicago) may not be in the server's list; keep it selectable. */}
+          {!zones.some((z) => z.id === s.timeZone) && <option value={s.timeZone}>{s.timeZone}</option>}
           {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
         </select>
       </label>
@@ -30,7 +31,6 @@ export function HouseholdSettings() {
         <label>Show important dates (days ahead)<input type="number" min={1} value={s.importantLeadDays} onChange={(e) => set('importantLeadDays', Number(e.target.value))} /></label>
       </div>
       <label className="check"><input type="checkbox" checked={s.allDayIsBusy} onChange={(e) => set('allDayIsBusy', e.target.checked)} /> All-day events count as busy</label>
-      <label>Address other devices use (from <code>tailscale serve</code>)<input placeholder="https://family-pc.tail1234.ts.net" value={s.publicUrl ?? ''} onChange={(e) => set('publicUrl', e.target.value || null)} /></label>
       {error && <div className="error">{error}</div>}
       <div className="row"><button className="btn primary">Save</button>{saved && <span className="ok-line">Saved</span>}</div>
     </form>

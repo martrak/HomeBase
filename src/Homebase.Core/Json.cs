@@ -57,11 +57,10 @@ public sealed class HouseholdTime(TimeZoneInfo zone)
 {
     public TimeZoneInfo Zone { get; } = zone;
 
-    public static TimeZoneInfo FindZone(string id)
-    {
-        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
-        catch (Exception) { return TimeZoneInfo.Local; }
-    }
+    /// <summary>The household's zone. An unknown ID is an error, never the server's own zone: in the cloud that's UTC,
+    /// and every time would quietly shift.</summary>
+    public static TimeZoneInfo FindZone(string id) =>
+        TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) ? zone : throw new StoreException($"Unknown time zone '{id}'.");
 
     public string Format(DateTime local)
     {

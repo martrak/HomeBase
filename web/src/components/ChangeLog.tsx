@@ -18,6 +18,16 @@ export function ChangeLog() {
   if (!changes) return <p className="muted">Loading…</p>;
   const list = changes.filter((c) => who === 'all' || c.actor === who);
 
+  // A plain link can't send the access token, so the file is fetched and handed to the browser to save.
+  const exportIcs = async () => {
+    try {
+      const url = await api.blobUrl('/api/export.ics');
+      const a = document.createElement('a');
+      a.href = url; a.download = 'homebase.ics'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) { app.toast(errorText(e), 'error'); }
+  };
+
   const undo = async (c: ChangeEntry) => {
     try { await api.undo(c.seq); app.toast('Undone'); } catch (e) { app.toast(errorText(e), 'error'); }
   };
@@ -31,7 +41,7 @@ export function ChangeLog() {
           <option value="assistant">Changes by Claude</option>
         </select>
         <span className="spacer" />
-        <a className="btn small ghost" href="/api/export.ics" download="homebase.ics">Export .ics</a>
+        <button className="btn small ghost" onClick={() => void exportIcs()}>Export .ics</button>
       </div>
       {list.length === 0 && <p className="empty-note">No changes yet.</p>}
       {list.map((c) => (

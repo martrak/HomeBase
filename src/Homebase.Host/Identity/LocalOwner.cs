@@ -7,8 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Homebase.Host.Identity;
 
 /// <summary>
-/// Until Google/Apple sign-in exists (M5), local mode has one user and one household, created on first start.
-/// Removed with sign-in.
+/// The seeded local user and household: the one the dev sign-in signs in as, and where <c>--import-sqlite</c> puts
+/// a family PC's data. Created on first start, with an owner membership.
 /// </summary>
 public sealed class LocalOwner
 {
@@ -34,6 +34,11 @@ public sealed class LocalOwner
             db.Households.Add(household);
         }
         await db.SaveChangesAsync();
+        if (!await db.HouseholdMemberships.AnyAsync(m => m.UserId == user.UserId && m.HouseholdId == household.HouseholdId))
+        {
+            db.HouseholdMemberships.Add(new HouseholdMembership { UserId = user.UserId, HouseholdId = household.HouseholdId, Role = HouseholdRole.Owner });
+            await db.SaveChangesAsync();
+        }
         UserId = user.UserId;
         HouseholdId = household.HouseholdId;
     }

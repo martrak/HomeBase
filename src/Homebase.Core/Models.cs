@@ -147,8 +147,6 @@ public sealed class HouseholdSettings
     public int WfhDriveMinutes { get; set; } = 20;
     public int PreviousLocationWindowMinutes { get; set; } = 60;
     public bool AllDayIsBusy { get; set; }
-    /// <summary>HTTPS address other devices use, e.g. the tailscale serve URL.</summary>
-    public string? PublicUrl { get; set; }
     public bool OnboardingDone { get; set; }
 
     public static readonly string[] TrustableActions = ["event_notes", "event_important"];

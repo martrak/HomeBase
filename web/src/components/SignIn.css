@@ -1,0 +1,6 @@
+.signin { max-width: 380px; margin: 12vh auto; padding: 24px 16px; text-align: center; }
+.signin h1 { margin-bottom: 4px; }
+.signin-invite { margin: 16px 0; }
+.signin-buttons { display: flex; flex-direction: column; gap: 10px; margin: 24px 0 12px; }
+.signin-buttons .btn { justify-content: center; padding: 10px 14px; }
+.signin .error { color: var(--danger, #b42318); }

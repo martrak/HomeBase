@@ -1,8 +1,8 @@
 # Plan: Homebase in the cloud, as an installable web app (Family Playbook)
 
-Status: local mode in progress on branch `family-playbook-local`. Done locally: phase 1 (M1), phase 2 (M2), phase 2b (M3: attachments through signed URLs to a local file store) and phase 2c (M4: the assistant runs on the server, through the channel queue and the turn worker). Next: phase 3 (M5, sign-in and households).
+Status: local mode in progress on branch `family-playbook-local`. Done locally: phase 1 (M1), phase 2 (M2), phase 2b (M3: attachments through signed URLs to a local file store) phase 2c (M4: the assistant runs on the server, through the channel queue and the turn worker) and phase 3 (M5: Google/Apple redirect sign-in, households and invites; real provider sign-in still needs dev registrations to try). Next: phase 4 (M6, PWA).
 
-**Changed while building (M1–M4):**
+**Changed while building (M1–M5):**
 - **No EF compiled models.** EF Core 10 can't compile a model that has query filters, and the household filter matters more. Cold starts in phase 6 use ReadyToRun or SnapStart instead.
 - **Devices sync by household version, not change-log sequence.** Proposal updates (and expiry) aren't in the change log, so a change-log number can't tell a device about them. Every committed write bumps `Households.Version` and adds a `HouseholdWrites (HouseholdId, Version, Entities, AtUtc)` row. The push is `{ version, entities }`, and devices read `GET /api/sync?since=<version>` (`/api/changes` stays the history list). Rows older than 7 days are pruned by the sweep; a device further behind reloads everything.
 - **Display tools** go out as `ui` events on the user's turn channel, and only the browser tab that sent the message applies them, so other open calendars (the family's, or the same person's other devices) don't jump.
@@ -12,7 +12,14 @@ Status: local mode in progress on branch `family-playbook-local`. Done locally: 
 - **History rules:** a failed turn (refusal, API error) is left out of later requests whole; a stopped one keeps what completed, followed by a note that the user stopped it, so Claude doesn't carry on with the stopped request. Attachments are notes after their turn. That edits an earlier message, which on Haiku 5.5 invalidates the replayed thinking blocks before it; nothing fails, and only the current turn's thinking is needed.
 - **No server-side refusal fallback:** Haiku 5.5 has none, so a refusal ends the turn with "Claude declined to answer that.", as before.
 - **The household ceiling** is a nullable `Households.AssistantCeilingUsd` (null means the $25 default). The operator alert and the ceiling being reached are logged as warnings for now; the CloudWatch metric and alarms come with phase 6.
-- **Time zone from the browser** moves to household creation in phase 3 (M5), since that's when households are first created from a browser.
+- **Time zone from the browser** is set when a household is created at first sign-in (an unknown zone becomes UTC), and an unknown zone in stored settings is now an error instead of quietly using the server's zone.
+- **Sign-in is a server-side redirect**, as planned here (not Contactify's popup): the state, nonce and Google's PKCE verifier ride in a 10-minute encrypted cookie (ASP.NET Data Protection; keys in the data folder locally, which the cloud will need to share). The cookie is `SameSite=None; Secure` on https, so Apple's form-post return carries it, and `Lax` on plain-http localhost, where only Google's GET return happens.
+- **The refresh cookie is `Secure` only on https.** Plain http is only ever this PC (localhost); through `tailscale serve` or CloudFront it's https and the cookie is `Secure`.
+- **One household per account for now.** An invite can't move someone who already belongs to another household (they're told so); invites are reusable for 7 days and owners can turn them off.
+- **Memberships and invites aren't household-filtered tables**: they're how the household is decided, so they're read by user or by invite token, always explicitly.
+- **The access token carries the device's session ID** (`sid`), so the devices list can mark "this device"; the refresh cookie is only sent to `/api/auth`.
+- **Links a page can't authenticate** (an `<img>`, a new tab, a download) are fetched first: `GET /api/imports/{id}` returns a short-lived signed link as JSON, and family-PC files and the `.ics` export are fetched with the token and handed over as object URLs.
+- **The installed app and development are separate**: the family's app is a release build in `%LOCALAPPDATA%\Programs\Homebase` on port 5280 (`publish-local.ps1`, on request only), development runs from the debug project on 5290. See `CLAUDE.md`.
 
 ## Goal
 

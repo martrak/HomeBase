@@ -118,18 +118,30 @@ export function SourceThumb({ path }: { path?: string | null }) {
   if (importId) {
     if (info === null) return null;
     if (info === 'missing' || info.status === 'deleted' || info.status === 'pending') return <span className="muted small"><FileText aria-hidden /> Source file no longer kept</span>;
-    const href = `/api/imports/${importId}`;
-    return info.contentType.startsWith('image/') && info.contentType !== 'image/heic'
-      ? <a href={href} target="_blank" rel="noreferrer"><img className="thumb" src={href} alt="source" /></a>
-      : <a className="muted small" href={href} target="_blank" rel="noreferrer"><FileText aria-hidden /> {info.name}</a>;
+    return <SourceLink load={() => api.importLink(importId)} name={info.name} image={info.contentType.startsWith('image/') && info.contentType !== 'image/heic'} />;
   }
 
   if (!path || !path.startsWith('imports/')) return null;
   const name = path.slice('imports/'.length);
-  const isImage = /\.(png|jpe?g|gif|webp)$/i.test(name);
-  return isImage
-    ? <a href={`/api/imports/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer"><img className="thumb" src={`/api/imports/${encodeURIComponent(name)}`} alt="source" /></a>
-    : <a className="muted small" href={`/api/imports/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer"><FileText aria-hidden /> {name}</a>;
+  return <SourceLink load={() => api.blobUrl(`/api/imports/${encodeURIComponent(name)}`)} name={name} image={/\.(png|jpe?g|gif|webp)$/i.test(name)} />;
+}
+
+/**
+ * A source file's thumbnail or link. Neither an <img> nor a new tab can send the access token, so the address is
+ * fetched first: a short-lived signed link for attachments, or the file itself for ones from the family PC.
+ */
+function SourceLink({ load, name, image }: { load: () => Promise<string>; name: string; image: boolean }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: string | null = null;
+    load().then((u) => { if (live) { made = u; setUrl(u); } }, () => {});
+    return () => { live = false; if (made?.startsWith('blob:')) URL.revokeObjectURL(made); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!url) return image ? null : <span className="muted small"><FileText aria-hidden /> {name}</span>;
+  return image
+    ? <a href={url} target="_blank" rel="noreferrer"><img className="thumb" src={url} alt="source" /></a>
+    : <a className="muted small" href={url} target="_blank" rel="noreferrer"><FileText aria-hidden /> {name}</a>;
 }
 
 /** One pending proposal with Accept / Edit… / Reject. In the chat, its problems get the calendar's Options bands. */

@@ -12,6 +12,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         b.HasKey(u => u.UserId);
         b.Property(u => u.UserId).UseIdentityAlwaysColumn();
         b.Property(u => u.DisplayName).HasMaxLength(200).IsRequired();
+        b.Property(u => u.Email).HasMaxLength(320);
         b.Property(u => u.IsActive).HasDefaultValue(true);
+        // Linking a second provider looks users up by verified email.
+        b.HasIndex(u => u.Email);
     }
 }
