@@ -77,9 +77,22 @@ Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in d
 | PDFs sent to Claude as a presigned S3 link | `IFileStore.ClaudeSource` | Anthropic's servers can't reach localhost, so locally the worker reads the file from disk and sends it as base64. The phone still uploads it only once; the re-sending happens from the host |
 | EventBridge Scheduler + `ExpirySweepEntryPoint` | `ExpirySweep` | A hosted timer every 10 minutes calling the same class (today's `System.Threading.Timer`) |
 | SSM parameters | `IConfiguration` | Environment variables and `dotnet user-secrets` |
-| Google/Apple sign-in | — | A dev sign-in, only when `ASPNETCORE_ENVIRONMENT=Development`: `POST /api/auth/dev` signs in as a seeded user and household and issues the same JWT and refresh cookie as real sign-in. Real Google sign-in can also be tried locally with a `http://localhost` redirect URI; Apple needs a public https address, for example through `tailscale funnel` |
-| Managed Postgres | — | Postgres in Docker, from a `docker-compose.yml` in the repo |
+| Google/Apple sign-in | — | Real Google and Apple sign-in work locally (see "Signing in locally"). A dev sign-in is there too for everyday work and tests |
+| Managed Postgres | — | Postgres in a local Docker container, from a `docker-compose.yml` in the repo (`postgres:16`, port 5432, a named volume so data survives restarts). The connection string is in `appsettings.Development.json`; the host applies pending migrations at startup |
 | CloudFront on one origin | — | The Vite dev server proxying `/api`, as today, or Kestrel serving the built `wwwroot` |
+
+**Signing in locally:**
+- **OAuth redirects pass through the user's browser, not from Google's or Apple's servers to ours.** So the provider never needs to reach the host. The only server-to-provider calls are outbound: exchanging the code and fetching signing keys. A host on localhost or on the tailnet works as long as the browser can reach it.
+- **Use separate dev registrations:** a "Family Playbook (dev)" Google OAuth client and a dev Apple Services ID, so dev redirect addresses never sit on the production clients. Their IDs and secrets go in user secrets, like the Claude key.
+- **Google on this PC:** Google allows plain `http://localhost` redirect URIs. Register `http://localhost:5173/api/auth/google/callback` (through the Vite proxy) and `http://localhost:5280/api/auth/google/callback` (Kestrel serving the build). Chrome and Firefox accept `Secure` cookies on `localhost`, so the `SameSite=None; Secure` state cookie still works.
+- **Google from a phone, and Apple anywhere:** use the Tailscale HTTPS address that `tailscale serve` already gives the PC, for example `https://stev-pc.tail48e030.ts.net:8443/api/auth/{google|apple}/callback`.
+  - Apple rejects `localhost`, IP addresses and plain http in Return URLs, but a real https domain on the tailnet is fine. Google accepts it because `ts.net` is a public domain.
+  - It can stay tailnet-only (`serve`, not `funnel`): Apple's `form_post` callback is a form the browser submits, so only the user's device has to reach it.
+  - If Apple's console asks to verify the domain by fetching a file from it, turn on `tailscale funnel` for that check, then turn it off.
+  - This is also how the installed iPhone and Android apps get tested against a local host (phase 4).
+- Apple needs a paid Apple Developer account, a Services ID with Sign in with Apple enabled, and a `.p8` key. Locally the `.p8` path, key ID and team ID come from user secrets.
+- The host builds redirect URIs from a configured `PublicBaseUrl`, not from the request's `Host` header. Set it to whichever address you sign in through: localhost, or the Tailscale name.
+- **Dev sign-in** (`POST /api/auth/dev`, only when `ASPNETCORE_ENVIRONMENT=Development`, and refused unless the request comes from loopback) signs in as a seeded user and household. It issues the same JWT and refresh cookie as real sign-in, for everyday work, tests and the CI smoke test.
 
 **The Claude key locally:**
 - Set `ANTHROPIC_API_KEY` before starting the host: `$env:ANTHROPIC_API_KEY = "sk-ant-…"` for one PowerShell session, `setx ANTHROPIC_API_KEY "sk-ant-…"` to keep it for the user, or `dotnet user-secrets set ANTHROPIC_API_KEY "sk-ant-…" --project src/Homebase.Host`.
@@ -99,6 +112,14 @@ Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in d
   - Keep a Kestrel `Program` for running locally.
   - Remove `TrayContext`, the `UseWindowsForms` setting, loopback-only binding, `--no-tray`/`--no-browser`, the token and pairing code, and `HouseholdSettings.PublicUrl`. Keep `--data`: in local mode it's where `LocalFileStore` keeps imports.
 - Add EF Core with Npgsql, and a `HomebaseDbContext`. Use EF compiled models to cut cold-start time.
+- **Migrations are always scaffolded, never written by hand** (the same rule as Contactify):
+  - Create every migration with `dotnet ef migrations add <Name> --context HomebaseDbContext --output-dir Migrations`, through a `build-and-migrate.ps1` script like Contactify's (build, optionally add a migration, then `database update`).
+  - Never create a migration `.cs` file by hand. The `[Migration("…")]` attribute lives in the generated Designer file; without it `database update` silently skips the migration, and the model snapshot drifts.
+  - To add custom SQL (for example a `jsonb` GIN index, or the `Seq` sequence), edit the generated `Up`/`Down` with `migrationBuilder.Sql(…)`. Don't start a fresh file.
+  - Put indexes, column types, query filters and constraints in an `IEntityTypeConfiguration<T>` class per entity (`Data/Configurations/`), not only as attributes on the entity, so the scaffolder sees them.
+  - Regenerate the compiled model (`dotnet ef dbcontext optimize`) after each migration.
+  - Locally the host applies pending migrations at startup. In the cloud they run as a deploy step, never from a Lambda cold start.
+- **Register services once.** Contactify registers its services in three separate startup files (`Program.cs`, `Startup.cs`, `SqsStartup.cs`), and the worker's copy has gone missing dependencies at runtime. Here every entry point (the Kestrel `Program`, the API Lambda, the turn worker, the sweep, the realtime authorizer) and the local `BackgroundService` call one `AddHomebaseServices(mode)`. A test resolves each handler's dependency graph in both modes.
 - **Audit model**, ported from Contactify:
   - `Data/Shared/Entities/IEntityBase.cs` and `EntityBase.cs`: `CreatedByUserId`, `CreatedAtUtc`, `UpdatedByUserId`, `UpdatedAtUtc`.
   - `ISoftDeletableEntity` if needed. Calendar deletes currently go through the change log and undo, so soft delete probably isn't needed.
