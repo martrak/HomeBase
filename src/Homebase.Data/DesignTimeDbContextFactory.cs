@@ -14,6 +14,6 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<Hom
         var options = new DbContextOptionsBuilder<HomebaseDbContext>()
             .UseNpgsql(Environment.GetEnvironmentVariable("HOMEBASE_DB") ?? LocalConnection)
             .Options;
-        return new HomebaseDbContext(options);
+        return new HomebaseDbContext(options, new Shared.SystemCurrentUserService());
     }
 }

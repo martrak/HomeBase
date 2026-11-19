@@ -41,8 +41,10 @@ public sealed class ServiceRegistrationTests : IDisposable
     {
         using var app = Build();
         using var scope = app.Services.CreateScope();
-        Assert.IsType<LocalOwnerCurrentUserService>(scope.ServiceProvider.GetRequiredService<ICurrentUserService>());
+        // The interface and the settable class are the same instance within a scope.
+        Assert.Same(scope.ServiceProvider.GetRequiredService<ScopedCurrentUser>(), scope.ServiceProvider.GetRequiredService<ICurrentUserService>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<HomebaseDbContext>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Homebase.Host.Calendar.CalendarContext>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ICallSiteLogger<WebApi>>());
     }
 

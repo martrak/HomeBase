@@ -10,4 +10,8 @@ public sealed class Household : EntityBase
     public string Name { get; set; } = "";
     /// <summary>IANA or Windows time zone ID, taken from the browser when the household is created.</summary>
     public string TimeZone { get; set; } = "";
+    /// <summary>Last change-log sequence number used. Only changed while the row is locked.</summary>
+    public long LastSeq { get; set; }
+    /// <summary>Bumped by every committed write that changed something; see <see cref="HouseholdWrite"/>.</summary>
+    public long Version { get; set; }
 }

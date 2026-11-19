@@ -7,6 +7,7 @@ import { api } from '../api';
 import { addTotalCost, messageCost } from './apiCost';
 import { getApiKey } from './apiKey';
 import { SYSTEM_PROMPT } from './systemPrompt';
+import { uiBus } from './uiBus';
 
 /** Every request in API mode uses this model. */
 export const MODEL = 'claude-haiku-5-5';
@@ -170,7 +171,9 @@ async function runTurn(q: Queued, gen: number) {
           text = 'Tool input must be a JSON object.'; isError = true;
         } else {
           try {
-            ({ text, isError } = await api.callTool(u.name, u.input as Record<string, unknown>));
+            const r = await api.callTool(u.name, u.input as Record<string, unknown>);
+            ({ text, isError } = r);
+            if (r.ui && gen === generation) uiBus.emit(r.ui);
           } catch (e) {
             text = e instanceof Error ? e.message : String(e); isError = true;
           }

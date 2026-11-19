@@ -1,19 +1,21 @@
 using Homebase.Data;
-using Homebase.Data.Shared;
 using Microsoft.EntityFrameworkCore;
 
 namespace Homebase.Host.Identity;
 
 /// <summary>
-/// Ported from Contactify: refuses a disabled account, and puts the user and household into the log scope
-/// of everything the request logs. Only for <c>/api</c>, so static files don't hit the database.
-/// Never logs names, emails or calendar content.
+/// Ported from Contactify: works out who the request is for, refuses a disabled account, and puts the user
+/// and household into the log scope of everything the request logs. Only for <c>/api</c>, so static files
+/// don't hit the database. Never logs names, emails or calendar content.
+/// Until sign-in (M5) every request is the local owner.
 /// </summary>
 public sealed class CurrentUserMiddleware(RequestDelegate next, ILogger<CurrentUserMiddleware> logger)
 {
-    public async Task InvokeAsync(HttpContext ctx, ICurrentUserService currentUser, HomebaseDbContext db)
+    public async Task InvokeAsync(HttpContext ctx, ScopedCurrentUser currentUser, LocalOwner owner, HomebaseDbContext db)
     {
         if (!ctx.Request.Path.StartsWithSegments("/api")) { await next(ctx); return; }
+
+        if (owner.Ready) currentUser.Set(owner.UserId, owner.HouseholdId);
 
         if (currentUser.UserId is { } userId)
         {

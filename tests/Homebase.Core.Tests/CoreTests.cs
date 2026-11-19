@@ -6,7 +6,7 @@ namespace Homebase.Core.Tests;
 /// <summary>A household: Steve and Anna (adults, both drive, work 9-17 weekdays), Mia (12) and Leo (6), Grandma (caregiver).</summary>
 public sealed class Household : IDisposable
 {
-    public string Dir { get; } = Path.Combine(Path.GetTempPath(), "homebase-tests", Guid.NewGuid().ToString("N"));
+    public InMemoryDocPersistence Persistence { get; } = new();
     public FixedClock Clock { get; } = new(new DateTime(2026, 11, 16, 7, 0, 0)); // Monday
     public CalendarStore Store { get; }
     public ProposalService Proposals { get; }
@@ -16,7 +16,7 @@ public sealed class Household : IDisposable
 
     public Household(bool work = true)
     {
-        Store = new CalendarStore(Dir, Clock);
+        Store = new CalendarStore(Persistence, Clock);
         Proposals = new ProposalService(Store);
         Tools = new AssistantTools(Store, Proposals);
         var weekdays = new List<DayOfWeek> { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
@@ -57,12 +57,7 @@ public sealed class Household : IDisposable
         return JsonNode.Parse(def.Handler(JsonNode.Parse(args)!.AsObject()))!.AsObject();
     }
 
-    public void Dispose()
-    {
-        Store.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(Dir, true); } catch { }
-    }
+    public void Dispose() { }
 }
 
 public class RecurrenceTests
@@ -151,7 +146,7 @@ public class StoreTests
         using var h = new Household();
         h.School();
         h.Store.AppendNote("Soccer is always at the north field", Actor.User);
-        using var again = new CalendarStore(h.Dir, h.Clock);
+        var again = new CalendarStore(h.Persistence, h.Clock);
         Assert.Equal(5, again.Members.Count);
         Assert.Single(again.Events);
         Assert.Contains("north field", again.Notes);

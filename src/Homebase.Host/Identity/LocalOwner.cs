@@ -39,10 +39,22 @@ public sealed class LocalOwner
     }
 }
 
-public sealed class LocalOwnerCurrentUserService(LocalOwner owner) : ICurrentUserService
+/// <summary>
+/// The current user for one scope (a request or a job), set once by whoever starts the work: the request
+/// middleware (the local owner now, the signed-in user's token from M5), the expiry sweep (the system, per
+/// household), or the assistant worker (the user whose turn it is).
+/// </summary>
+public sealed class ScopedCurrentUser : ICurrentUserService
 {
-    public long? UserId => owner.Ready ? owner.UserId : null;
-    public long? HouseholdId => owner.Ready ? owner.HouseholdId : null;
-    public bool IsAuthenticated => owner.Ready;
-    public ClaimsPrincipal? Principal => null;
+    public long? UserId { get; private set; }
+    public long? HouseholdId { get; private set; }
+    public bool IsAuthenticated => UserId is not null;
+    public ClaimsPrincipal? Principal { get; private set; }
+
+    public void Set(long? userId, long? householdId, ClaimsPrincipal? principal = null)
+    {
+        UserId = userId;
+        HouseholdId = householdId;
+        Principal = principal;
+    }
 }

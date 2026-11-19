@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Homebase.Core.Tests/Homebase.Core.Tests.csproj" />
+    <Project Path="tests/Homebase.Data.Tests/Homebase.Data.Tests.csproj" />
     <Project Path="tests/Homebase.Host.Tests/Homebase.Host.Tests.csproj" />
   </Folder>
 </Solution>

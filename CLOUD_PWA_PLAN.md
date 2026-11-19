@@ -1,6 +1,13 @@
 # Plan: Homebase in the cloud, as an installable web app (Family Playbook)
 
-Status: planned, not started.
+Status: local mode in progress on branch `family-playbook-local`. Done locally: phase 1 (M1) and phase 2 (M2).
+
+**Changed while building (M1–M2):**
+- **No EF compiled models.** EF Core 10 can't compile a model that has query filters, and the household filter matters more. Cold starts in phase 6 use ReadyToRun or SnapStart instead.
+- **Devices sync by household version, not change-log sequence.** Proposal updates (and expiry) aren't in the change log, so a change-log number can't tell a device about them. Every committed write bumps `Households.Version` and adds a `HouseholdWrites (HouseholdId, Version, Entities, AtUtc)` row. The push is `{ version, entities }`, and devices read `GET /api/sync?since=<version>` (`/api/changes` stays the history list). Rows older than 7 days are pruned by the sweep; a device further behind reloads everything.
+- **Display tools** return their command in the tool call's response, so only the caller's view moves. This is in place while the assistant still runs in the browser; phase 2c moves it to the turn channel.
+- **Read requests don't lock.** Proposal expiry worked out while reading is shown but not saved (the sweep saves it); any other write in a read request is refused.
+- **Time zone from the browser** moves to household creation in phase 3 (M5), since that's when households are first created from a browser.
 
 ## Goal
 
@@ -111,13 +118,12 @@ Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in d
   - Add `LambdaEntryPoint : APIGatewayHttpApiV2ProxyFunction`, as in Contactify.
   - Keep a Kestrel `Program` for running locally.
   - Remove `TrayContext`, the `UseWindowsForms` setting, loopback-only binding, `--no-tray`/`--no-browser`, the token and pairing code, and `HouseholdSettings.PublicUrl`. Keep `--data`: in local mode it's where `LocalFileStore` keeps imports.
-- Add EF Core with Npgsql, and a `HomebaseDbContext`. Use EF compiled models to cut cold-start time.
+- Add EF Core with Npgsql, and a `HomebaseDbContext`. (Compiled models were dropped; see "Changed while building".)
 - **Migrations are always scaffolded, never written by hand** (the same rule as Contactify):
   - Create every migration with `dotnet ef migrations add <Name> --context HomebaseDbContext --output-dir Migrations`, through a `build-and-migrate.ps1` script like Contactify's (build, optionally add a migration, then `database update`).
   - Never create a migration `.cs` file by hand. The `[Migration("…")]` attribute lives in the generated Designer file; without it `database update` silently skips the migration, and the model snapshot drifts.
   - To add custom SQL (for example a `jsonb` GIN index, or the `Seq` sequence), edit the generated `Up`/`Down` with `migrationBuilder.Sql(…)`. Don't start a fresh file.
   - **One configuration file per entity:** each entity gets its own `IEntityTypeConfiguration<T>` class in its own file, named after it (`Data/Configurations/CalendarDocConfiguration.cs`, `HouseholdConfiguration.cs`, …). Keys, indexes, column types, query filters and constraints go there, not in attributes on the entity and not inline in `OnModelCreating`. `OnModelCreating` only calls `ApplyConfigurationsFromAssembly`. When an entity changes, update its configuration file in the same change, before scaffolding the migration.
-  - Regenerate the compiled model (`dotnet ef dbcontext optimize`) after each migration.
   - Locally the host applies pending migrations at startup. In the cloud they run as a deploy step, never from a Lambda cold start.
 - **Register services once.** Contactify registers its services in three separate startup files (`Program.cs`, `Startup.cs`, `SqsStartup.cs`), and the worker's copy has gone missing dependencies at runtime. Here every entry point (the Kestrel `Program`, the API Lambda, the turn worker, the sweep, the realtime authorizer) and the local `BackgroundService` call one `AddHomebaseServices(mode)`. A test resolves each handler's dependency graph in both modes.
 - **Audit model**, ported from Contactify:
@@ -348,8 +354,8 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
 - Rules for finding, linking or creating the user: same as the Contactify plan, item 4. Apple sends the user's name only on the first sign-in, so save it then.
 - Access token: an HS256 JWT with `sub`, `household_id` and `role`, valid 15 minutes, kept in memory in the frontend. The signing key comes from SSM, as in Contactify. Refresh token: an `HttpOnly; Secure; SameSite=Lax` cookie on the same origin. When the installed app opens, it calls `/api/auth/refresh` to get a fresh access token.
 - **Seeing other people's changes (push signal plus polling fallback, decision 7):**
-  - `GET /api/changes?since=<seq>` returns `{ latestSeq, entities: [...] }`: the entity kinds that changed since `seq`, such as `event`, `member` or `proposal`.
-    - It answers from an index on `(HouseholdId, Seq)`; when nothing changed, it's one cheap query.
+  - `GET /api/sync?since=<version>` returns `{ version, entities: [...], all }`: the entity kinds that changed since `version`, such as `event`, `member` or `proposal` (built in M2; see "Changed while building").
+    - It answers from the `HouseholdWrites` key `(HouseholdId, Version)`; when nothing changed, it's one cheap query.
     - It doesn't return the changes themselves. The client refetches what it's showing, as it does today.
   - Every save response includes the new `latestSeq`, so a device doesn't fetch its own changes back.
   - **Subscribing:**

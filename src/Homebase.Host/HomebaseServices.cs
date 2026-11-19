@@ -1,10 +1,11 @@
 using System.Net;
-using Homebase.Core;
 using Homebase.Data;
 using Homebase.Data.Shared;
 using Homebase.Data.Shared.Interceptors;
+using Homebase.Host.Calendar;
 using Homebase.Host.Identity;
 using Homebase.Host.Logging;
+using Homebase.Host.Realtime;
 using Homebase.Host.Web;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,6 +35,7 @@ public static class HomebaseServices
         });
 
         services.AddSingleton(options);
+        services.AddHttpContextAccessor();
         services.AddTransient(typeof(ICallSiteLogger<>), typeof(CallSiteLogger<>));
 
         // ---- database
@@ -43,37 +45,37 @@ public static class HomebaseServices
             .UseNpgsql(connection)
             .AddInterceptors(sp.GetRequiredService<AuditableEntitySaveChangesInterceptor>()));
 
-        // ---- who's acting: until sign-in exists (M5), everything runs as the seeded local owner
+        // ---- who's acting: set once per scope by the request middleware or the job that opened the scope
         services.AddSingleton<LocalOwner>();
-        services.AddScoped<ICurrentUserService, LocalOwnerCurrentUserService>();
-        services.AddScoped<SystemCurrentUserService>();
+        services.AddScoped<ScopedCurrentUser>();
+        services.AddScoped<ICurrentUserService>(sp => sp.GetRequiredService<ScopedCurrentUser>());
 
-        // ---- calendar (still the single-household SQLite store; moves to Postgres in M2)
-        services.AddSingleton(_ => new CalendarStore(options.DataDirectory));
-        services.AddSingleton<ProposalService>();
-        services.AddSingleton<AssistantTools>();
-        services.AddSingleton(sp => new ToolRunner(sp.GetRequiredService<AssistantTools>().All));
-        services.AddSingleton<EventHub>();
+        // ---- the household calendar, one per request or job, loaded from Postgres
+        services.AddScoped<HouseholdSession>();
+        services.AddScoped<CalendarContext>();
+
+        // ---- realtime: in-process locally (AppSync Events in the cloud)
+        services.AddSingleton<LocalRealtimeHub>();
+        services.AddSingleton<IRealtimePublisher>(sp => sp.GetRequiredService<LocalRealtimeHub>());
+        services.AddSingleton<IChangeNotifier, RealtimeChangeNotifier>();
+
+        services.AddSingleton<Import.SqliteImporter>();
         services.AddSingleton<WebApi>();
-        services.AddHostedService<ExpirySweepService>();
+        services.AddSingleton<ExpirySweepService>();
+        services.AddHostedService(sp => sp.GetRequiredService<ExpirySweepService>());
         return services;
     }
 
-    /// <summary>Local mode only: apply pending migrations, seed the local owner, and wire store events to the hub.</summary>
+    /// <summary>Local mode only: apply pending migrations and seed the local owner.</summary>
     public static async Task PrepareLocalAsync(this IServiceProvider services)
     {
         await using (var scope = services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HomebaseDbContext>();
             await db.Database.MigrateAsync();
-            await services.GetRequiredService<LocalOwner>().EnsureAsync(db, services.GetRequiredService<CalendarStore>().Settings.TimeZone);
+            await services.GetRequiredService<LocalOwner>().EnsureAsync(db, TimeZoneInfo.Local.Id);
         }
-
-        var hub = services.GetRequiredService<EventHub>();
-        services.GetRequiredService<CalendarStore>().Changed += entity => hub.Publish("changed", new { entity });
-        services.GetRequiredService<AssistantTools>().UiCommand += (type, payload) =>
-            hub.Publish("ui", new System.Text.Json.Nodes.JsonObject { ["type"] = type, ["payload"] = payload });
-        services.GetRequiredService<ToolRunner>().ToolCalled += (name, failed) => hub.Publish("tool", new { name, failed });
+        var hub = services.GetRequiredService<LocalRealtimeHub>();
         services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(hub.CloseAll);
     }
 }

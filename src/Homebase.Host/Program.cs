@@ -10,6 +10,9 @@ if (options.ShowHelp)
           --data <dir>     Data folder (default %LOCALAPPDATA%\FamilyPlaybook-dev)
           --port <n>       Web port on 127.0.0.1 (default 5290)
           --dev            Development: no sign-in, allow the Vite dev server origin
+          --import-sqlite <dir>
+                           Copy a family PC's Homebase folder (homebase.db, notes.md, imports/) into
+                           the local household, then exit. The household must be empty.
 
         Needs the local database: docker compose up -d, then .\build-and-migrate.ps1
         """);
@@ -27,6 +30,14 @@ builder.Services.AddHomebaseServices(builder.Configuration, builder.Logging, bui
 var app = builder.Build();
 app.Services.GetRequiredService<WebApi>().Configure(app);
 await app.Services.PrepareLocalAsync();
+
+if (options.ImportSqlite is { } source)
+{
+    var r = await app.Services.GetRequiredService<Homebase.Host.Import.SqliteImporter>().ImportAsync(source);
+    Console.WriteLine($"Imported {r.Documents} documents, {r.Changes} history entries and {r.Files} files from {source}.");
+    return;
+}
+
 await app.StartAsync();
 
 var web = app.Services.GetRequiredService<WebApi>();
@@ -37,12 +48,13 @@ await app.WaitForShutdownAsync();
 
 namespace Homebase.Host
 {
-    public sealed class AppOptions
+    public sealed record AppOptions
     {
         public string DataDirectory { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FamilyPlaybook-dev");
         public int Port { get; init; } = 5290;
         public bool Dev { get; init; }
         public bool ShowHelp { get; init; }
+        public string? ImportSqlite { get; init; }
 
         public static AppOptions Parse(string[] args)
         {
@@ -51,10 +63,11 @@ namespace Homebase.Host
             {
                 o = args[i] switch
                 {
-                    "--data" => new AppOptions { DataDirectory = Path.GetFullPath(args[++i]), Port = o.Port, Dev = o.Dev, ShowHelp = o.ShowHelp },
-                    "--port" => new AppOptions { DataDirectory = o.DataDirectory, Port = int.Parse(args[++i]), Dev = o.Dev, ShowHelp = o.ShowHelp },
-                    "--dev" => new AppOptions { DataDirectory = o.DataDirectory, Port = o.Port, Dev = true, ShowHelp = o.ShowHelp },
-                    "-h" or "--help" => new AppOptions { DataDirectory = o.DataDirectory, Port = o.Port, Dev = o.Dev, ShowHelp = true },
+                    "--data" => o with { DataDirectory = Path.GetFullPath(args[++i]) },
+                    "--port" => o with { Port = int.Parse(args[++i]) },
+                    "--dev" => o with { Dev = true },
+                    "--import-sqlite" => o with { ImportSqlite = Path.GetFullPath(args[++i]) },
+                    "-h" or "--help" => o with { ShowHelp = true },
                     _ => o,
                 };
             }

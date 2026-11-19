@@ -8,9 +8,6 @@ public sealed class ToolRunner(IEnumerable<ToolDef> tools)
 {
     private readonly Dictionary<string, ToolDef> _tools = tools.ToDictionary(t => t.Name);
 
-    /// <summary>Raised after every tool call: tool name and whether it failed.</summary>
-    public event Action<string, bool>? ToolCalled;
-
     public IEnumerable<ToolDef> Tools => _tools.Values;
 
     public bool Has(string name) => _tools.ContainsKey(name);
@@ -21,13 +18,10 @@ public sealed class ToolRunner(IEnumerable<ToolDef> tools)
         if (!_tools.TryGetValue(name, out var tool)) throw new InvalidOperationException($"Unknown tool '{name}'.");
         try
         {
-            var text = tool.Handler(arguments ?? new JsonObject());
-            ToolCalled?.Invoke(name, false);
-            return (text, false);
+            return (tool.Handler(arguments ?? new JsonObject()), false);
         }
         catch (Exception ex) when (ex is StoreException or InvalidOperationException or FormatException or System.Text.Json.JsonException or ArgumentException or KeyNotFoundException)
         {
-            ToolCalled?.Invoke(name, true);
             return (ex.Message, true);
         }
     }

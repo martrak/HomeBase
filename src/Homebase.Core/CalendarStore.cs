@@ -2,21 +2,21 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Data.Sqlite;
 
 namespace Homebase.Core;
 
 /// <summary>
-/// The source of truth: members, places, events, accepted gaps, settings, notes and proposals, with an
-/// append-only change log. Everything is held in memory (a household is small) and written through to
-/// SQLite. The store enforces the rules in the data model, so neither the UI nor Claude can save
-/// invalid data. Reads return copies.
+/// The source of truth for one household: members, places, events, accepted gaps, settings, notes and
+/// proposals, with an append-only change log. Everything is held in memory (a household is small) and written
+/// through to an <see cref="IDocPersistence"/>. In the host a store lives for one request, loaded from Postgres.
+/// The store enforces the rules in the data model, so neither the UI nor Claude can save invalid data.
+/// Reads return copies.
 /// </summary>
-public sealed class CalendarStore : IDisposable
+public sealed class CalendarStore
 {
     private readonly object _gate = new();
-    private readonly SqliteConnection _db;
-    private readonly string _notesPath;
+    private readonly IDocPersistence _db;
+    private string _notes = "";
     private readonly Dictionary<string, Member> _members = [];
     private readonly Dictionary<string, Place> _places = [];
     private readonly Dictionary<string, CalendarEvent> _events = [];
@@ -27,28 +27,21 @@ public sealed class CalendarStore : IDisposable
     private readonly Dictionary<string, AcceptedProblem> _accepted = [];
 
     public IClock Clock { get; }
-    public string DataDirectory { get; }
 
     /// <summary>Raised after any write, with the entity kind (member, place, event, gap, notes, settings, proposal).</summary>
     public event Action<string>? Changed;
 
-    public CalendarStore(string dataDirectory, IClock? clock = null)
+    public CalendarStore(IDocPersistence persistence, IClock? clock = null)
     {
-        DataDirectory = dataDirectory;
-        Directory.CreateDirectory(dataDirectory);
-        _notesPath = Path.Combine(dataDirectory, "notes.md");
-        _db = new SqliteConnection($"Data Source={Path.Combine(dataDirectory, "homebase.db")}");
-        _db.Open();
-        Exec("PRAGMA journal_mode=WAL;");
-        Exec("CREATE TABLE IF NOT EXISTS docs (kind TEXT NOT NULL, id TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY (kind, id));");
-        Exec("CREATE TABLE IF NOT EXISTS changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL);");
+        _db = persistence;
         Load();
         Clock = clock ?? new SystemClock(() => Time.Zone);
         if (!_places.Values.Any(p => p.IsHome))
         {
             var home = new Place { Id = "home", Name = "Home", IsHome = true };
             _places[home.Id] = home;
-            Put("place", home.Id, home);
+            // A read-only request on a brand-new household shows the home place without saving it; the first write saves it.
+            if (_db.CanWrite) Put("place", home.Id, home);
         }
     }
 
@@ -56,22 +49,10 @@ public sealed class CalendarStore : IDisposable
 
     // ------------------------------------------------------------------ persistence
 
-    private void Exec(string sql)
-    {
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-
     private void Load()
     {
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = "SELECT kind, id, json FROM docs";
-        using var r = cmd.ExecuteReader();
-        while (r.Read())
+        foreach (var (kind, _, json) in _db.LoadAll())
         {
-            var kind = r.GetString(0);
-            var json = r.GetString(2);
             switch (kind)
             {
                 case "member": var m = Json.Deserialize<Member>(json); _members[m.Id] = m; break;
@@ -82,28 +63,14 @@ public sealed class CalendarStore : IDisposable
                 case "accepted": var ap = Json.Deserialize<AcceptedProblem>(json); _accepted[ap.Id] = ap; break;
                 case "proposal": var pr = Json.Deserialize<Proposal>(json); _proposals[pr.Id] = pr; break;
                 case "settings": _settings = Json.Deserialize<HouseholdSettings>(json); break;
+                case "notes": _notes = JsonSerializer.Deserialize<string>(json) ?? ""; break;
             }
         }
     }
 
-    private void Put<T>(string kind, string id, T value)
-    {
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = "INSERT INTO docs (kind, id, json) VALUES ($k, $i, $j) ON CONFLICT(kind, id) DO UPDATE SET json = excluded.json";
-        cmd.Parameters.AddWithValue("$k", kind);
-        cmd.Parameters.AddWithValue("$i", id);
-        cmd.Parameters.AddWithValue("$j", Json.Serialize(value));
-        cmd.ExecuteNonQuery();
-    }
+    private void Put<T>(string kind, string id, T value) => _db.Put(kind, id, Json.Serialize(value));
 
-    private void Remove(string kind, string id)
-    {
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = "DELETE FROM docs WHERE kind = $k AND id = $i";
-        cmd.Parameters.AddWithValue("$k", kind);
-        cmd.Parameters.AddWithValue("$i", id);
-        cmd.ExecuteNonQuery();
-    }
+    private void Remove(string kind, string id) => _db.Remove(kind, id);
 
     private void Log(Actor actor, string entity, string id, string action, string summary, object? before, object? after)
     {
@@ -118,21 +85,10 @@ public sealed class CalendarStore : IDisposable
             Before = before is null ? null : before as string ?? Json.Serialize(before),
             After = after is null ? null : after as string ?? Json.Serialize(after),
         };
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = "INSERT INTO changes (json) VALUES ($j); SELECT last_insert_rowid();";
-        cmd.Parameters.AddWithValue("$j", Json.Serialize(entry));
-        entry.Seq = (long)cmd.ExecuteScalar()!;
-        UpdateChange(entry);
+        entry.Seq = _db.AppendChange(entry);
     }
 
-    private void UpdateChange(ChangeEntry entry)
-    {
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = "UPDATE changes SET json = $j WHERE seq = $s";
-        cmd.Parameters.AddWithValue("$j", Json.Serialize(entry));
-        cmd.Parameters.AddWithValue("$s", entry.Seq);
-        cmd.ExecuteNonQuery();
-    }
+    private void UpdateChange(ChangeEntry entry) => _db.UpdateChange(entry);
 
     private void Raise(string entity) => Changed?.Invoke(entity);
 
@@ -180,15 +136,16 @@ public sealed class CalendarStore : IDisposable
 
     public string Notes
     {
-        get { lock (_gate) return File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : ""; }
+        get { lock (_gate) return _notes; }
     }
 
     public void SaveNotes(string text, Actor actor, string? summary = null)
     {
         lock (_gate)
         {
-            var before = File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : "";
-            File.WriteAllText(_notesPath, text);
+            var before = _notes;
+            _notes = text;
+            Put("notes", "notes", text);
             Log(actor, "notes", "notes", "update", summary ?? "Edited household notes", JsonSerializer.Serialize(before), JsonSerializer.Serialize(text));
         }
         Raise("notes");
@@ -688,13 +645,10 @@ public sealed class CalendarStore : IDisposable
     {
         lock (_gate)
         {
-            using var cmd = _db.CreateCommand();
-            cmd.CommandText = "SELECT json FROM changes ORDER BY seq DESC";
-            using var r = cmd.ExecuteReader();
             var list = new List<ChangeEntry>();
-            while (r.Read() && list.Count < limit)
+            foreach (var c in _db.ChangesNewestFirst())
             {
-                var c = Json.Deserialize<ChangeEntry>(r.GetString(0));
+                if (list.Count >= limit) break;
                 if (from is not null && c.At < from) break;
                 if (to is not null && c.At >= to) continue;
                 if (actor is not null && c.Actor != actor) continue;
@@ -705,13 +659,7 @@ public sealed class CalendarStore : IDisposable
         }
     }
 
-    private ChangeEntry GetChange(long seq)
-    {
-        using var cmd = _db.CreateCommand();
-        cmd.CommandText = "SELECT json FROM changes WHERE seq = $s";
-        cmd.Parameters.AddWithValue("$s", seq);
-        return cmd.ExecuteScalar() is string json ? Json.Deserialize<ChangeEntry>(json) : throw new StoreException($"Unknown change #{seq}.");
-    }
+    private ChangeEntry GetChange(long seq) => _db.GetChange(seq) ?? throw new StoreException($"Unknown change #{seq}.");
 
     /// <summary>Reverts one change by restoring its "before" state. The undo is itself logged.</summary>
     public void Undo(long seq, Actor actor)
@@ -733,8 +681,9 @@ public sealed class CalendarStore : IDisposable
                 case "accepted": Restore(_accepted, "accepted", c, actor); break;
                 case "notes":
                     var before = c.Before is null ? "" : JsonSerializer.Deserialize<string>(c.Before) ?? "";
-                    var now = File.Exists(_notesPath) ? File.ReadAllText(_notesPath) : "";
-                    File.WriteAllText(_notesPath, before);
+                    var now = _notes;
+                    _notes = before;
+                    Put("notes", "notes", before);
                     Log(actor, "notes", "notes", "undo", $"Undid: {c.Summary}", JsonSerializer.Serialize(now), JsonSerializer.Serialize(before));
                     break;
                 case "settings":
@@ -775,6 +724,4 @@ public sealed class CalendarStore : IDisposable
         }
         Log(actor, kind, c.EntityId, "undo", $"Undid: {c.Summary}", current, c.Before is null ? null : map[c.EntityId]);
     }
-
-    public void Dispose() => _db.Dispose();
 }

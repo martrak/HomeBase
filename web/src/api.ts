@@ -1,3 +1,5 @@
+import type { UiCommand } from './state';
+
 // Types mirror the host's JSON (camelCase properties, snake_case enum values).
 // Times are household wall-clock strings: "2026-11-16T08:30:00".
 
@@ -81,6 +83,9 @@ export interface ChangeEntry { seq: number; at: string; actor: 'user' | 'assista
 
 
 export interface Bootstrap {
+  householdId: number; userId?: number | null;
+  /** The household's version when this was read; changes after it arrive through sync. */
+  version: number;
   settings: Settings; members: Member[]; places: Place[]; now: string; pending: number;
   trustable: string[]; palette: string[];
 }
@@ -137,6 +142,8 @@ export const api = {
     request<{ accepted: number; rejected: number; failed: { summary: string; reason: string }[]; notice?: string | null }>('POST', '/api/proposals/review', { accept, reject, edits }),
 
   changes: (limit = 150) => request<ChangeEntry[]>('GET', `/api/changes?limit=${limit}`),
+  /** Which kinds of entity changed since a household version; `all` means reload everything. */
+  sync: (since: number) => request<{ version: number; entities: string[]; all: boolean }>('GET', `/api/sync?since=${since}`),
   undo: (seq: number) => request<void>('POST', `/api/changes/${seq}/undo`),
 
   saveSettings: (s: Settings) => request<Settings>('PUT', '/api/settings', s),
@@ -147,7 +154,7 @@ export const api = {
   /** The calendar tools the assistant calls. */
   assistantTools: () => request<{ name: string; description: string; input_schema: { type: 'object'; [k: string]: unknown } }[]>('GET', '/api/assistant/tools'),
   callTool: (name: string, input: Record<string, unknown>) =>
-    request<{ text: string; isError: boolean }>('POST', `/api/assistant/tools/${encodeURIComponent(name)}`, input),
+    request<{ text: string; isError: boolean; ui?: UiCommand | null }>('POST', `/api/assistant/tools/${encodeURIComponent(name)}`, input),
   pairing: () => request<{ local: string; phone?: string | null; hint: string }>('GET', '/api/pairing'),
 
   async upload(files: File[]): Promise<Upload[]> {

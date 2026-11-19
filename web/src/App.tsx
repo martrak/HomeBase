@@ -9,8 +9,9 @@ import { SettingsDialog } from './components/settings/SettingsDialog';
 import { Onboarding } from './components/Onboarding';
 import { Splitter, useStoredWidth } from './components/Splitter';
 import { Toasts, useToasts } from './components/Toasts';
+import { uiBus } from './assistant/uiBus';
 import { useAppContextValue } from './hooks/useAppContextValue';
-import { useLiveUpdates } from './hooks/useLiveUpdates';
+import { useHouseholdChanges } from './hooks/useHouseholdChanges';
 import { useNarrow } from './hooks/useNarrow';
 
 export default function App() {
@@ -48,14 +49,15 @@ export default function App() {
 
   const { ctx, emitUi } = useAppContextValue({ boot, version, reloadBoot, toast, showAssistant, openSheet: setSheet, openSettings: setSettingsTab });
 
-  useLiveUpdates({
+  useHouseholdChanges(boot?.householdId, boot?.version, {
     onStoreChanged: () => setVersion((v) => v + 1),
     onBootChanged: () => void reloadBoot(),
-    onUi: (cmd) => {
-      if (cmd.type === 'show_date' || cmd.type === 'highlight') setMobileTab('calendar');
-      emitUi(cmd);
-    },
   });
+
+  useEffect(() => uiBus.on((cmd) => {
+    if (cmd.type === 'show_date' || cmd.type === 'highlight') setMobileTab('calendar');
+    emitUi(cmd);
+  }), [emitUi]);
 
   if (fatal) return <div className="fatal"><h1>Homebase</h1><p>{fatal}</p></div>;
   if (!boot || !ctx) return <div className="fatal"><p>Loading…</p></div>;

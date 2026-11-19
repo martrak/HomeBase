@@ -181,7 +181,10 @@ public sealed class ChangeEntry
 {
     public long Seq { get; set; }
     public DateTime At { get; set; }
+    /// <summary>Whether the person or their assistant made the change; <see cref="UserId"/> says which person.</summary>
     public Actor Actor { get; set; }
+    /// <summary>The signed-in user the change was made for (null: the system, or before accounts existed).</summary>
+    public long? UserId { get; set; }
     /// <summary>member, place, event, gap, notes, settings, proposal</summary>
     public string Entity { get; set; } = "";
     public string EntityId { get; set; } = "";

@@ -6,7 +6,11 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Homebase.Core;
+using Homebase.Data;
+using Homebase.Data.Shared;
+using Homebase.Host.Calendar;
 using Homebase.Host.Identity;
+using Homebase.Host.Realtime;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Homebase.Host.Web;
@@ -23,10 +27,14 @@ public sealed partial class WebApi
     private static readonly string[] ImportExtensions = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".pdf", ".ics", ".txt", ".csv", ".eml"];
 
     private readonly AppOptions _options;
-    private readonly CalendarStore _store;
-    private readonly ProposalService _proposals;
-    private readonly ToolRunner _tools;
-    private readonly EventHub _hub;
+    private readonly IHttpContextAccessor _http;
+    private readonly LocalRealtimeHub _hub;
+
+    // The current request's household (CalendarContext is scoped); opened on first use.
+    private CalendarContext Calendar => _http.HttpContext!.RequestServices.GetRequiredService<CalendarContext>();
+    private CalendarStore _store => Calendar.Store;
+    private ProposalService _proposals => Calendar.Proposals;
+    private ToolRunner _tools => Calendar.Runner;
 
     public string Token { get; }
     public string LocalUrl => $"http://127.0.0.1:{_options.Port}/?token={Token}";
@@ -35,14 +43,13 @@ public sealed partial class WebApi
     private sealed record NotesRequest(string? Text);
     private sealed record FreeTimeRequest(List<string>? Members, DateTime From, DateTime To, int MinMinutes = 30, string? WithinStart = null, string? WithinEnd = null);
 
-    public WebApi(AppOptions options, CalendarStore store, ProposalService proposals, ToolRunner tools, EventHub hub)
+    public WebApi(AppOptions options, IHttpContextAccessor http, LocalRealtimeHub hub)
     {
-        _tools = tools;
         _options = options;
-        _store = store;
-        _proposals = proposals;
+        _http = http;
         _hub = hub;
-        Token = LoadOrCreateToken(store.DataDirectory);
+        Directory.CreateDirectory(options.DataDirectory);
+        Token = LoadOrCreateToken(options.DataDirectory);
     }
 
     /// <summary>Adds the middleware and endpoints to an app built by <see cref="HomebaseServices.AddHomebaseServices"/>.</summary>
@@ -56,7 +63,8 @@ public sealed partial class WebApi
         app.Use(MapErrors);
         app.UseDefaultFiles();
         app.UseStaticFiles();
-        MapApi(app);
+        MapApi(app.MapGroup("").AddEndpointFilter<CommitFilter>());
+        app.MapGet("/api/realtime", ServeRealtime);
         app.MapFallback(async ctx =>
         {
             if (ctx.Request.Path.StartsWithSegments("/api")) { ctx.Response.StatusCode = 404; return; }
@@ -253,18 +261,28 @@ public sealed partial class WebApi
 
     // ------------------------------------------------------------------ API
 
-    private void MapApi(WebApplication app)
+    private void MapApi(RouteGroupBuilder app)
     {
-        app.MapGet("/api/bootstrap", () => Ok(new
+        app.MapGet("/api/bootstrap", async (HttpContext ctx) =>
         {
-            settings = _store.Settings,
-            members = _store.Members,
-            places = _store.Places,
-            now = _store.Clock.Now,
-            pending = _proposals.List(ProposalStatus.Pending).Count,
-            trustable = HouseholdSettings.TrustableActions,
-            palette = DraftReader.Palette,
-        }));
+            var user = ctx.RequestServices.GetRequiredService<ICurrentUserService>();
+            var householdId = user.HouseholdId ?? throw new ApiException(401, "No household.");
+            // Read the version before the documents, so a write landing in between is caught by the next sync.
+            var sync = await HouseholdSync.SinceAsync(ctx.RequestServices.GetRequiredService<HomebaseDbContext>(), householdId, long.MaxValue, ctx.RequestAborted);
+            return Ok(new
+            {
+                householdId,
+                userId = user.UserId,
+                version = sync.Version,
+                settings = _store.Settings,
+                members = _store.Members,
+                places = _store.Places,
+                now = _store.Clock.Now,
+                pending = _proposals.List(ProposalStatus.Pending).Count,
+                trustable = HouseholdSettings.TrustableActions,
+                palette = DraftReader.Palette,
+            });
+        });
 
         app.MapGet("/api/agenda", (string? from, string? to) =>
         {
@@ -353,6 +371,14 @@ public sealed partial class WebApi
 
         // ---------- change log
         app.MapGet("/api/changes", (int? limit) => Ok(_store.Changes(limit: Math.Clamp(limit ?? 100, 1, 1000))));
+
+        // ---------- sync: what changed since the version a device last saw (the polling fallback, and catch-up after reconnecting)
+        app.MapGet("/api/sync", async (HttpContext ctx, long? since) =>
+        {
+            var householdId = ctx.RequestServices.GetRequiredService<ICurrentUserService>().HouseholdId ?? throw new ApiException(401, "No household.");
+            var r = await HouseholdSync.SinceAsync(ctx.RequestServices.GetRequiredService<HomebaseDbContext>(), householdId, since ?? 0, ctx.RequestAborted);
+            return Ok(new { version = r.Version, entities = r.Entities, all = r.All });
+        });
         app.MapPost("/api/changes/{seq:long}/undo", (long seq) => { _store.Undo(seq, Actor.User); return Results.NoContent(); });
 
         // ---------- settings & notes
@@ -372,7 +398,7 @@ public sealed partial class WebApi
             if (!ctx.Request.HasFormContentType) throw new ApiException(415, "Expected a file upload.");
             var form = await ctx.Request.ReadFormAsync();
             var saved = new List<object>();
-            var dir = Path.Combine(_store.DataDirectory, "imports");
+            var dir = Path.Combine(_options.DataDirectory, "imports");
             Directory.CreateDirectory(dir);
             foreach (var file in form.Files)
             {
@@ -391,7 +417,7 @@ public sealed partial class WebApi
         app.MapGet("/api/imports/{name}", (HttpContext ctx, string name) =>
         {
             if (name.Contains('/') || name.Contains('\\') || name.Contains("..")) throw new ApiException(400, "Bad name.");
-            var full = Path.Combine(_store.DataDirectory, "imports", name);
+            var full = Path.Combine(_options.DataDirectory, "imports", name);
             if (!File.Exists(full)) throw new ApiException(404, "Not found.");
             var ext = Path.GetExtension(name).ToLowerInvariant();
             var type = ext switch { ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", ".pdf" => "application/pdf", _ => "text/plain" };
@@ -408,8 +434,19 @@ public sealed partial class WebApi
             using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
             var body = await reader.ReadToEndAsync();
             var args = string.IsNullOrWhiteSpace(body) ? new JsonObject() : JsonNode.Parse(body) as JsonObject ?? throw new ApiException(400, "Tool input must be a JSON object.");
-            var (text, isError) = _tools.Call(name, args);
-            return Ok(new { text, isError });
+            // Display tools (show_date, set_filter, highlight) go back to the caller only, never to other open calendars.
+            JsonObject? ui = null;
+            void Capture(string type, JsonObject payload) => ui = new JsonObject { ["type"] = type, ["payload"] = payload };
+            Calendar.Tools.UiCommand += Capture;
+            try
+            {
+                var (text, isError) = _tools.Call(name, args);
+                return Ok(new { text, isError, ui });
+            }
+            finally
+            {
+                Calendar.Tools.UiCommand -= Capture;
+            }
         });
 
         app.MapGet("/api/pairing", () =>
@@ -424,19 +461,25 @@ public sealed partial class WebApi
         });
 
         app.MapGet("/api/export.ics", () => Results.Text(IcsWriter.Write(_store), "text/calendar", Encoding.UTF8));
-
-        app.MapGet("/api/stream", ServeEvents);
     }
 
-    // ------------------------------------------------------------------ SSE
+    // ------------------------------------------------------------------ realtime (the local stand-in for AppSync Events)
 
-    private async Task ServeEvents(HttpContext ctx)
+    /// <summary>Same rules as the cloud's realtime authorizer: a user may only subscribe to their own household's
+    /// channel and their own assistant-turn channel.</summary>
+    private static bool MaySubscribe(ICurrentUserService user, string channel) =>
+        (user.HouseholdId is { } h && channel == RealtimeChangeNotifier.HouseholdChannel(h))
+        || (user.UserId is { } u && channel == $"/users/{u}/turns");
+
+    private async Task ServeRealtime(HttpContext ctx)
     {
+        var name = ctx.Request.Query["channel"].ToString();
+        if (!MaySubscribe(ctx.RequestServices.GetRequiredService<ICurrentUserService>(), name)) { ctx.Response.StatusCode = 403; return; }
         ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         ctx.Response.Headers.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
-        var channel = _hub.Subscribe();
+        var channel = _hub.Subscribe(name);
         try
         {
             await ctx.Response.WriteAsync(": connected\n\n", ctx.RequestAborted);
@@ -462,7 +505,7 @@ public sealed partial class WebApi
         catch (Exception ex) when (ex is OperationCanceledException or ChannelClosedException or IOException) { }
         finally
         {
-            _hub.Unsubscribe(channel);
+            _hub.Unsubscribe(name, channel);
         }
     }
 }
