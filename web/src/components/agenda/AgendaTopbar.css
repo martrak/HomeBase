@@ -1,5 +1,7 @@
 .topbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
-.brand { font-weight: 700; font-size: 1.1em; margin-right: 6px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand { font-weight: 600; font-size: 1.15em; margin-right: 6px; max-width: 220px; white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.brand svg { width: 21px; height: 21px; flex: none; color: var(--accent); }
+.brand > span { overflow: hidden; text-overflow: ellipsis; }
 .date-jump { width: 150px; }
 
 @media (max-width: 860px) {

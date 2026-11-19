@@ -1,3 +1,4 @@
+import { Camera, FileText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, type Occ } from '../api';
 import { errorText, useApp, type AskTarget } from '../state';
@@ -109,7 +110,7 @@ export function Composer() {
           <div className="about-chip">
             <span className="about-label">About</span>
             {about.kind === 'day' ? <b>{longDayLabel(dayDate(about.date))}</b> : <AboutEvent occ={about.occ} />}
-            <button className="link" onClick={() => setAbout(null)} aria-label={about.kind === 'day' ? 'Not about this day' : 'Not about this event'}>✕</button>
+            <button className="link" onClick={() => setAbout(null)} aria-label={about.kind === 'day' ? 'Not about this day' : 'Not about this event'}><X aria-hidden /></button>
           </div>
           <div className="quick">
             {(about.kind === 'day' ? dayStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
@@ -125,15 +126,15 @@ export function Composer() {
         <div className="attachments">
           {files.map((f, i) => (
             <span key={i} className="att">
-              {f.url ? <img src={f.url} alt="" /> : <span className="file-ico">📄</span>}
+              {f.url ? <img src={f.url} alt="" /> : <span className="file-ico"><FileText aria-hidden /></span>}
               <span className="att-name">{f.file.name || 'photo'}</span>
-              <button className="link" onClick={() => setFiles((all) => all.filter((_, j) => j !== i))} aria-label="Remove">✕</button>
+              <button className="link" onClick={() => setFiles((all) => all.filter((_, j) => j !== i))} aria-label="Remove"><X aria-hidden /></button>
             </span>
           ))}
         </div>
       )}
       <div className="compose-row">
-        <button className="icon-btn" title="Take a photo (phone) or pick an image" onClick={() => camera.current?.click()}>📷</button>
+        <button className="icon-btn" title="Take a photo (phone) or pick an image" aria-label="Add a photo" onClick={() => camera.current?.click()}><Camera aria-hidden /></button>
         <textarea
           ref={box}
           rows={2}

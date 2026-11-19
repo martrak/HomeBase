@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import type { Proposal } from '../api';
 import { ProposalCard, statusLabel, useReview } from './ProposalCard';
@@ -26,7 +27,7 @@ export function ReviewList({ proposals }: { proposals: Proposal[] }) {
       ))}
       {done.length > 0 && (
         <div className="done">
-          <button className="link" onClick={() => setShowDone((s) => !s)}>{showDone ? '▾' : '▸'} Recent decisions ({done.length})</button>
+          <button className="link" onClick={() => setShowDone((s) => !s)}>{showDone ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />} Recent decisions ({done.length})</button>
           {showDone && done.map((p) => (
             <div key={p.id} className={`done-line ${p.status}`}>
               <span className="pstatus">{statusLabel[p.status] ?? p.status}</span> {p.summary}

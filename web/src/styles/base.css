@@ -9,7 +9,7 @@ code { background: var(--panel-2); border: 1px solid var(--line); border-radius:
 
 /* ---------------------------------------------------------------- form controls */
 
-input, select, textarea { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: var(--panel); min-width: 0; }
+input, select, textarea { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 8px; background: var(--panel); min-width: 0; }
 input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent); border-color: var(--accent); }
 textarea { width: 100%; resize: vertical; }
 label { display: flex; flex-direction: column; gap: 3px; font-size: 0.88em; color: var(--muted); }
@@ -35,11 +35,11 @@ legend { color: var(--muted); font-size: 0.85em; padding: 0 4px; }
 .muted { color: var(--muted); }
 .small { font-size: 0.85em; }
 .break { word-break: break-all; }
-.error { background: var(--gap-bg); color: var(--gap); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.error { background: var(--gap-bg); color: var(--gap); border-radius: var(--radius-sm); padding: 8px 10px; margin: 8px 0; }
 .ok-line { color: var(--ok); }
 .badge { background: var(--gap); color: #fff; border-radius: 9px; font-size: 0.75em; padding: 0 6px; margin-left: 4px; font-weight: 700; }
 .loc { color: var(--muted); }
-.star { color: #e09f3e; }
+.star { color: var(--star); }
 .leave { font-size: 0.82em; color: var(--accent); white-space: nowrap; }
 
 /* Small uppercase labels on events and drafts. */
@@ -52,3 +52,14 @@ legend { color: var(--muted); font-size: 0.85em; padding: 0 4px; }
 .tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .tabs > button:not(.btn) { border: 0; background: none; padding: 8px 12px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--muted); font-weight: 600; }
 .tabs > button.on { color: var(--ink); border-bottom-color: var(--accent); }
+
+/* ---------------------------------------------------------------- icons (lucide-react) */
+
+/* Icons size to the text around them and take its colour. */
+.lucide { width: 1.1em; height: 1.1em; vertical-align: -0.18em; flex: none; stroke-width: 2.1; }
+.lucide.fill { fill: currentColor; }
+.btn .lucide, .icon-btn .lucide, .tabbar .lucide { width: 1.15em; height: 1.15em; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+.spin { animation: icon-spin 0.9s linear infinite; }
+@keyframes icon-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 
 interface SheetProps {
@@ -13,13 +14,13 @@ interface SheetProps {
   children: ReactNode;
 }
 
-/** A modal panel over a backdrop: clicking the backdrop or ✕ closes it. */
+/** A modal panel over a backdrop: clicking the backdrop or the close button closes it. */
 export function Sheet({ title, onClose, variant = 'sheet', onSubmit, nav, footer, children }: SheetProps) {
   const content = (
     <>
       <header className="sheet-head">
         <h2>{title}</h2>
-        <button type="button" className="btn ghost" onClick={onClose} aria-label="Close">✕</button>
+        <button type="button" className="btn ghost" onClick={onClose} aria-label="Close"><X aria-hidden /></button>
       </header>
       {nav}
       <div className={variant === 'dialog' ? 'dialog-body' : 'sheet-body'}>{children}</div>

@@ -1,5 +1,7 @@
-.event { position: relative; display: flex; gap: 12px; padding: 7px 10px; margin: 3px 0; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; }
+.event { position: relative; display: flex; gap: 12px; padding: 9px 12px; margin: 4px 0; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); cursor: pointer; }
 .event:hover { border-color: var(--accent); }
+.event.tinted { background: color-mix(in srgb, var(--c) var(--tint), var(--panel)); border-color: color-mix(in srgb, var(--c) var(--tint-line), var(--line)); }
+.event.tinted:hover { border-color: var(--c); }
 .event.care { border-left: 4px solid var(--ok); }
 .event.ghost { border: 1.5px dashed var(--ghost); background: color-mix(in srgb, var(--ghost) 7%, var(--panel)); }
 .event.removed { opacity: 0.55; }

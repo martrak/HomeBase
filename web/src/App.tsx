@@ -1,3 +1,4 @@
+import { CalendarDays, MessageCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, type Bootstrap } from './api';
 import { AppContext, errorText, type SheetRequest } from './state';
@@ -83,9 +84,9 @@ export default function App() {
         </aside>
         {narrow && (
           <nav className="tabbar">
-            <button className={mobileTab === 'calendar' ? 'on' : ''} onClick={() => setMobileTab('calendar')}>📅 Calendar</button>
+            <button className={mobileTab === 'calendar' ? 'on' : ''} onClick={() => setMobileTab('calendar')}><CalendarDays aria-hidden /> Calendar</button>
             <button className={mobileTab === 'assistant' ? 'on' : ''} onClick={() => setMobileTab('assistant')}>
-              💬 Assistant{boot.pending > 0 && <span className="badge">{boot.pending}</span>}
+              <MessageCircle aria-hidden /> Assistant{boot.pending > 0 && <span className="badge">{boot.pending}</span>}
             </button>
           </nav>
         )}

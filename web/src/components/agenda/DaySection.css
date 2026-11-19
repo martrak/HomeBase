@@ -13,8 +13,8 @@
 .nothing { font-size: 0.9em; color: var(--muted); font-weight: 400; }
 .bday { font-weight: 500; color: var(--ghost); font-size: 0.9em; }
 
-.day-ask-btn { border: 0; background: none; cursor: pointer; padding: 0 2px; font-size: 0.85em; line-height: 1; opacity: 0.45; filter: grayscale(1); align-self: center; }
-.day-ask-btn:hover, .day-ask-btn:focus-visible { opacity: 1; filter: none; }
+.day-ask-btn { border: 0; background: none; cursor: pointer; padding: 0 2px; font-size: 0.95em; line-height: 1; opacity: 0.45; color: var(--muted); align-self: center; }
+.day-ask-btn:hover, .day-ask-btn:focus-visible { opacity: 1; color: var(--accent); }
 .day-off-btn { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 0.78em; font-weight: 500; cursor: pointer; padding: 2px 4px; border-radius: 4px; opacity: 0.55; }
 .day-off-btn:hover, .day-off-btn:focus-visible { opacity: 1; color: var(--accent); }
 @media (hover: hover) { .day-off-btn { opacity: 0; } .day:hover .day-off-btn { opacity: 0.7; } }
@@ -26,7 +26,7 @@
 .carer-item:hover { color: var(--accent); }
 .carer-item + .carer-item::before { content: '·'; margin-right: 8px; color: var(--line); }
 
-.holiday-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 3px 0; padding: 4px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 0.88em; color: var(--muted); }
+.holiday-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 3px 0; padding: 4px 10px; border: 1px dashed var(--line); border-radius: var(--radius); font-size: 0.88em; color: var(--muted); }
 
-.free { margin: 3px 0; padding: 5px 10px; border-radius: 8px; background: var(--free-bg); color: var(--free); font-size: 0.88em; border: 1px solid color-mix(in srgb, var(--free) 30%, transparent); }
+.free { margin: 3px 0; padding: 5px 10px; border-radius: var(--radius); background: var(--free-bg); color: var(--free); font-size: 0.88em; border: 1px solid color-mix(in srgb, var(--free) 30%, transparent); }
 .free.hl { box-shadow: 0 0 0 3px var(--hl); }

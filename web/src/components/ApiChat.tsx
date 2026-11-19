@@ -1,3 +1,4 @@
+import { Check, LoaderCircle, Paperclip, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Proposal } from '../api';
 import { useChat, type ChatItem } from '../assistant/apiChat';
@@ -73,7 +74,7 @@ function Item({ item }: { item: ChatItem }) {
       return (
         <div className="msg user">
           {item.text && <div className="msg-text">{item.text}</div>}
-          {item.files.length > 0 && <div className="msg-files">📎 {item.files.join(', ')}</div>}
+          {item.files.length > 0 && <div className="msg-files"><Paperclip aria-hidden /> {item.files.join(', ')}</div>}
         </div>
       );
     case 'notice':
@@ -83,7 +84,7 @@ function Item({ item }: { item: ChatItem }) {
     case 'tool':
       return (
         <div className={`tool-chip ${item.done ? '' : 'running'} ${item.isError ? 'bad' : ''}`} title={item.input}>
-          {item.done ? (item.isError ? '⚠' : '✓') : '…'} {toolLabel(item.name)}
+          {item.done ? (item.isError ? <TriangleAlert aria-hidden /> : <Check aria-hidden />) : <LoaderCircle className="spin" aria-hidden />} {toolLabel(item.name)}
         </div>
       );
     case 'error':

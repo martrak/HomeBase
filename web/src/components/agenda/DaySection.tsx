@@ -1,3 +1,4 @@
+import { Cake, CalendarDays, MessageCircle } from 'lucide-react';
 import type { Holiday } from '../../api';
 import { useApp } from '../../state';
 import { dayLabel, longDayLabel, overlapsDay, parse, range, timeStr } from '../../time';
@@ -42,8 +43,8 @@ export function DaySection({ day, dayKey, isToday, past, content, separator, sug
       <h3 className="day-head" onClick={() => app.openSheet({ mode: 'new', draft: { start: `${dayKey}T09:00:00` } })} title="Add an event on this day">
         <span>{isToday ? `Today · ${longDayLabel(day)}` : dayLabel(day)}</span>
         <button className="day-ask-btn" title="Ask Claude about this day" aria-label={`Ask Claude about ${longDayLabel(day)}`}
-          onClick={(e) => { e.stopPropagation(); app.askAboutDay(dayKey); }}>💬</button>
-        {birthdays.map((b) => <span key={b.title} className="bday">🎂 {b.title}</span>)}
+          onClick={(e) => { e.stopPropagation(); app.askAboutDay(dayKey); }}><MessageCircle aria-hidden /></button>
+        {birthdays.map((b) => <span key={b.title} className="bday"><Cake aria-hidden /> {b.title}</span>)}
         {empty && !suggestion && <span className="nothing">nothing planned</span>}
         <button className="day-off-btn" title="Add a holiday or day off"
           onClick={(e) => { e.stopPropagation(); onEditHoliday({ start: dayKey, end: dayKey }); }}>+ Day off</button>
@@ -62,7 +63,7 @@ export function DaySection({ day, dayKey, isToday, past, content, separator, sug
       )}
       {suggestion && (
         <div className="holiday-suggest">
-          <span>🗓 {suggestion}</span>
+          <span><CalendarDays aria-hidden /> {suggestion}</span>
           <button className="btn small" onClick={() => onEditHoliday({ name: suggestion, start: dayKey, end: dayKey })}>Add as day off…</button>
           <button className="link small" onClick={() => onDismissSuggestion(dayKey)}>Not off</button>
         </div>

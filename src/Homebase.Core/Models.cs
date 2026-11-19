@@ -23,7 +23,7 @@ public sealed class Member
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public List<string> Aliases { get; set; } = [];
-    public string Color { get; set; } = "#4f7cac";
+    public string Color { get; set; } = "#2457d6";
     public Role Role { get; set; }
     public DateOnly? Birthday { get; set; }
     public List<WorkBlock> WorkHours { get; set; } = [];

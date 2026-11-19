@@ -14,7 +14,7 @@
 .fatal { max-width: 520px; margin: 15vh auto; padding: 24px; text-align: center; color: var(--muted); }
 
 .toasts { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
-.toast { background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 8px; box-shadow: var(--shadow); font-size: 0.9em; max-width: 90vw; }
+.toast { background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: var(--radius); box-shadow: var(--shadow); font-size: 0.9em; max-width: 90vw; }
 .toast.error { background: var(--gap); color: #fff; }
 
 @media (max-width: 860px) {

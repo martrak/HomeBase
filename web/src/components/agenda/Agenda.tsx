@@ -1,3 +1,4 @@
+import { ChevronUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Holiday } from '../../api';
 import { useStoredFlag } from '../../hooks/useStoredFlag';
@@ -70,7 +71,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
         onSetUp={(s) => setHolidayEdit({ name: s.name, start: s.date, end: s.date })} onDismiss={holidays.dismiss} />
 
       <div className="days" ref={scroll.scroller} onScroll={scroll.onScroll}>
-        <button className="earlier" onClick={scroll.loadEarlier}>↑ Show earlier days</button>
+        <button className="earlier" onClick={scroll.loadEarlier}><ChevronUp aria-hidden /> Show earlier days</button>
         {shown.map((day) => {
           const key = dateKey(day);
           const content = index.days.get(key)!;

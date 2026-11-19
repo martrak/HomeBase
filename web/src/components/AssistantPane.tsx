@@ -1,3 +1,4 @@
+import { Square } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Proposal } from '../api';
 import { useApp } from '../state';
@@ -40,7 +41,7 @@ export function AssistantPane() {
         {hasKey && (
           <>
             <span className="muted small" title={`Estimated cost of this conversation with ${MODEL}, from list prices. All conversations in this browser: ${formatCost(totalCost)}`}>{formatCost(chat.cost)}</span>
-            {chat.busy && <button className="btn ghost small" title="Stop the reply" onClick={() => apiChat.stop()}>■</button>}
+            {chat.busy && <button className="btn ghost small" title="Stop the reply" aria-label="Stop the reply" onClick={() => apiChat.stop()}><Square className="fill" aria-hidden /></button>}
             <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => apiChat.reset()}>New chat</button>
           </>
         )}

@@ -1,4 +1,4 @@
-.holiday-band { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 3px 0; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 0.9em;
+.holiday-band { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 3px 0; padding: 6px 10px; border-radius: var(--radius); cursor: pointer; font-size: 0.9em;
   background: color-mix(in srgb, var(--free) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--free) 35%, transparent); }
 .holiday-band:hover { border-color: var(--free); }
 .holiday-name { font-weight: 600; }

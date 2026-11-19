@@ -1,3 +1,4 @@
+import { Car, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
 import type { Occ } from '../../api';
 import { useApp } from '../../state';
 import { parse, range, timeStr } from '../../time';
@@ -11,25 +12,27 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
   const kidsGoing = occ.members.filter((m) => app.member(m)?.role === 'child' && !off.includes(m));
   // Everyone it was for is off: show it as not happening (it isn't deleted; it's back once the holiday ends).
   const skipped = off.length > 0 && kidsGoing.length === 0;
-  const cls = ['event', ghost ? 'ghost' : '', removed ? 'removed' : '', skipped ? 'skipped' : '', highlighted ? 'hl' : '', occ.kind === 'care' ? 'care' : ''].join(' ');
+  // Events take a light tint of their first member's colour, so whose day it is reads at a glance.
+  const tint = !ghost && !removed ? occ.members.map((id) => app.member(id)?.color).find(Boolean) : undefined;
+  const cls = ['event', ghost ? 'ghost' : '', removed ? 'removed' : '', skipped ? 'skipped' : '', highlighted ? 'hl' : '', occ.kind === 'care' ? 'care' : '', tint ? 'tinted' : ''].join(' ');
   const open = () => {
     if (ghost || removed) { app.showAssistant(); return; }
     app.openSheet({ mode: 'edit', occurrence: occ });
   };
   return (
-    <div className={cls} onClick={open} title={ghost ? 'Proposed by Claude: review it in the assistant pane' : removed ? 'Claude proposed removing this' : 'Edit'}>
+    <div className={cls} style={tint ? { ['--c' as string]: tint } : undefined} onClick={open} title={ghost ? 'Proposed by Claude: review it in the assistant pane' : removed ? 'Claude proposed removing this' : 'Edit'}>
       {occ.travelIn > 0 && !occ.allDay && <div className="travel-bar" style={{ ['--t' as string]: `${Math.min(occ.travelIn, 120)}` }} />}
       <div className="ev-time">{time}</div>
       <div className="ev-main">
         <div className="ev-title">
-          {occ.important && <span className="star" title="Important">★</span>}
+          {occ.important && <span className="star" title="Important"><Star className="fill" aria-hidden /></span>}
           {occ.title}
-          {occ.recurring && <span className="icon" title="Repeats">↻</span>}
+          {occ.recurring && <span className="icon" title="Repeats"><Repeat aria-hidden /></span>}
           {occ.supervised && <span className="tag">supervised</span>}
           {occ.kind === 'care' && <span className="tag care">care</span>}
           {occ.kidsAlong && <span className="tag">kids along</span>}
           {occ.allDay && occ.busyEffective && <span className="tag" title="Counts as busy all day: no childcare or driving from them">away all day</span>}
-          {conflict && <span className="warn-icon" title="Conflict">⚠</span>}
+          {conflict && <span className="warn-icon" title="Conflict"><TriangleAlert aria-hidden /></span>}
           {ghost && <span className="tag proposed">proposed</span>}
           {removed && <span className="tag proposed">proposed delete</span>}
           {skipped && <span className="tag off">off for holiday</span>}
@@ -37,17 +40,17 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
         </div>
         <div className="ev-meta">
           <MemberChips ids={occ.members} />
-          {occ.locationName && <span className="loc">📍 {occ.locationName}</span>}
+          {occ.locationName && <span className="loc"><MapPin aria-hidden /> {occ.locationName}</span>}
           {occ.leaveBy && <span className="leave">leave by {timeStr(parse(occ.leaveBy))}</span>}
           {occ.travelUnknown && <span className="muted">travel time unknown</span>}
           {(occ.driverOut || occ.driverBack) && (
-            <span className="muted">🚗 {[occ.driverOut, occ.driverBack].filter(Boolean).map((d) => app.member(d!)?.name).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</span>
+            <span className="muted"><Car aria-hidden /> {[occ.driverOut, occ.driverBack].filter(Boolean).map((d) => app.member(d!)?.name).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</span>
           )}
         </div>
       </div>
       {!ghost && !removed && (
         <button className="ask-btn" title="Ask Claude about this event" aria-label={`Ask Claude about ${occ.title}`}
-          onClick={(e) => { e.stopPropagation(); app.askAbout(occ); }}>✦ Ask</button>
+          onClick={(e) => { e.stopPropagation(); app.askAbout(occ); }}><Sparkles aria-hidden /> Ask</button>
       )}
     </div>
   );

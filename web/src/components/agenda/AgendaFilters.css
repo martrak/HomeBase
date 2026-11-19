@@ -1,5 +1,5 @@
 .filters { display: flex; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
-.fchip { border: 1px solid var(--line); background: var(--panel); border-radius: 16px; padding: 3px 10px 3px 4px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 0.9em; }
+.fchip { border: 1px solid var(--line); background: var(--panel); border-radius: var(--pill); padding: 3px 10px 3px 4px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 0.9em; }
 .fchip:first-child { padding-left: 10px; }
 .fchip.on { border-color: var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 15%, var(--panel)); font-weight: 600; }
 .toggle { flex-direction: row; align-items: center; gap: 4px; color: var(--ink); font-size: 0.85em; }

@@ -1,3 +1,4 @@
+import { ArrowRight, Check, FileText, MapPin, Star, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { api, type CalendarEvent, type Problem, type Proposal } from '../api';
 import { getApiKey } from '../assistant/apiKey';
@@ -38,7 +39,7 @@ export function useReview(): { busy: boolean; review: Review } {
 function ProblemLine({ p, fix = false }: { p: Problem; fix?: boolean }) {
   return (
     <div className={fix ? 'fix-line' : 'problem-line'}>
-      {fix ? '✓ Fixes: ' : '⚠ '}{p.message} <span className="muted">{shortDate(p.start)} {timeStr(parse(p.start))}–{timeStr(parse(p.end))}</span>
+      {fix ? <><Check aria-hidden /> Fixes: </> : <><TriangleAlert aria-hidden /> </>}{p.message} <span className="muted">{shortDate(p.start)} {timeStr(parse(p.start))}–{timeStr(parse(p.end))}</span>
     </div>
   );
 }
@@ -51,13 +52,13 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
       <div><b>{shortDate(d.start)}</b> {d.allDay ? range(d.start, d.end, true) : range(d.start, d.end)}{d.recurrence && <span className="muted"> · repeats {d.recurrence}</span>}</div>
       <div className="draft-meta">
         <MemberChips ids={d.members} uncertain={uncertain} label />
-        {place && <span className="loc">📍 {place}</span>}
+        {place && <span className="loc"><MapPin aria-hidden /> {place}</span>}
         {d.kind === 'care' && <span className="tag care">care</span>}
         {d.supervised && <span className="tag">supervised</span>}
         {d.kidsAlong && <span className="tag">kids along</span>}
         {d.allDay && d.busy === true && <span className="tag">away all day</span>}
         {d.allDay && d.busy === false && <span className="tag">reminder only</span>}
-        {d.important && <span className="star">★</span>}
+        {d.important && <span className="star"><Star className="fill" aria-hidden /></span>}
       </div>
       {d.notes && <div className="muted small">{d.notes}</div>}
     </div>
@@ -94,7 +95,7 @@ function ChangeDetails({ p }: { p: Proposal }) {
     <table className="diff">
       <tbody>
         {Object.entries(p.changes ?? {}).map(([k, v]) => (
-          <tr key={k}><th>{fieldLabel(k)}</th><td className="old">{show(k, before?.[k])}</td><td>→</td><td className="new">{show(k, v)}</td></tr>
+          <tr key={k}><th>{fieldLabel(k)}</th><td className="old">{show(k, before?.[k])}</td><td><ArrowRight aria-hidden /></td><td className="new">{show(k, v)}</td></tr>
         ))}
       </tbody>
     </table>
@@ -107,7 +108,7 @@ function SourceThumb({ path }: { path?: string | null }) {
   const isImage = /\.(png|jpe?g|gif|webp)$/i.test(name);
   return isImage
     ? <a href={`/api/imports/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer"><img className="thumb" src={`/api/imports/${encodeURIComponent(name)}`} alt="source" /></a>
-    : <a className="muted small" href={`/api/imports/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer">📄 {name}</a>;
+    : <a className="muted small" href={`/api/imports/${encodeURIComponent(name)}`} target="_blank" rel="noreferrer"><FileText aria-hidden /> {name}</a>;
 }
 
 /** One pending proposal with Accept / Edit… / Reject. In the chat, its problems get the calendar's Options bands. */

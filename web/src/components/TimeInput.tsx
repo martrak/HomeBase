@@ -1,3 +1,4 @@
+import { Check, ChevronDown } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { clockLabel, durationLabel, fromMinutes, suggestTimes, toMinutes } from '../time';
@@ -206,7 +207,7 @@ export function TimeInput({ value, onChange, required, className, from, step = 1
           onBlur={settle}
           onKeyDown={onKeyDown}
         />
-        <span className="time-caret" aria-hidden>▾</span>
+        <span className="time-caret" aria-hidden><ChevronDown /></span>
       </span>
       {error && <span className="time-error" role="alert">{error}</span>}
       {open && pos && createPortal(
@@ -222,7 +223,7 @@ export function TimeInput({ value, onChange, required, className, from, step = 1
               onPointerMove={(e) => { if (e.pointerType === 'mouse' && active !== i) { setActive(i); setKeyed(false); } }} onClick={() => accept(o.v)}>
               <span className="t">{o.label}</span>
               {o.hint && <span className="len">{o.hint}</span>}
-              {o.v === value && <span className="tick" aria-hidden>✓</span>}
+              {o.v === value && <span className="tick" aria-hidden><Check /></span>}
             </li>
           ))}
         </ul>,

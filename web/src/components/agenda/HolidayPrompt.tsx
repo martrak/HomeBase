@@ -1,3 +1,4 @@
+import { CalendarDays } from 'lucide-react';
 import { dayLabel, parse, relativeDays } from '../../time';
 import type { Suggestion } from './useHolidaySuggestions';
 import './HolidayPrompt.css';
@@ -13,7 +14,7 @@ export function HolidayPrompt({ items, today, onJump, onSetUp, onDismiss }: {
   if (items.length === 0) return null;
   return (
     <div className="holiday-prompt" role="status">
-      <div className="hp-title">🗓 Coming up: who's off?</div>
+      <div className="hp-title"><CalendarDays aria-hidden /> Coming up: who's off?</div>
       {items.map((s) => {
         const d = parse(s.date);
         const days = Math.round((d.getTime() - today.getTime()) / 86400000);

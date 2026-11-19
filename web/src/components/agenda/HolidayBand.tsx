@@ -1,3 +1,4 @@
+import { TreePalm } from 'lucide-react';
 import type { Holiday } from '../../api';
 import { useApp } from '../../state';
 import { dayLabel, parse } from '../../time';
@@ -13,7 +14,7 @@ export function HolidayBand({ holiday: h, onEdit }: { holiday: Holiday; onEdit: 
   const multi = h.start !== h.end;
   return (
     <div className="holiday-band" onClick={onEdit} title="Edit who's off">
-      <span className="holiday-name">🏖 {h.name}{multi && <span className="muted"> · {dayLabel(parse(h.start))} – {dayLabel(parse(h.end))}</span>}</span>
+      <span className="holiday-name"><TreePalm aria-hidden /> {h.name}{multi && <span className="muted"> · {dayLabel(parse(h.start))} – {dayLabel(parse(h.end))}</span>}</span>
       <span className="holiday-who">
         {off.length > 0 ? <>off: <MemberChips ids={off.map((m) => m.id)} /></> : <span className="muted">nobody off</span>}
         {notOff.length > 0 && <span className="muted"> · not off: {notOff.map((m) => m.name).join(', ')}</span>}

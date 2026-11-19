@@ -1,3 +1,4 @@
+import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
 import { api, type Problem } from '../../api';
 import { isGap, kindLabel, problemPrompt } from '../../problems';
@@ -20,7 +21,7 @@ export function ProblemBand({ problem: p, recurring, inChat = false }: { problem
   if (p.resolved) {
     return (
       <div className="band resolved">
-        ✓ {p.kind === 'care_gap' ? `Gap accepted (${when})` : `${kindLabel[p.kind]} marked fine`}: {p.resolutionNote}
+        <Check aria-hidden /> {p.kind === 'care_gap' ? `Gap accepted (${when})` : `${kindLabel[p.kind]} marked fine`}: {p.resolutionNote}
         {p.acceptedGapId && <button className="link" onClick={() => api.reopenGap(p.acceptedGapId!).catch((e) => app.toast(errorText(e), 'error'))}>Reopen</button>}
         {p.acceptedProblemId && <button className="link" onClick={() => api.reopenProblem(p.acceptedProblemId!).catch((e) => app.toast(errorText(e), 'error'))}>Reopen</button>}
       </div>
@@ -46,7 +47,7 @@ export function ProblemBand({ problem: p, recurring, inChat = false }: { problem
         </div>
         {!noting && (
           <button className="btn small band-options" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-            Options <span aria-hidden>{menu ? '▴' : '▾'}</span>
+            Options {menu ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
           </button>
         )}
       </div>

@@ -1,6 +1,6 @@
 /* Problem bands: one line, actions behind Options. */
 
-.band { margin: 4px 0; border-radius: 8px; padding: 7px 10px; display: flex; flex-direction: column; flex-wrap: wrap; align-items: stretch; gap: 6px; font-size: 0.9em; }
+.band { margin: 4px 0; border-radius: var(--radius); padding: 7px 10px; display: flex; flex-direction: column; flex-wrap: wrap; align-items: stretch; gap: 6px; font-size: 0.9em; }
 .band.gap { background: var(--gap-bg); color: var(--gap); border: 1px solid color-mix(in srgb, var(--gap) 35%, transparent); }
 .band.conflict { background: var(--warn-bg); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
 .band.resolved { flex-direction: row; align-items: center; background: transparent; color: var(--muted); border: 1px dashed var(--line); }

@@ -1,3 +1,4 @@
+import { Sparkles, Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api, type CalendarEvent } from '../../api';
 import { errorText, useApp, type SheetRequest } from '../../state';
@@ -93,7 +94,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
           question={`Delete ${isRecurring ? scopeLabel[scope] : 'this event'}?`} />
       )}
       {request.mode === 'edit' && !confirmDelete && (
-        <button type="button" className="btn ghost" onClick={() => app.askAbout(request.occurrence)} title="Start a prompt to the assistant about this event">✦ Ask Claude…</button>
+        <button type="button" className="btn ghost" onClick={() => app.askAbout(request.occurrence)} title="Start a prompt to the assistant about this event"><Sparkles aria-hidden /> Ask Claude…</button>
       )}
       <span className="spacer" />
       <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
@@ -115,7 +116,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
 
       <div className="row wrap">
         <label>Category<select value={form.category} onChange={(e) => set('category', e.target.value)}>{categories.map((c) => <option key={c} value={c}>{c || 'None'}</option>)}</select></label>
-        <label className="check"><input type="checkbox" checked={form.important} onChange={(e) => set('important', e.target.checked)} /> ★ Important date</label>
+        <label className="check"><input type="checkbox" checked={form.important} onChange={(e) => set('important', e.target.checked)} /> <Star className="fill star" aria-hidden /> Important date</label>
       </div>
       <label className="field-label">Notes</label>
       <textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} />

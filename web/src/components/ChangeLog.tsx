@@ -1,3 +1,4 @@
+import { Sparkles, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type ChangeEntry } from '../api';
 import { errorText, useApp } from '../state';
@@ -35,7 +36,7 @@ export function ChangeLog() {
       {list.length === 0 && <p className="empty-note">No changes yet.</p>}
       {list.map((c) => (
         <div key={c.seq} className={`change ${c.undone ? 'undone' : ''}`}>
-          <span className={`actor ${c.actor}`} title={c.actor === 'assistant' ? 'Claude (accepted by you)' : 'You'}>{c.actor === 'assistant' ? '✦' : '●'}</span>
+          <span className={`actor ${c.actor}`} title={c.actor === 'assistant' ? 'Claude (accepted by you)' : 'You'}>{c.actor === 'assistant' ? <Sparkles aria-hidden /> : <User aria-hidden />}</span>
           <span className="when">{shortDate(c.at)} {timeStr(parse(c.at))}</span>
           <span className="what">{c.summary}</span>
           {!c.undone && c.action !== 'undo' && ['event', 'member', 'place', 'gap', 'notes', 'settings'].includes(c.entity) && (

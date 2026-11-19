@@ -175,7 +175,7 @@ public sealed class DraftReader(CalendarStore store)
         return m;
     }
 
-    public static readonly string[] Palette = ["#4f7cac", "#d1495b", "#2e936b", "#e09f3e", "#7b5ea7", "#3aa7a3", "#c0587e", "#6b8f2b", "#a0522d", "#5c6bc0"];
+    public static readonly string[] Palette = ["#2457d6", "#e0343f", "#12a06d", "#f08c00", "#8a4fd8", "#0f9fb0", "#e0527d", "#6a9a12", "#b5651d", "#4f5bd5"];
 
     private string PickColor() => Palette.FirstOrDefault(c => _members.All(m => !string.Equals(m.Color, c, StringComparison.OrdinalIgnoreCase))) ?? Palette[_members.Count % Palette.Length];
 

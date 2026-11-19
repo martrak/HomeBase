@@ -1,6 +1,6 @@
 /* Buttons, links and pill toggles. */
 
-.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: var(--pill); padding: 6px 12px; cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .btn:hover { border-color: var(--accent); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
@@ -13,10 +13,10 @@
 .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0 4px; font-size: 0.9em; }
 .link.small { font-size: 0.85em; }
 
-.icon-btn { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; width: 40px; cursor: pointer; font-size: 1.1em; }
+.icon-btn { border: 1px solid var(--line); background: var(--panel); border-radius: var(--pill); width: 40px; cursor: pointer; font-size: 1.1em; }
 
 /* Pill toggles: member pickers (with a colour dot, --c) and small option chips. */
-.pick { border: 1px solid var(--line); background: var(--panel); border-radius: 18px; padding: 3px 10px 3px 3px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.pick.small { padding: 3px 8px; border-radius: 6px; }
+.pick { border: 1px solid var(--line); background: var(--panel); border-radius: var(--pill); padding: 3px 10px 3px 3px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.pick.small { padding: 3px 8px; border-radius: var(--pill); }
 .pick.on { border-color: var(--c, var(--accent)); background: color-mix(in srgb, var(--c, var(--accent)) 16%, var(--panel)); font-weight: 600; }
 .pick:not(.on) .dot { opacity: 0.45; }

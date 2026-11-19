@@ -1,3 +1,4 @@
+import { House, MapPin } from 'lucide-react';
 import { useState } from 'react';
 import { api, type Day, type Member, type Place, type Role, type WorkBlock } from '../api';
 import { errorText, useApp } from '../state';
@@ -167,7 +168,7 @@ export function PlacesEditor() {
       <p className="muted small">Travel time to an event's place counts as busy time, for free time, conflicts and childcare.</p>
       {app.boot.places.map((p) => editing?.id === p.id ? <PlaceForm key={p.id} initial={editing} onDone={() => setEditing(null)} /> : (
         <div key={p.id} className="list-row">
-          <b>{p.isHome ? '🏠 ' : '📍 '}{p.name}</b>
+          <b>{p.isHome ? <House aria-hidden /> : <MapPin aria-hidden />} {p.name}</b>
           <span className="muted">{p.address}{!p.isHome && (p.travelFromHome != null ? ` · ${p.travelFromHome} min from home` : ' · travel time unknown')}</span>
           <span className="spacer" />
           <button className="link" onClick={() => setEditing(p)}>Edit</button>

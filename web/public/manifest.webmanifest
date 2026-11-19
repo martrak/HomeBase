@@ -3,7 +3,7 @@
   "short_name": "Homebase",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f4ef",
-  "theme_color": "#4f7cac",
+  "background_color": "#f1f4f8",
+  "theme_color": "#2457d6",
   "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }
