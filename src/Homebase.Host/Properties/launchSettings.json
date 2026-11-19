@@ -1,0 +1,19 @@
+{
+  "profiles": {
+    "Homebase": {
+      "commandName": "Project",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    },
+    "Homebase (Vite dev)": {
+      "commandName": "Project",
+      "commandLineArgs": "--dev",
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

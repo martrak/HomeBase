@@ -6,22 +6,22 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Homebase.Core;
+using Homebase.Host.Identity;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace Homebase.Host.Web;
 
 /// <summary>
-/// The web host (CodeShift pattern): the React frontend, a JSON API over the store, the assistant's
+/// The web API (CodeShift pattern): the React frontend, a JSON API over the store, the assistant's
 /// calendar tools and an SSE stream of changes. Binds to loopback only; other devices reach
 /// it through <c>tailscale serve</c>. Access needs a long-lived token, exchanged once (<c>/?token=…</c>)
-/// for an HttpOnly cookie; state-changing requests must come from this origin.
+/// for an HttpOnly cookie; state-changing requests must come from this origin. (The token goes with sign-in, M5.)
 /// </summary>
-public sealed partial class WebHost : IAsyncDisposable
+public sealed partial class WebApi
 {
     private const string CookieName = "homebase_auth";
     private static readonly string[] ImportExtensions = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".pdf", ".ics", ".txt", ".csv", ".eml"];
 
-    private readonly WebApplication _app;
     private readonly AppOptions _options;
     private readonly CalendarStore _store;
     private readonly ProposalService _proposals;
@@ -35,7 +35,7 @@ public sealed partial class WebHost : IAsyncDisposable
     private sealed record NotesRequest(string? Text);
     private sealed record FreeTimeRequest(List<string>? Members, DateTime From, DateTime To, int MinMinutes = 30, string? WithinStart = null, string? WithinEnd = null);
 
-    public WebHost(AppOptions options, CalendarStore store, ProposalService proposals, ToolRunner tools, EventHub hub)
+    public WebApi(AppOptions options, CalendarStore store, ProposalService proposals, ToolRunner tools, EventHub hub)
     {
         _tools = tools;
         _options = options;
@@ -43,31 +43,21 @@ public sealed partial class WebHost : IAsyncDisposable
         _proposals = proposals;
         _hub = hub;
         Token = LoadOrCreateToken(store.DataDirectory);
+    }
 
-        var webRoot = FindWebRoot();
-        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
-        {
-            ContentRootPath = AppContext.BaseDirectory,
-            WebRootPath = webRoot,
-        });
-        builder.Logging.ClearProviders();
-        builder.Logging.AddSimpleConsole(o => o.SingleLine = true);
-        builder.Logging.SetMinimumLevel(LogLevel.Warning);
-        builder.WebHost.ConfigureKestrel(k =>
-        {
-            k.Listen(IPAddress.Loopback, options.Port);
-            k.Limits.MaxRequestBodySize = 30 * 1024 * 1024;
-        });
-
-        _app = builder.Build();
-        _app.Use(SecurityHeaders);
-        _app.Use(Authenticate);
-        _app.Use(GuardOrigin);
-        _app.Use(MapErrors);
-        _app.UseDefaultFiles();
-        _app.UseStaticFiles();
-        MapApi(_app);
-        _app.MapFallback(async ctx =>
+    /// <summary>Adds the middleware and endpoints to an app built by <see cref="HomebaseServices.AddHomebaseServices"/>.</summary>
+    public void Configure(WebApplication app)
+    {
+        var webRoot = app.Environment.WebRootPath;
+        app.Use(SecurityHeaders);
+        app.Use(Authenticate);
+        app.UseMiddleware<CurrentUserMiddleware>();
+        app.Use(GuardOrigin);
+        app.Use(MapErrors);
+        app.UseDefaultFiles();
+        app.UseStaticFiles();
+        MapApi(app);
+        app.MapFallback(async ctx =>
         {
             if (ctx.Request.Path.StartsWithSegments("/api")) { ctx.Response.StatusCode = 404; return; }
             var index = Path.Combine(webRoot, "index.html");
@@ -82,7 +72,7 @@ public sealed partial class WebHost : IAsyncDisposable
         });
     }
 
-    private static string FindWebRoot()
+    public static string FindWebRoot()
     {
         var local = Path.Combine(AppContext.BaseDirectory, "wwwroot");
         if (File.Exists(Path.Combine(local, "index.html"))) return local;
@@ -95,8 +85,6 @@ public sealed partial class WebHost : IAsyncDisposable
         Directory.CreateDirectory(local);
         return local;
     }
-
-    public Task StartAsync() => _app.StartAsync();
 
     // ------------------------------------------------------------------ auth & guards
 
@@ -476,13 +464,5 @@ public sealed partial class WebHost : IAsyncDisposable
         {
             _hub.Unsubscribe(channel);
         }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        _hub.CloseAll();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-        try { await _app.StopAsync(timeout.Token); } catch { }
-        await _app.DisposeAsync();
     }
 }
