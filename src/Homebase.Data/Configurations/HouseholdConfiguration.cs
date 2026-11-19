@@ -15,5 +15,6 @@ public sealed class HouseholdConfiguration : IEntityTypeConfiguration<Household>
         b.Property(h => h.TimeZone).HasMaxLength(100).IsRequired();
         b.Property(h => h.LastSeq).HasDefaultValue(0L);
         b.Property(h => h.Version).HasDefaultValue(0L);
+        b.Property(h => h.AssistantCeilingUsd).HasPrecision(10, 2);
     }
 }

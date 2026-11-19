@@ -64,6 +64,18 @@ public static class HomebaseServices
         services.AddSingleton<Files.IFileStore>(sp => sp.GetRequiredService<Files.LocalFileStore>());
         services.AddScoped<Files.ImportService>();
 
+        // ---- the assistant: turns queued on an in-process channel (SQS in the cloud), run by a background worker
+        services.AddSingleton(Assistant.AssistantOptions.From(config));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<Assistant.IClaudeClient, Assistant.AnthropicClaudeClient>();
+        services.AddSingleton<Assistant.ChannelTurnQueue>();
+        services.AddSingleton<Assistant.ITurnQueue>(sp => sp.GetRequiredService<Assistant.ChannelTurnQueue>());
+        services.AddSingleton<Assistant.TurnCancellations>();
+        services.AddScoped<Assistant.UsageLedger>();
+        services.AddScoped<Assistant.AssistantService>();
+        services.AddScoped<Assistant.AssistantTurnProcessor>();
+        services.AddHostedService<Assistant.TurnWorker>();
+
         services.AddSingleton<FamilyPc.SqliteImporter>();
         services.AddSingleton<WebApi>();
         services.AddSingleton<ExpirySweepService>();

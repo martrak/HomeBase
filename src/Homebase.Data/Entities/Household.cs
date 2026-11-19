@@ -14,4 +14,7 @@ public sealed class Household : EntityBase
     public long LastSeq { get; set; }
     /// <summary>Bumped by every committed write that changed something; see <see cref="HouseholdWrite"/>.</summary>
     public long Version { get; set; }
+    /// <summary>Hidden monthly ceiling on assistant cost, US$; null means the default ($25). Raised per household
+    /// without a deploy.</summary>
+    public decimal? AssistantCeilingUsd { get; set; }
 }

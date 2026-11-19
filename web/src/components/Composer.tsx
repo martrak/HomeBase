@@ -104,7 +104,7 @@ export function Composer() {
       const uploaded: ChatFile[] = [];
       for (const { prepared: p } of files) {
         const info = await api.upload(p!.blob, p!.name);
-        uploaded.push({ blob: p!.blob, name: p!.name, path: info.sourceRef, kind: p!.kind, text: p!.text, unreadable: p!.unreadable });
+        uploaded.push({ blob: p!.blob, name: p!.name, path: info.sourceRef, importId: info.importId, kind: p!.kind, text: p!.text, unreadable: p!.unreadable });
       }
       apiChat.send(prompt, uploaded);
       if (!override) { setText(''); setAbout(null); }

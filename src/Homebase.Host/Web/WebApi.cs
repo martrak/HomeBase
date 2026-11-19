@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Homebase.Core;
+using Homebase.Host.Assistant;
 using Homebase.Data;
 using Homebase.Data.Shared;
 using Homebase.Host.Calendar;
@@ -18,7 +19,7 @@ namespace Homebase.Host.Web;
 
 /// <summary>
 /// The web API (CodeShift pattern): the React frontend, a JSON API over the store, the assistant's
-/// calendar tools and an SSE stream of changes. Binds to loopback only; other devices reach
+/// turns and a realtime stream of changes. Binds to loopback only; other devices reach
 /// it through <c>tailscale serve</c>. Access needs a long-lived token, exchanged once (<c>/?token=…</c>)
 /// for an HttpOnly cookie; state-changing requests must come from this origin. (The token goes with sign-in, M5.)
 /// </summary>
@@ -113,7 +114,7 @@ public sealed partial class WebApi
         var connect = "'self' " + string.Join(' ', hosts.SelectMany(h => new[] { $"wss://{h}", $"ws://{h}" }));
         var headers = ctx.Response.Headers;
         headers.ContentSecurityPolicy =
-            $"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {connect} https://api.anthropic.com; " +
+            $"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {connect}; " +
             "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
@@ -186,11 +187,6 @@ public sealed partial class WebApi
         var originHost = o.IsDefaultPort ? o.Host : $"{o.Host}:{o.Port}";
         var hosts = new[] { ctx.Request.Host.Value, ctx.Request.Headers["X-Forwarded-Host"].ToString() };
         return hosts.Any(h => !string.IsNullOrEmpty(h) && string.Equals(h, originHost, StringComparison.OrdinalIgnoreCase));
-    }
-
-    private sealed class ApiException(int status, string message) : Exception(message)
-    {
-        public int Status { get; } = status;
     }
 
     private static async Task MapErrors(HttpContext ctx, RequestDelegate next)
@@ -433,27 +429,20 @@ public sealed partial class WebApi
         });
 
         // ---------- assistant
-        // The assistant: the browser talks to Claude and runs the calendar tools here.
-        app.MapGet("/api/assistant/tools", () => Ok(_tools.Tools.Select(t => new { name = t.Name, description = t.Description, input_schema = t.InputSchema })));
-        app.MapPost("/api/assistant/tools/{name}", async (HttpContext ctx, string name, CancellationToken _) =>
+        // The assistant runs on the server: a message is queued as a turn and its reply streams on the user's
+        // own realtime channel (/users/{id}/turns). The browser never sees the Claude key.
+        app.MapPost("/api/assistant/turns", async (HttpContext ctx, AssistantService assistant, CancellationToken ct) =>
+            await assistant.StartAsync(await ReadJson<TurnRequest>(ctx), ct) is { } started ? Ok(started) : Results.NoContent());
+        app.MapPost("/api/assistant/turns/{id:long}/cancel", async (long id, AssistantService assistant, CancellationToken ct) =>
         {
-            if (!_tools.Has(name)) throw new ApiException(404, $"Unknown tool '{name}'.");
-            using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
-            var body = await reader.ReadToEndAsync();
-            var args = string.IsNullOrWhiteSpace(body) ? new JsonObject() : JsonNode.Parse(body) as JsonObject ?? throw new ApiException(400, "Tool input must be a JSON object.");
-            // Display tools (show_date, set_filter, highlight) go back to the caller only, never to other open calendars.
-            JsonObject? ui = null;
-            void Capture(string type, JsonObject payload) => ui = new JsonObject { ["type"] = type, ["payload"] = payload };
-            Calendar.Tools.UiCommand += Capture;
-            try
-            {
-                var (text, isError) = _tools.Call(name, args);
-                return Ok(new { text, isError, ui });
-            }
-            finally
-            {
-                Calendar.Tools.UiCommand -= Capture;
-            }
+            await assistant.CancelAsync(id, ct);
+            return Results.NoContent();
+        });
+        app.MapGet("/api/assistant/conversations/current", async (AssistantService assistant, CancellationToken ct) => Ok(await assistant.CurrentAsync(ct)));
+        app.MapPost("/api/assistant/conversations/new", async (AssistantService assistant, CancellationToken ct) =>
+        {
+            await assistant.NewChatAsync(ct);
+            return Results.NoContent();
         });
 
         app.MapGet("/api/pairing", () =>
@@ -474,7 +463,7 @@ public sealed partial class WebApi
 
     /// <summary>Same rules as the cloud's realtime authorizer: a user may only subscribe to their own household's
     /// channel and their own assistant-turn channel.</summary>
-    private static bool MaySubscribe(ICurrentUserService user, string channel) =>
+    internal static bool MaySubscribe(ICurrentUserService user, string channel) =>
         (user.HouseholdId is { } h && channel == RealtimeChangeNotifier.HouseholdChannel(h))
         || (user.UserId is { } u && channel == $"/users/{u}/turns");
 

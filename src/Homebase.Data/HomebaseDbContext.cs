@@ -18,6 +18,10 @@ public sealed class HomebaseDbContext(DbContextOptions<HomebaseDbContext> option
     public DbSet<ChangeLogEntry> ChangeLog => Set<ChangeLogEntry>();
     public DbSet<HouseholdWrite> HouseholdWrites => Set<HouseholdWrite>();
     public DbSet<Import> Imports => Set<Import>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
+    public DbSet<AssistantTurn> AssistantTurns => Set<AssistantTurn>();
+    public DbSet<HouseholdUsage> HouseholdUsage => Set<HouseholdUsage>();
 
     /// <summary>The household every <see cref="IHouseholdEntity"/> query is limited to. Read per query, so it
     /// follows the current user (or the system job's household) of this context's scope.</summary>

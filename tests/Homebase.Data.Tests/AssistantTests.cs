@@ -1,0 +1,256 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Homebase.Core;
+using Homebase.Data.Entities;
+using Homebase.Host.Assistant;
+using Homebase.Host.Realtime;
+using Homebase.Host.Web;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static Homebase.Data.Tests.PostgresFixture;
+
+namespace Homebase.Data.Tests;
+
+/// <summary>The assistant's turn loop on the server, against a fake Claude and the real database, tools and queue.</summary>
+[Collection(PostgresCollection.Name)]
+public sealed class AssistantTests : IDisposable
+{
+    private readonly PostgresFixture _pg;
+
+    public AssistantTests(PostgresFixture pg)
+    {
+        _pg = pg;
+        pg.Claude.Reset();
+        pg.Clock.Now = null;
+    }
+
+    public void Dispose()
+    {
+        _pg.Claude.Reset();
+        _pg.Clock.Now = null;
+    }
+
+    private static AssistantService Assistant(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<AssistantService>();
+
+    /// <summary>Sends a message as the user would; returns the queued turn's ID.</summary>
+    private async Task<long> SendAsync(long user, long home, string text = "Hello", bool notice = false)
+    {
+        await using var scope = _pg.As(user, home);
+        var started = await Assistant(scope).StartAsync(new TurnRequest(text, null, notice), default);
+        return JsonSerializer.SerializeToNode(started)!["turnId"]!.GetValue<long>();
+    }
+
+    /// <summary>Takes the turn off the queue and runs it, as the worker would, collecting what was published.</summary>
+    private async Task<(AssistantTurn Turn, List<RealtimeMessage> Events)> RunAsync(long user, long home, long turnId)
+    {
+        var queue = _pg.Services.GetRequiredService<ChannelTurnQueue>();
+        TurnJob? job = null;
+        while (queue.Reader.TryRead(out var next)) if (next.TurnId == turnId) job = next;
+        Assert.NotNull(job);
+
+        var hub = _pg.Services.GetRequiredService<LocalRealtimeHub>();
+        var channel = TurnEvents.Channel(user);
+        var events = hub.Subscribe(channel);
+        try
+        {
+            await using (var scope = _pg.As(user, home))
+                await scope.ServiceProvider.GetRequiredService<AssistantTurnProcessor>().RunAsync(job, default);
+            var list = new List<RealtimeMessage>();
+            while (events.Reader.TryRead(out var e)) list.Add(e);
+            await using var check = _pg.As(user, home);
+            return (await Db(check).AssistantTurns.SingleAsync(t => t.TurnId == turnId), list);
+        }
+        finally
+        {
+            hub.Unsubscribe(channel, events);
+        }
+    }
+
+    private async Task<JsonNode> CurrentAsync(long user, long home)
+    {
+        await using var scope = _pg.As(user, home);
+        return JsonSerializer.SerializeToNode(await Assistant(scope).CurrentAsync(default), Json.Web)!;
+    }
+
+    [Fact]
+    public async Task Tools_run_in_process_and_the_turn_can_be_reloaded()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = n => n == 0
+            ? FakeClaude.Tools(("get_context", new JsonObject()), ("propose_note", new JsonObject { ["text"] = "Soccer is at the north field." }))
+            : FakeClaude.Text("I proposed the note.");
+
+        var turnId = await SendAsync(user, home, "Remember soccer is at the north field");
+        var (turn, events) = await RunAsync(user, home, turnId);
+
+        Assert.Equal(TurnStatus.Done, turn.Status);
+        Assert.Null(turn.Error);
+        Assert.True(turn.CostUsd > 0);
+        Assert.Equal(2, _pg.Claude.Requests.Count);
+        // The second request carries the first reply (thinking included) and both tool results in one message.
+        var second = _pg.Claude.Requests[1].Messages;
+        Assert.Equal(3, second.Count);
+        Assert.Equal(new[] { "turn", "tool", "tool", "tool", "tool", "proposals", "text", "done" }, events.Select(e => e.Type));
+        Assert.Equal("I proposed the note.", events.Single(e => e.Type == "text").Data["delta"]!.GetValue<string>());
+        Assert.Equal("done", events[^1].Data["status"]!.GetValue<string>());
+
+        // The tool ran as this user, in this household: the proposal is there for review.
+        await using (var scope = _pg.As(user, home))
+        {
+            var calendar = Calendar(scope);
+            calendar.Open(write: false);
+            Assert.Contains(calendar.Store.Proposals, p => p.Status == "pending" && p.Note == "Soccer is at the north field.");
+            var usage = await Db(scope).HouseholdUsage.SingleAsync();
+            Assert.Equal(1, usage.Turns);
+            Assert.Equal(200, usage.InputTokens);
+        }
+
+        // A page that disconnected mid-turn loads the same conversation back.
+        var current = await CurrentAsync(user, home);
+        Assert.Null(current["runningTurnId"]);
+        Assert.Equal(new[] { "user", "tool", "tool", "proposals", "assistant" }, current["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task A_refusal_fails_the_turn_and_is_left_out_of_the_next_one()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = n => n == 0 ? FakeClaude.Refusal() : FakeClaude.Text("Sure.");
+
+        var (refused, events) = await RunAsync(user, home, await SendAsync(user, home, "Something refused"));
+        Assert.Equal(TurnStatus.Failed, refused.Status);
+        Assert.Equal("Claude declined to answer that.", refused.Error);
+        Assert.Equal("failed", events[^1].Data["status"]!.GetValue<string>());
+
+        var (next, _) = await RunAsync(user, home, await SendAsync(user, home, "Something else"));
+        Assert.Equal(TurnStatus.Done, next.Status);
+        Assert.Single(_pg.Claude.Requests[1].Messages);
+    }
+
+    [Fact]
+    public async Task Stop_ends_the_turn_and_keeps_what_completed()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        long turnId = 0;
+        _pg.Claude.Reply = _ => FakeClaude.Tools(("get_context", new JsonObject()));
+        _pg.Claude.Before = async n =>
+        {
+            await using var scope = _pg.As(user, home);
+            await Assistant(scope).CancelAsync(turnId, default);
+        };
+        turnId = await SendAsync(user, home);
+        var (turn, _) = await RunAsync(user, home, turnId);
+
+        Assert.Equal(TurnStatus.Stopped, turn.Status);
+        Assert.Equal("Stopped.", turn.Error);
+        Assert.Single(_pg.Claude.Requests);
+        await using var scope = _pg.As(user, home);
+        // The round that finished is saved whole (the call and its result), so the history stays valid.
+        Assert.Equal(new[] { MessageKind.User, MessageKind.Assistant, MessageKind.ToolResults },
+            await Db(scope).ConversationMessages.Where(m => m.TurnId == turnId).OrderBy(m => m.Seq).Select(m => m.Kind).ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_turn_stopped_before_it_starts_never_calls_Claude()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        var turnId = await SendAsync(user, home);
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).CancelAsync(turnId, default);
+        var (turn, _) = await RunAsync(user, home, turnId);
+        Assert.Equal(TurnStatus.Stopped, turn.Status);
+        Assert.Empty(_pg.Claude.Requests);
+    }
+
+    [Fact]
+    public async Task The_round_cap_stops_a_loop_that_never_ends()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = _ => FakeClaude.Tools(("get_context", new JsonObject()));
+        var (turn, _) = await RunAsync(user, home, await SendAsync(user, home));
+        Assert.Equal(TurnStatus.Stopped, turn.Status);
+        Assert.Equal("Stopped after 25 tool rounds.", turn.Error);
+        Assert.Equal(25, _pg.Claude.Requests.Count);
+    }
+
+    [Fact]
+    public async Task One_turn_at_a_time_and_a_limit_per_hour()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        await SendAsync(user, home);
+        var busy = await Assert.ThrowsAsync<ApiException>(() => SendAsync(user, home));
+        Assert.Equal(409, busy.Status);
+
+        var (other, otherHome) = await _pg.NewHouseholdAsync();
+        await using (var scope = _pg.As(other, otherHome))
+        {
+            var db = Db(scope);
+            var conversation = new Conversation { UserId = other, LastActivityUtc = DateTime.UtcNow };
+            db.Conversations.Add(conversation);
+            await db.SaveChangesAsync();
+            for (var i = 0; i < 30; i++) db.AssistantTurns.Add(new AssistantTurn { UserId = other, ConversationId = conversation.ConversationId, Status = TurnStatus.Done });
+            await db.SaveChangesAsync();
+        }
+        var limited = await Assert.ThrowsAsync<ApiException>(() => SendAsync(other, otherHome));
+        Assert.Equal(429, limited.Status);
+    }
+
+    [Fact]
+    public async Task The_ceiling_pauses_the_assistant_until_next_month_unless_the_household_is_raised()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Clock.Now = new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+        await using (var scope = _pg.As(user, home))
+        {
+            Db(scope).HouseholdUsage.Add(new HouseholdUsage { Month = new DateOnly(2026, 11, 1), CostUsd = 25m });
+            await Db(scope).SaveChangesAsync();
+        }
+        var paused = await Assert.ThrowsAsync<ApiException>(() => SendAsync(user, home));
+        Assert.Equal(403, paused.Status);
+        Assert.Equal(AssistantOptions.Paused, paused.Message);
+
+        // The household's own setting overrides the default.
+        await using (var scope = _pg.As(user, home))
+        {
+            await Db(scope).Households.Where(h => h.HouseholdId == home).ExecuteUpdateAsync(s => s.SetProperty(h => h.AssistantCeilingUsd, 100m));
+        }
+        var allowed = await SendAsync(user, home);
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).CancelAsync(allowed, default);
+        await RunAsync(user, home, allowed);
+
+        // A new month starts from zero.
+        var (fresh, freshHome) = await _pg.NewHouseholdAsync();
+        await using (var scope = _pg.As(fresh, freshHome))
+        {
+            Db(scope).HouseholdUsage.Add(new HouseholdUsage { Month = new DateOnly(2026, 10, 1), CostUsd = 40m });
+            await Db(scope).SaveChangesAsync();
+        }
+        Assert.True(await SendAsync(fresh, freshHome) > 0);
+    }
+
+    [Fact]
+    public async Task A_turn_that_crosses_the_ceiling_stops_after_its_round()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        // One round costing far more than $25 (300M input tokens).
+        _pg.Claude.Reply = _ => FakeClaude.ToolsCosting(300_000_000, ("get_context", new JsonObject()));
+        var (turn, _) = await RunAsync(user, home, await SendAsync(user, home));
+        Assert.Equal(TurnStatus.Stopped, turn.Status);
+        Assert.Equal(AssistantOptions.Paused, turn.Error);
+        Assert.Single(_pg.Claude.Requests);
+    }
+
+    [Fact]
+    public async Task An_app_note_goes_only_to_a_conversation_under_way()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        await using (var scope = _pg.As(user, home))
+            Assert.Null(await Assistant(scope).StartAsync(new TurnRequest("[Homebase] Accepted 1.", null, Notice: true), default));
+
+        _pg.Claude.Reply = _ => FakeClaude.Text("Noted.");
+        await RunAsync(user, home, await SendAsync(user, home));
+        var (turn, _) = await RunAsync(user, home, await SendAsync(user, home, "[Homebase] Accepted 1.", notice: true));
+        Assert.Equal(TurnStatus.Done, turn.Status);
+        var items = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>());
+        Assert.Equal(new[] { "user", "assistant", "notice", "assistant" }, items);
+    }
+}

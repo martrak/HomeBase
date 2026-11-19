@@ -1,4 +1,4 @@
-import type { UiCommand } from './state';
+import type { ChatItem } from './assistant/apiChat';
 
 // Types mirror the host's JSON (camelCase properties, snake_case enum values).
 // Times are household wall-clock strings: "2026-11-16T08:30:00".
@@ -149,10 +149,12 @@ export const api = {
   notes: () => request<{ text: string }>('GET', '/api/notes'),
   saveNotes: (text: string) => request<void>('PUT', '/api/notes', { text }),
 
-  /** The calendar tools the assistant calls. */
-  assistantTools: () => request<{ name: string; description: string; input_schema: { type: 'object'; [k: string]: unknown } }[]>('GET', '/api/assistant/tools'),
-  callTool: (name: string, input: Record<string, unknown>) =>
-    request<{ text: string; isError: boolean; ui?: UiCommand | null }>('POST', `/api/assistant/tools/${encodeURIComponent(name)}`, input),
+  /** The assistant, which runs on the server: queue a turn (null for an app note with no conversation to go to). */
+  startTurn: (t: { text: string; notice: boolean; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
+    request<{ turnId: number; conversationId: number } | undefined>('POST', '/api/assistant/turns', t).then((r) => r ?? null),
+  cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
+  currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),
+  newChat: () => request<void>('POST', '/api/assistant/conversations/new'),
   pairing: () => request<{ local: string; phone?: string | null; hint: string }>('GET', '/api/pairing'),
 
   /**

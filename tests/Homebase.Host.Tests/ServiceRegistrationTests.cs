@@ -49,6 +49,17 @@ public sealed class ServiceRegistrationTests : IDisposable
     }
 
     [Fact]
+    public void A_turn_job_scope_resolves_the_assistant()
+    {
+        using var app = Build();
+        Assert.Contains(app.Services.GetServices<IHostedService>(), s => s is Homebase.Host.Assistant.TurnWorker);
+        Assert.Same(app.Services.GetRequiredService<Homebase.Host.Assistant.ITurnQueue>(), app.Services.GetRequiredService<Homebase.Host.Assistant.ChannelTurnQueue>());
+        using var scope = app.Services.CreateScope();
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Homebase.Host.Assistant.AssistantTurnProcessor>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Homebase.Host.Assistant.AssistantService>());
+    }
+
+    [Fact]
     public void Cloud_mode_is_not_implemented_yet()
     {
         var builder = WebApplication.CreateBuilder();

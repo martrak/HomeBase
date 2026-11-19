@@ -3,9 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, type Proposal } from '../api';
 import { useApp } from '../state';
 import { ApiChat } from './ApiChat';
-import { useApiKey } from '../assistant/apiKey';
-import { apiChat, MODEL, useChat } from '../assistant/apiChat';
-import { formatCost, useTotalCost } from '../assistant/apiCost';
+import { apiChat, formatCost, useChat } from '../assistant/apiChat';
 import { Composer } from './Composer';
 import { ReviewList } from './ReviewList';
 import { ChangeLog } from './ChangeLog';
@@ -14,9 +12,7 @@ import './AssistantPane.css';
 export function AssistantPane() {
   const app = useApp();
   const { boot, version } = app;
-  const hasKey = useApiKey() !== null;
   const chat = useChat();
-  const totalCost = useTotalCost();
   const [tab, setTab] = useState<'chat' | 'review' | 'history'>('chat');
   const [proposals, setProposals] = useState<Proposal[]>([]);
 
@@ -25,6 +21,9 @@ export function AssistantPane() {
   }, [version, boot.pending]);
 
   const pending = proposals.filter((p) => p.status === 'pending');
+
+  // The conversation lives on the server; follow this user's turns.
+  useEffect(() => { if (boot.userId) apiChat.connect(boot.userId); }, [boot.userId]);
 
   // Asking about an event happens in the chat tab.
   useEffect(() => { if (app.asking) setTab('chat'); }, [app.asking?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -38,19 +37,18 @@ export function AssistantPane() {
         </button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History</button>
         <span className="spacer" />
-        {hasKey && (
+        {chat.configured && (
           <>
-            <span className="muted small" title={`Estimated cost of this conversation with ${MODEL}, from list prices. All conversations in this browser: ${formatCost(totalCost)}`}>{formatCost(chat.cost)}</span>
+            <span className="muted small" title="Estimated cost of this conversation, from list prices">{formatCost(chat.cost)}</span>
             {chat.busy && <button className="btn ghost small" title="Stop the reply" aria-label="Stop the reply" onClick={() => apiChat.stop()}><Square className="fill" aria-hidden /></button>}
-            <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => apiChat.reset()}>New chat</button>
+            <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => void apiChat.reset()}>New chat</button>
           </>
         )}
       </nav>
       <div className="tab-body" hidden={tab !== 'chat'}>
-        {!hasKey && (
+        {!chat.configured && (
           <div className="banner">
-            <span>Add a Claude API key to use the assistant. The calendar works without it.</span>
-            <button className="btn primary small" onClick={() => app.openSettings('assistant')}>Add key</button>
+            <span>The assistant isn't set up on the server (set ANTHROPIC_API_KEY and restart). The calendar works without it.</span>
           </div>
         )}
         <ApiChat proposals={proposals} />
