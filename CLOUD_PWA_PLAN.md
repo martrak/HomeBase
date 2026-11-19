@@ -384,8 +384,8 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
 
 - How long to keep import files: 30 days after settling, with a 90-day S3 backstop, are starting guesses. Should a household be able to "keep this source" on an event, or turn retention off?
 - Is text-only `.docx` conversion good enough, or will layout-heavy Word documents (tables of dates with merged cells, embedded images) need conversion to PDF on the server?
-
 - Should a household be able to have more than one owner, and can an owner leave?
-- The turn rate limit (30 an hour is a placeholder) and the operator alert threshold ($2.50 a household per month).- What happens to the self-hosted version: keep a single-household local mode, or retire it?
+- The turn rate limit (30 an hour is a placeholder) and the operator alert threshold ($2.50 a household per month).
+- What happens to the self-hosted version: keep a single-household local mode, or retire it?
 - Which Postgres provider to use, and whether its pooler supports the prepared statements EF Core/Npgsql use (if not, set `No Reset On Close`/`Max Auto Prepare=0`).
 - Contactify plan, item 5 (signing in with a login that already belongs to another account) doesn't apply, since there are no guests. The household equivalent does: someone opens an invite while already in another household.
