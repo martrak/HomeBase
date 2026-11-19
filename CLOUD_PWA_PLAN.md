@@ -14,6 +14,8 @@ Port these from Contactify, adapted where noted:
 
 Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in design. This plan builds on it and notes where Homebase differs.
 
+**The app always runs locally, and the local version comes first.** One machine with no AWS account must be able to run the whole app, assistant included: Postgres in Docker, `dotnet run` and `npm run dev`, with the Claude key in an environment variable. Every phase is built and working in local mode before its AWS parts are written. See decision 11 and "Local mode" below.
+
 ## What changes and why
 
 | Today | Cloud |
@@ -54,19 +56,48 @@ Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in d
 8. **The store doesn't depend on an in-memory cache.** Every request loads its household's documents in one query by `HouseholdId`. Households are small (hundreds of documents), so this is cheap. Writes run in a transaction that first runs `SELECT … FOR UPDATE` on the `Households` row. That makes writes within one household take turns, as `CalendarStore`'s lock does today, while different households still run in parallel.
 9. **Postgres hosting: the same as Contactify.** The connection string comes from SSM and Lambda runs outside a VPC, so no NAT gateway or VPC endpoints are needed. Keep Npgsql pool sizes small (`Maximum Pool Size=2`) and use the provider's connection pooler, because each Lambda instance holds its own connections. Running RDS inside a VPC would add RDS Proxy plus NAT or VPC endpoints to reach Google, Apple and S3. That costs more than the app needs.
 10. **The Claude API key never reaches the browser; the assistant runs on the server.** Today each device keeps the key in the browser (`dangerouslyAllowBrowser`). Any script on the page or any browser extension could read it, and in a hosted multi-family service it would also mean handing every family a key. In the cloud:
-    - **One service-owned key**, stored as an SSM SecureString and read only by the assistant worker Lambda.
+    - **One service-owned key**, stored as an SSM SecureString and read only by the assistant worker Lambda. Locally it comes from the `ANTHROPIC_API_KEY` environment variable ("Local mode").
     - **Each turn runs as a background job**, the same shape as Contactify's SQS extraction job. A turn can take minutes with tool rounds, well past the API gateway's 30-second limit. The .NET managed runtime also doesn't support Lambda response streaming, so streaming straight back over HTTP isn't an option.
     - **Text streams back over AppSync Events**, which the app already uses for live updates (decision 7).
     - The details are in phase 2c.
+11. **Every AWS service sits behind an interface with a local implementation.** `Homebase.Core` and the request handlers never know which mode they're in; the host picks the implementations at startup (cloud when running on Lambda, local otherwise). The SQS queue becomes an in-process channel, AppSync becomes an in-process hub served over SSE, S3 becomes a folder, SSM becomes environment variables and user secrets, and the scheduled Lambda becomes a timer. The table is in "Local mode".
 
 ## Work
+
+### Local mode (build this first, keep it working)
+
+**What stands in for each AWS piece:**
+
+| Cloud | Interface | Local |
+| --- | --- | --- |
+| SQS turn queue + `AssistantTurnEntryPoint` Lambda | `ITurnQueue` | `ChannelTurnQueue`: a bounded `System.Threading.Channels` channel read by a `BackgroundService` in the host. It calls the same `AssistantTurnProcessor` the Lambda handler calls, so the turn loop has one implementation. A single reader runs turns one at a time. Queued turns are lost if the host stops, which is fine locally; the turn is marked failed on the next start |
+| AppSync Events publishing | `IRealtimePublisher`, used by `IChangeNotifier` and the assistant worker | `LocalRealtimeHub`: in-process, served to the browser over SSE at `GET /api/realtime?channel=…`. It checks the same JWT and the same channel rules as the realtime authorizer (`/households/{own id}`, `/users/{own id}/turns`) |
+| AppSync subscription in the browser | `web/src/realtime` client | Chosen from `GET /api/config`: the AppSync WebSocket in the cloud, `EventSource` on `/api/realtime` locally. Same channel names and message shapes, so `useHouseholdChanges` and the chat don't care which |
+| S3 imports bucket + presigned URLs | `IFileStore` | `LocalFileStore` under the data folder (`--data`). `upload-url` returns a short-lived signed URL to `/api/local/files/{key}` that accepts the PUT with the same 10 MB check, so the browser's upload code is the same |
+| PDFs sent to Claude as a presigned S3 link | `IFileStore.ClaudeSource` | Anthropic's servers can't reach localhost, so locally the worker reads the file from disk and sends it as base64. The phone still uploads it only once; the re-sending happens from the host |
+| EventBridge Scheduler + `ExpirySweepEntryPoint` | `ExpirySweep` | A hosted timer every 10 minutes calling the same class (today's `System.Threading.Timer`) |
+| SSM parameters | `IConfiguration` | Environment variables and `dotnet user-secrets` |
+| Google/Apple sign-in | — | A dev sign-in, only when `ASPNETCORE_ENVIRONMENT=Development`: `POST /api/auth/dev` signs in as a seeded user and household and issues the same JWT and refresh cookie as real sign-in. Real Google sign-in can also be tried locally with a `http://localhost` redirect URI; Apple needs a public https address, for example through `tailscale funnel` |
+| Managed Postgres | — | Postgres in Docker, from a `docker-compose.yml` in the repo |
+| CloudFront on one origin | — | The Vite dev server proxying `/api`, as today, or Kestrel serving the built `wwwroot` |
+
+**The Claude key locally:**
+- Set `ANTHROPIC_API_KEY` before starting the host: `$env:ANTHROPIC_API_KEY = "sk-ant-…"` for one PowerShell session, `setx ANTHROPIC_API_KEY "sk-ant-…"` to keep it for the user, or `dotnet user-secrets set ANTHROPIC_API_KEY "sk-ant-…" --project src/Homebase.Host`.
+- It's the name the C# SDK reads by default. In the cloud, the worker loads the SSM parameter into the same setting at startup, so the code reads one setting in both modes.
+- If it's missing, the host still starts and the calendar works. Assistant turns are refused with "The assistant isn't set up: set ANTHROPIC_API_KEY and restart", shown in the chat pane. The key is never logged and never sent to the browser in either mode.
+- The Settings → Assistant key screen goes away (phase 2c), so this is the only way to give the local host a key.
+
+**Order of work:**
+1. Get the local version running end to end first: phases 1–3 against the local implementations above (Postgres in Docker, the channel queue, the local hub, files on disk, dev sign-in, the key from the environment), and the phase 4 PWA pieces that don't need a public address.
+2. Only then write the AWS implementations (`SqsTurnQueue`, `AppSyncRealtimePublisher`, `S3FileStore`, SSM loading, the Lambda entry points) and the CDK stack, in phase 6.
+3. Keep local mode working afterwards. CI runs the tests and a local smoke test: start the host, dev sign-in, create an event, and run an assistant turn against a fake Claude client through the channel queue and the local hub.
 
 ### Phase 1: cloud host foundation
 
 - Retarget `Homebase.Host` to `net10.0` and add `Amazon.Lambda.AspNetCoreServer`.
   - Add `LambdaEntryPoint : APIGatewayHttpApiV2ProxyFunction`, as in Contactify.
   - Keep a Kestrel `Program` for running locally.
-  - Remove `TrayContext`, the `UseWindowsForms` setting, loopback-only binding, `--data`/`--no-tray`/`--no-browser`, the token and pairing code, and `HouseholdSettings.PublicUrl`.
+  - Remove `TrayContext`, the `UseWindowsForms` setting, loopback-only binding, `--no-tray`/`--no-browser`, the token and pairing code, and `HouseholdSettings.PublicUrl`. Keep `--data`: in local mode it's where `LocalFileStore` keeps imports.
 - Add EF Core with Npgsql, and a `HomebaseDbContext`. Use EF compiled models to cut cold-start time.
 - **Audit model**, ported from Contactify:
   - `Data/Shared/Entities/IEntityBase.cs` and `EntityBase.cs`: `CreatedByUserId`, `CreatedAtUtc`, `UpdatedByUserId`, `UpdatedAtUtc`.
@@ -100,8 +131,8 @@ Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in d
   
   Reads skip the lock.
 - Replace `EventHub` and `CalendarStore.Changed` with an **`IChangeNotifier.Notify(householdId, seq)`**. The unit of work calls it **after the commit**, outside the row lock, so a slow publish can't hold up other writes. If the publish fails, log a warning and carry on: devices catch up when they next poll.
-  - `AppSyncChangeNotifier`, for the cloud: one HTTP POST to the AppSync Events publish endpoint, signed with IAM credentials.
-  - `NullChangeNotifier`, for local development and tests: devices fall back to polling. A Kestrel WebSocket version can come later if local development needs instant updates.
+  - The notifier publishes through `IRealtimePublisher` (decision 11). In the cloud that's `AppSyncRealtimePublisher`: one HTTP POST to the AppSync Events publish endpoint, signed with IAM credentials. Locally it's `LocalRealtimeHub`, so local devices get updates right away too.
+  - Tests use an in-memory publisher that records what was sent.
   - How devices find out about changes is in phase 3, "Seeing other people's changes".
 - **The assistant's display tools** (`show_date`, `set_filter`, `highlight`):
   - Stop using `AssistantTools.UiCommand`.
@@ -220,12 +251,12 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
    - checks the attachment limits, the user's turn rate limit and the household's hard ceiling (below);
    - refuses if the user already has a turn running;
    - saves the user's message;
-   - queues a job on SQS and returns `{ turnId }` straight away.
-3. The **assistant worker Lambda**, a new `AssistantTurnEntryPoint` handler built from the same package with a 15-minute timeout, runs the tool loop now in `apiChat.runTurn`:
+   - queues a job through `ITurnQueue` (SQS in the cloud, the in-process channel locally) and returns `{ turnId }` straight away.
+3. The **assistant worker** runs the tool loop now in `apiChat.runTurn`. The loop lives in `AssistantTurnProcessor`; in the cloud it's called by a new `AssistantTurnEntryPoint` Lambda handler built from the same package with a 15-minute timeout, and locally by the `BackgroundService` reading the channel:
    - It uses the official C# SDK (`Anthropic` NuGet package, `client.Messages.CreateStreaming`).
    - It keeps today's settings: model `claude-haiku-5-5`, adaptive thinking, `effort: medium`, prompt caching, `MAX_ROUNDS` = 25, and the server-side refusal fallback.
    - Tools run **in-process** through `ToolRunner` under that user's `ICurrentUserService`. The audit fields therefore hold the user's ID with `Actor` = `Assistant`, and `POST /api/assistant/tools` is removed.
-   - Images and PDFs go to Claude as presigned S3 links (`source: { type: "url" }`), so the worker never handles file bytes.
+   - Images and PDFs go to Claude as presigned S3 links (`source: { type: "url" }`), so the worker never handles file bytes. Locally they go as base64 from disk, since Anthropic can't fetch from localhost.
 4. **Streaming to the browser:** the worker publishes events to the AppSync channel `/users/{userId}/turns`:
    - text deltas, batched every ~250 ms so as not to send one message per token;
    - tool-call status lines;
@@ -378,7 +409,8 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
 
 - Cold starts: turn on SnapStart for the API Lambda if the .NET 10 managed runtime supports it. If not, publish ReadyToRun. Avoid costly work in `Program` startup, and load keys and settings lazily.
 - Set reserved concurrency on the API Lambda. That caps cost and also caps Postgres connections.
-- Update the README: remove the Tailscale, tray and phone-pairing sections, and describe local development (Kestrel + Vite + local Postgres in Docker).
+- Write the AWS implementations of the local-mode interfaces: `SqsTurnQueue`, `AppSyncRealtimePublisher`, `S3FileStore` (presigned PUT/GET, URL sources for Claude), loading SSM parameters into configuration, and the Lambda entry points. Local mode stays the default when not running on Lambda.
+- Update the README: remove the Tailscale, tray and phone-pairing sections, and describe local development: `docker compose up` for Postgres, `ANTHROPIC_API_KEY` in the environment, Kestrel + Vite, and dev sign-in.
 
 ## Open questions
 
@@ -386,6 +418,6 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
 - Is text-only `.docx` conversion good enough, or will layout-heavy Word documents (tables of dates with merged cells, embedded images) need conversion to PDF on the server?
 - Should a household be able to have more than one owner, and can an owner leave?
 - The turn rate limit (30 an hour is a placeholder) and the operator alert threshold ($2.50 a household per month).
-- What happens to the self-hosted version: keep a single-household local mode, or retire it?
+- Local mode is kept for development (decision 11). Should it also be offered to families who want to self-host, which would need a real sign-in that works without Google/Apple, or stay a developer tool?
 - Which Postgres provider to use, and whether its pooler supports the prepared statements EF Core/Npgsql use (if not, set `No Reset On Close`/`Max Auto Prepare=0`).
 - Contactify plan, item 5 (signing in with a login that already belongs to another account) doesn't apply, since there are no guests. The household equivalent does: someone opens an invite while already in another household.
