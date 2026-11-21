@@ -14,6 +14,9 @@
   `%LOCALAPPDATA%\Homebase-backups\<timestamp>`, stops only the installed copy (matched by its path, never a debug
   run), swaps the files and starts it again.
 - Stop or restart the installed app only when the user says so, and back up its data folder first.
+- **The user's own instance** runs in Docker (`docker compose --profile mine up -d --build`, container
+  `homebase-mine`): port 5300, database `homebase_mine`, volume `homebase-mine-data`, secrets in `%USERPROFILE%\.homebase\mine.env` (outside the repo, shared by all worktrees),
+  `tailscale serve` on `https://stev-pc.tail48e030.ts.net:5300`. Separate from both dev and the family's app.
 
 ## Database (local mode)
 

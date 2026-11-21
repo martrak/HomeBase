@@ -1,9 +1,18 @@
-# Local Postgres for Homebase / Family Playbook development.
+# Local Postgres for Homebase / Family Playbook development, and the personal instance.
 # Port 5433 so it can run alongside Contactify's container on 5432.
+#
+#   docker compose up -d                          # Postgres only (development)
+#   docker compose --profile mine up -d --build   # also the personal instance on 127.0.0.1:5300
+#
+# A fixed project name, so any checkout or worktree uses the same containers and volumes
+# (homebase-local_homebase-pg, homebase-local_homebase-mine-data) instead of starting empty ones.
+name: homebase-local
+
 services:
   postgres:
     image: postgres:16
     container_name: homebase-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: homebase
       POSTGRES_USER: homebase
@@ -18,5 +27,26 @@ services:
       timeout: 3s
       retries: 10
 
+  # A release build for one person until the cloud version is ready. Its own database (homebase_mine, created by
+  # the migrations at startup) and data volume; never the dev database or the installed family app.
+  mine:
+    profiles: ["mine"]
+    build: .
+    container_name: homebase-mine
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Secrets live outside the repo so every worktree shares them (copy mine.env.example there).
+    env_file: ${HOMEBASE_CONFIG:-${USERPROFILE}/.homebase}/mine.env
+    environment:
+      ConnectionStrings__Homebase: "Host=postgres;Port=5432;Database=homebase_mine;Username=homebase;Password=homebase-local"
+      TZ: America/New_York
+    ports:
+      - "127.0.0.1:5300:5300"   # tailscale serve --bg --https=5300 http://127.0.0.1:5300
+    volumes:
+      - homebase-mine-data:/data
+
 volumes:
   homebase-pg:
+  homebase-mine-data:

@@ -56,6 +56,21 @@ dotnet run --project src\Homebase.Host -- --import-sqlite <copy of %LOCALAPPDATA
 
 It fills the seeded local household, which must be empty. Use a copy, never the live folder.
 
+## My instance (Docker, until the cloud version is ready)
+
+A release build of this branch for one person, in a container next to the dev Postgres: its own database
+(`homebase_mine`) and data volume, on `127.0.0.1:5300`, reached at `https://stev-pc.tail48e030.ts.net:5300`.
+
+```
+mkdir $env:USERPROFILE\.homebase; copy mine.env.example $env:USERPROFILE\.homebase\mine.env   # once; fill it in
+docker compose --profile mine up -d --build          # build and (re)start it; rerun after pulling changes
+tailscale serve --bg --https=5300 http://127.0.0.1:5300   # once
+docker logs -f homebase-mine
+```
+
+It runs as Production, so there's no dev sign-in: sign in with Google (redirect URI
+`https://stev-pc.tail48e030.ts.net:5300/api/auth/google/callback`). The first sign-in creates the household.
+
 ## The installed app
 
 The family's app is a release build installed with `.\publish-local.ps1` (see `CLAUDE.md`), on port 5280 behind

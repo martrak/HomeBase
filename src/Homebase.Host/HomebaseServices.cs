@@ -32,7 +32,7 @@ public static class HomebaseServices
 
         webHost?.ConfigureKestrel(k =>
         {
-            k.Listen(IPAddress.Loopback, options.Port);
+            k.Listen(options.ListenAddress, options.Port);
             k.Limits.MaxRequestBodySize = 30 * 1024 * 1024;
         });
 

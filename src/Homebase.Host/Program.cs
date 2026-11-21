@@ -8,7 +8,8 @@ if (options.ShowHelp)
         Homebase (Family Playbook, local mode) - family calendar with a Claude assistant
 
           --data <dir>     Data folder (default %LOCALAPPDATA%\FamilyPlaybook-dev)
-          --port <n>       Web port on 127.0.0.1 (default 5290)
+          --port <n>       Web port (default 5290)
+          --listen <ip>    Address to bind (default 127.0.0.1; the Docker image uses 0.0.0.0)
           --dev            Development: allow the Vite dev server origin
           --import-sqlite <dir>
                            Copy a family PC's Homebase folder (homebase.db, notes.md, imports/) into
@@ -51,6 +52,8 @@ namespace Homebase.Host
     {
         public string DataDirectory { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FamilyPlaybook-dev");
         public int Port { get; init; } = 5290;
+        /// <summary>The address Kestrel binds. Loopback by default; a container passes 0.0.0.0 (its port is published to the host's loopback).</summary>
+        public System.Net.IPAddress ListenAddress { get; init; } = System.Net.IPAddress.Loopback;
         public bool Dev { get; init; }
         public bool ShowHelp { get; init; }
         public string? ImportSqlite { get; init; }
@@ -64,6 +67,7 @@ namespace Homebase.Host
                 {
                     "--data" => o with { DataDirectory = Path.GetFullPath(args[++i]) },
                     "--port" => o with { Port = int.Parse(args[++i]) },
+                    "--listen" => o with { ListenAddress = System.Net.IPAddress.Parse(args[++i]) },
                     "--dev" => o with { Dev = true },
                     "--import-sqlite" => o with { ImportSqlite = Path.GetFullPath(args[++i]) },
                     "-h" or "--help" => o with { ShowHelp = true },
