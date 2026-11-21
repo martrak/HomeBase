@@ -39,6 +39,13 @@ export function AccountSettings() {
   const newInvite = async () => {
     try { setInvite(await api.createInvite()); load(); } catch (e) { app.toast(errorText(e), 'error'); }
   };
+  // "This is me": which calendar person this account is. The assistant uses it for "I", "me" and "my".
+  const me = people?.people.find((p) => p.userId === session?.user.userId);
+  const takenByOthers = new Set(people?.people.filter((p) => p.userId !== me?.userId && p.memberId).map((p) => p.memberId!) ?? []);
+  const link = async (memberId: string) => {
+    try { await api.linkMember(memberId || null); load(); app.toast(memberId ? 'Linked' : 'Unlinked'); } catch (e) { app.toast(errorText(e), 'error'); }
+  };
+
   const revoke = async () => {
     try { await api.revokeInvites(); setInvite(null); load(); app.toast('Invite links turned off'); } catch (e) { app.toast(errorText(e), 'error'); }
   };
@@ -53,6 +60,15 @@ export function AccountSettings() {
           </div>
           <button className="btn" onClick={() => void auth.signOut()}>Sign out</button>
         </div>
+        {people && (
+          <label>This is me
+            <select value={me?.memberId ?? ''} onChange={(e) => void link(e.target.value)}>
+              <option value="">Not set</option>
+              {app.boot.members.filter((m) => !takenByOthers.has(m.id)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+            <span className="muted small">The assistant takes "I", "me" and "my" to mean this person.</span>
+          </label>
+        )}
       </section>
 
       <section className="card-form">

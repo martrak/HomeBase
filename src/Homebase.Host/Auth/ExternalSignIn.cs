@@ -14,7 +14,14 @@ using Microsoft.IdentityModel.Tokens;
 namespace Homebase.Host.Auth;
 
 /// <summary>Who Google or Apple says signed in, from a checked ID token.</summary>
-public sealed record ExternalIdentity(string Provider, string Subject, string? Email, bool EmailVerified, string? Name);
+public sealed record ExternalIdentity(string Provider, string Subject, string? Email, bool EmailVerified, string? Name,
+    string? GivenName = null, string? FamilyName = null);
+
+/// <summary>The name Apple posts beside the token, on the first sign-in only.</summary>
+public sealed record AppleUserName(string? FirstName, string? LastName)
+{
+    public string? Full => $"{FirstName} {LastName}".Trim() is { Length: > 0 } s ? s : null;
+}
 
 /// <summary>A provider's published signing keys. A seam so tests can sign their own ID tokens.</summary>
 public interface IProviderKeys
@@ -58,7 +65,7 @@ public sealed class IdTokenValidator(IProviderKeys keys, AuthOptions options)
         [Providers.Apple] = ["https://appleid.apple.com"],
     };
 
-    public async Task<ExternalIdentity> ValidateAsync(string provider, string idToken, string nonce, string? appleName, CancellationToken ct)
+    public async Task<ExternalIdentity> ValidateAsync(string provider, string idToken, string nonce, AppleUserName? appleName, CancellationToken ct)
     {
         var audience = provider == Providers.Google ? options.GoogleClientId : options.AppleServicesId;
         var result = await new JsonWebTokenHandler().ValidateTokenAsync(idToken, new TokenValidationParameters
@@ -79,9 +86,15 @@ public sealed class IdTokenValidator(IProviderKeys keys, AuthOptions options)
         var email = (Claim("email") as string)?.Trim().ToLowerInvariant();
         // Google sends a boolean; Apple sends "true" as a string.
         var verified = Claim("email_verified") switch { bool b => b, string s => s == "true", _ => false };
-        var name = provider == Providers.Google ? Claim("name") as string : appleName;
-        return new ExternalIdentity(provider, sub, email, verified && email is not null, string.IsNullOrWhiteSpace(name) ? null : name.Trim());
+        var google = provider == Providers.Google;
+        var name = google ? Claim("name") as string : appleName?.Full;
+        // Google's profile scope puts the parts in the token (given_name, family_name); Apple posts them beside it.
+        var given = google ? Claim("given_name") as string : appleName?.FirstName;
+        var family = google ? Claim("family_name") as string : appleName?.LastName;
+        return new ExternalIdentity(provider, sub, email, verified && email is not null, Clean(name), Clean(given), Clean(family));
     }
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }
 
 public sealed class SignInFailedException(string message, Exception? inner = null) : Exception(message, inner);
@@ -217,14 +230,14 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
     }
 
     /// <summary>Apple sends the name only on the first sign-in, as a <c>user</c> form field outside the ID token.</summary>
-    private static string? AppleName(string? userJson)
+    private static AppleUserName? AppleName(string? userJson)
     {
         if (string.IsNullOrEmpty(userJson)) return null;
         try
         {
             var name = JsonNode.Parse(userJson)?["name"];
-            var full = $"{name?["firstName"]?.GetValue<string>()} {name?["lastName"]?.GetValue<string>()}".Trim();
-            return full.Length > 0 ? full : null;
+            var parsed = new AppleUserName(name?["firstName"]?.GetValue<string>(), name?["lastName"]?.GetValue<string>());
+            return parsed.Full is null ? null : parsed;
         }
         catch (JsonException) { return null; }
     }

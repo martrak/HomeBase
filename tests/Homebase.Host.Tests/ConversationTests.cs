@@ -135,3 +135,23 @@ public sealed class ConversationTests
         Assert.Equal(5 * (150_000 * 0.1m / 1_000_000), Pricing.Cost("claude-haiku-5-5", new TokenUsage(150_000, 0, 0, 0)));
     }
 }
+
+/// <summary>The "who is writing" note added after the fixed system prompt.</summary>
+public sealed class WhoIsWritingTests
+{
+    [Fact]
+    public void A_linked_account_tells_the_assistant_who_I_am()
+    {
+        var note = SystemPrompt.WhoIsWriting("Steve Matinelli", owner: true, new Homebase.Core.Member { Id = "steve", Name = "Steve", Role = Homebase.Core.Role.Adult });
+        Assert.Contains("The person writing is Steve (member id \"steve\", adult), the household's owner.", note);
+        Assert.Contains("\"I\", \"me\" and \"my\" mean Steve", note);
+    }
+
+    [Fact]
+    public void An_unlinked_account_asks_only_when_it_matters()
+    {
+        var note = SystemPrompt.WhoIsWriting("Sam Smith", owner: false, null);
+        Assert.Contains("The person writing is Sam Smith, an adult in the household.", note);
+        Assert.Contains("This is me", note);
+    }
+}

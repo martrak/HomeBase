@@ -197,7 +197,8 @@ export const api = {
   account: () => request<{ userId: number; name: string; email?: string | null }>('GET', '/api/account'),
   sessions: () => request<{ id: string; device?: string | null; signedInAtUtc: string; lastUsedAtUtc: string; current: boolean }[]>('GET', '/api/account/sessions'),
   endSession: (id: string) => request<void>('DELETE', `/api/account/sessions/${id}`),
-  people: () => request<{ people: { userId: number; name: string; role: string; lastSignIn?: string | null }[]; activeInvites: number }>('GET', '/api/household/people'),
+  people: () => request<{ people: { userId: number; name: string; role: string; lastSignIn?: string | null; memberId?: string | null }[]; activeInvites: number }>('GET', '/api/household/people'),
+  linkMember: (memberId: string | null) => request<void>('PUT', '/api/account/member', { memberId }),
   createInvite: () => request<{ url: string; expiresAt: string }>('POST', '/api/household/invites'),
   revokeInvites: () => request<{ revoked: number }>('DELETE', '/api/household/invites'),
 };

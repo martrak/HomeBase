@@ -108,6 +108,7 @@ public sealed class AssistantTurnProcessor(
         var history = await Conversations.BuildHistoryAsync(stored, statuses, turn.TurnId, ReadFileAsync);
         var seq = stored.Count == 0 ? 0 : stored.Max(m => m.Seq);
         var tools = await ToolsAsync();
+        var system = $"{SystemPrompt.Text}\n{await WhoIsWritingAsync(ct)}";
         var jsonRetries = 0;
 
         for (var round = 0; round < options.MaxRounds; round++)
@@ -119,7 +120,7 @@ public sealed class AssistantTurnProcessor(
             Message reply;
             try
             {
-                reply = await claude.StreamAsync(Request(history, tools), events.Text, ct);
+                reply = await claude.StreamAsync(Request(system, history, tools), events.Text, ct);
                 jsonRetries = 0;
             }
             catch (JsonException) when (!ct.IsCancellationRequested && jsonRetries++ < 2)
@@ -190,11 +191,30 @@ public sealed class AssistantTurnProcessor(
             ContentJson = content.ToJsonString(),
         });
 
-    private MessageCreateParams Request(List<JsonObject> history, IReadOnlyList<ToolUnion> tools) => new()
+    /// <summary>The turn's user and, when their account is linked to one, their calendar member.</summary>
+    private async Task<string> WhoIsWritingAsync(CancellationToken ct)
+    {
+        var name = await db.Users.AsNoTracking().Where(u => u.UserId == user.UserId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct) ?? "Family member";
+        var me = await db.HouseholdMemberships.AsNoTracking()
+            .Where(m => m.UserId == user.UserId && m.HouseholdId == user.HouseholdId)
+            .Select(m => new { m.Role, m.MemberId })
+            .SingleOrDefaultAsync(ct);
+        Member? member = null;
+        if (me?.MemberId is not null)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ScopedCurrentUser>().Set(user.UserId, user.HouseholdId);
+            var calendar = scope.ServiceProvider.GetRequiredService<CalendarContext>();
+            member = calendar.Open(write: false).Members.FirstOrDefault(m => m.Id == me.MemberId);
+        }
+        return SystemPrompt.WhoIsWriting(name, me?.Role == HouseholdRole.Owner, member);
+    }
+
+    private MessageCreateParams Request(string system, List<JsonObject> history, IReadOnlyList<ToolUnion> tools) => new()
     {
         Model = options.Model,
         MaxTokens = options.MaxTokens,
-        System = SystemPrompt.Text,
+        System = system,
         Thinking = new ThinkingConfigAdaptive(),
         OutputConfig = new OutputConfig { Effort = Effort.Medium },
         CacheControl = new CacheControlEphemeral(),

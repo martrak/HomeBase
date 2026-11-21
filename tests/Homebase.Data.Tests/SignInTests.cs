@@ -49,6 +49,85 @@ public sealed class SignInTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task A_new_household_is_named_after_the_owner_and_starts_with_them_as_an_adult()
+    {
+        var first = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Pat Smith", "Pat", "Smith"));
+
+        await using var scope = pg.As(first.UserId, first.HouseholdId);
+        var user = await Db(scope).Users.SingleAsync(u => u.UserId == first.UserId);
+        Assert.Equal(("Pat", "Smith"), (user.GivenName, user.FamilyName));
+        Assert.Equal("Smith family", (await Db(scope).Households.SingleAsync(h => h.HouseholdId == first.HouseholdId)).Name);
+        var calendar = Calendar(scope);
+        calendar.Open(write: false);
+        Assert.Equal("Smith family", calendar.Store.Settings.HouseholdName);
+        var member = Assert.Single(calendar.Store.Members);
+        Assert.Equal(("Pat", Homebase.Core.Role.Adult), (member.Name, member.Role));
+        Assert.Equal(member.Id, (await Db(scope).HouseholdMemberships.SingleAsync(m => m.UserId == first.UserId)).MemberId);
+    }
+
+    [Fact]
+    public async Task An_invited_adult_is_linked_to_the_one_unlinked_member_with_their_first_name()
+    {
+        var owner = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Pat Smith", "Pat", "Smith"));
+        await using (var scope = pg.As(owner.UserId, owner.HouseholdId))
+        {
+            var store = Calendar(scope).Open(write: true);
+            store.SaveMember(new Homebase.Core.Member { Name = "Sam", Role = Homebase.Core.Role.Adult }, Homebase.Core.Actor.User);
+            store.SaveMember(new Homebase.Core.Member { Name = "Mia", Role = Homebase.Core.Role.Child }, Homebase.Core.Actor.User);
+            await Calendar(scope).CommitAsync();
+        }
+
+        var sam = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Sam Smith", "sam", "Smith"), await InviteAsync(owner));
+        var lee = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Lee Jones", "Lee", "Jones"), await InviteAsync(owner));
+
+        await using (var scope = pg.As(owner.UserId, owner.HouseholdId))
+        {
+            var links = await Db(scope).HouseholdMemberships.Where(m => m.HouseholdId == owner.HouseholdId).ToDictionaryAsync(m => m.UserId, m => m.MemberId);
+            Assert.Equal("sam", links[sam.UserId]);
+            Assert.Null(links[lee.UserId]);
+        }
+    }
+
+    [Fact]
+    public async Task This_is_me_links_a_member_once_per_household_and_can_be_cleared()
+    {
+        var owner = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Pat Smith", "Pat", "Smith"));
+        var adult = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, null), await InviteAsync(owner));
+
+        await using var scope = pg.As(adult.UserId, adult.HouseholdId);
+        var accounts = scope.ServiceProvider.GetRequiredService<Accounts>();
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => accounts.LinkMemberAsync(adult.UserId, adult.HouseholdId, "pat", default))).Status);
+        Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => accounts.LinkMemberAsync(adult.UserId, adult.HouseholdId, "nobody", default))).Status);
+
+        await accounts.LinkMemberAsync(owner.UserId, owner.HouseholdId, null, default);
+        await accounts.LinkMemberAsync(adult.UserId, adult.HouseholdId, "pat", default);
+        Assert.Equal("pat", (await Db(scope).HouseholdMemberships.AsNoTracking().SingleAsync(m => m.UserId == adult.UserId)).MemberId);
+    }
+
+    [Fact]
+    public async Task Without_a_real_name_the_household_starts_empty_and_the_names_fill_in_later()
+    {
+        var email = Email();
+        var sub = Sub();
+        var first = await SignInAsync(new ExternalIdentity("google", sub, email, true, null));
+
+        await using (var scope = pg.As(first.UserId, first.HouseholdId))
+        {
+            var calendar = Calendar(scope);
+            calendar.Open(write: false);
+            Assert.Empty(calendar.Store.Members);
+            Assert.Equal("Our family", calendar.Store.Settings.HouseholdName);
+        }
+
+        await SignInAsync(new ExternalIdentity("google", sub, email, true, "Pat Smith", "Pat", "Smith"));
+        await using (var scope = pg.As(first.UserId, first.HouseholdId))
+        {
+            var user = await Db(scope).Users.SingleAsync(u => u.UserId == first.UserId);
+            Assert.Equal(("Pat", "Smith"), (user.GivenName, user.FamilyName));
+        }
+    }
+
+    [Fact]
     public async Task A_second_provider_links_by_verified_email_only()
     {
         var email = Email();

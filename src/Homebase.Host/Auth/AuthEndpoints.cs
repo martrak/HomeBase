@@ -89,7 +89,14 @@ public static class AuthEndpoints
         app.MapDelete("/api/account/sessions/{id:guid}", async (Guid id, ICurrentUserService user, RefreshTokens refresh, CancellationToken ct) =>
             await refresh.RevokeSessionAsync(user.UserId!.Value, id, ct) ? Results.NoContent() : Results.NotFound());
 
-        app.MapGet("/api/household/people", async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
+        // "This is me": which calendar member this account is (null clears it). The assistant reads it each turn.
+        app.MapPut("/api/account/member", async (HttpContext ctx, ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
+        {
+            var body = await ctx.Request.ReadFromJsonAsync<MemberLink>(Json.Web, ct);
+            await accounts.LinkMemberAsync(user.UserId!.Value, user.HouseholdId!.Value, string.IsNullOrWhiteSpace(body?.MemberId) ? null : body.MemberId, ct);
+            return Results.NoContent();
+        });
+        app.MapGet("/api/household/people",async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
             Results.Json(await accounts.PeopleAsync(user.HouseholdId!.Value, ct), Json.Web));
         app.MapPost("/api/household/invites", async (ICurrentUserService user, Accounts accounts, AuthOptions options, CancellationToken ct) =>
         {
@@ -150,3 +157,6 @@ public static class AuthEndpoints
         }, Json.Web);
     }
 }
+
+/// <summary>The body of PUT /api/account/member.</summary>
+public sealed record MemberLink(string? MemberId);

@@ -35,7 +35,7 @@ public sealed class AuthTests
     private static string IdToken(string issuer = "https://accounts.google.com", string audience = "google-client", string nonce = "n-1",
         DateTime? expires = null, SecurityKey? key = null, object? emailVerified = null, string sub = "google-sub-1", string email = "Pat@Example.com")
     {
-        var claims = new Dictionary<string, object> { ["sub"] = sub, ["nonce"] = nonce, ["email"] = email, ["email_verified"] = emailVerified ?? true, ["name"] = "Pat Smith" };
+        var claims = new Dictionary<string, object> { ["sub"] = sub, ["nonce"] = nonce, ["email"] = email, ["email_verified"] = emailVerified ?? true, ["name"] = "Pat Smith", ["given_name"] = "Pat", ["family_name"] = "Smith" };
         var exp = expires ?? DateTime.UtcNow.AddMinutes(5);
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
@@ -53,16 +53,16 @@ public sealed class AuthTests
     public async Task A_good_Google_token_gives_the_subject_and_a_normalised_verified_email()
     {
         var id = await Validator.ValidateAsync(Providers.Google, IdToken(), "n-1", null, default);
-        Assert.Equal(new ExternalIdentity("google", "google-sub-1", "pat@example.com", true, "Pat Smith"), id);
+        Assert.Equal(new ExternalIdentity("google", "google-sub-1", "pat@example.com", true, "Pat Smith", "Pat", "Smith"), id);
     }
 
     [Fact]
     public async Task Apple_sends_email_verified_as_a_string_and_the_name_outside_the_token()
     {
         var token = IdToken(issuer: "https://appleid.apple.com", audience: "com.example.playbook.dev", emailVerified: "true", sub: "apple-sub");
-        var id = await Validator.ValidateAsync(Providers.Apple, token, "n-1", "Pat Smith", default);
+        var id = await Validator.ValidateAsync(Providers.Apple, token, "n-1", new AppleUserName("Pat", "Smith"), default);
         Assert.True(id.EmailVerified);
-        Assert.Equal("Pat Smith", id.Name);
+        Assert.Equal(("Pat Smith", "Pat", "Smith"), (id.Name, id.GivenName, id.FamilyName));
     }
 
     public static TheoryData<string, string> BadTokens => new()
