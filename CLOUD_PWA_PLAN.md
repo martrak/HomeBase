@@ -19,7 +19,7 @@ Status: local mode in progress on branch `family-playbook-local`. Done locally: 
 - **Memberships and invites aren't household-filtered tables**: they're how the household is decided, so they're read by user or by invite token, always explicitly.
 - **The access token carries the device's session ID** (`sid`), so the devices list can mark "this device"; the refresh cookie is only sent to `/api/auth`.
 - **Links a page can't authenticate** (an `<img>`, a new tab, a download) are fetched first: `GET /api/imports/{id}` returns a short-lived signed link as JSON, and family-PC files and the `.ics` export are fetched with the token and handed over as object URLs.
-- **The installed app and development are separate**: the family's app is a release build in `%LOCALAPPDATA%\Programs\Homebase` on port 5280 (`publish-local.ps1`, on request only), development runs from the debug project on 5290. See `CLAUDE.md`.
+- **The app in use and development are separate**: the app in use is a release build in Docker on port 5300 (compose profile `mine`; the old SQLite install on 5280 is retired), development runs from the debug project on 5290. See `CLAUDE.md`.
 
 ## Goal
 

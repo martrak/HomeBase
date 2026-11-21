@@ -51,12 +51,15 @@ others join it with an invite link from Settings → Account.
 ### Bringing a family PC's data across
 
 ```
-dotnet run --project src\Homebase.Host -- --import-sqlite <copy of %LOCALAPPDATA%\Homebase>
+dotnet run --project src\Homebase.Host -- --import-sqlite <copy of the old Homebase folder>
+dotnet run --project src\Homebase.Host -- --import-sqlite <copy> --into <email> --replace
 ```
 
-It fills the seeded local household, which must be empty. Use a copy, never the live folder.
+Without `--into` it fills the seeded local household, which must be empty. `--into` targets a signed-in account's
+household, and `--replace` swaps out a new household's starter calendar. Use a copy, never a live folder. Into the
+Docker instance: `docker compose --profile mine run --rm --no-deps -v "<copy>:/import" mine --import-sqlite /import --into <email> --replace`.
 
-## My instance (Docker, until the cloud version is ready)
+## The app in use: Docker instance (until the cloud version is ready)
 
 A release build of this branch for one person, in a container next to the dev Postgres: its own database
 (`homebase_mine`) and data volume, on `127.0.0.1:5300`, reached at `https://stev-pc.tail48e030.ts.net:5300`.
@@ -71,7 +74,4 @@ docker logs -f homebase-mine
 It runs as Production, so there's no dev sign-in: sign in with Google (redirect URI
 `https://stev-pc.tail48e030.ts.net:5300/api/auth/google/callback`). The first sign-in creates the household.
 
-## The installed app
-
-The family's app is a release build installed with `.\publish-local.ps1` (see `CLAUDE.md`), on port 5280 behind
-`tailscale serve`. Development never uses that port or its data.
+The old self-hosted SQLite app is retired; tag `family-pc-sqlite` is its last build.
