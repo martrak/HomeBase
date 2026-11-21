@@ -14,6 +14,8 @@ if (options.ShowHelp)
           --import-sqlite <dir>
                            Copy a family PC's Homebase folder (homebase.db, notes.md, imports/) into
                            the local household, then exit. The household must be empty.
+          --into <email>   With --import-sqlite: into that account's household instead (sign in once first)
+          --replace        With --import-sqlite: replace the household's calendar data instead of refusing
 
         Needs the local database: docker compose up -d, then .\build-and-migrate.ps1
         """);
@@ -34,7 +36,7 @@ await app.Services.PrepareLocalAsync();
 
 if (options.ImportSqlite is { } source)
 {
-    var r = await app.Services.GetRequiredService<Homebase.Host.FamilyPc.SqliteImporter>().ImportAsync(source);
+    var r = await app.Services.GetRequiredService<Homebase.Host.FamilyPc.SqliteImporter>().ImportAsync(source, options.ImportInto, options.ImportReplace);
     Console.WriteLine($"Imported {r.Documents} documents, {r.Changes} history entries and {r.Files} files from {source}.");
     return;
 }
@@ -57,6 +59,8 @@ namespace Homebase.Host
         public bool Dev { get; init; }
         public bool ShowHelp { get; init; }
         public string? ImportSqlite { get; init; }
+        public string? ImportInto { get; init; }
+        public bool ImportReplace { get; init; }
 
         public static AppOptions Parse(string[] args)
         {
@@ -70,6 +74,8 @@ namespace Homebase.Host
                     "--listen" => o with { ListenAddress = System.Net.IPAddress.Parse(args[++i]) },
                     "--dev" => o with { Dev = true },
                     "--import-sqlite" => o with { ImportSqlite = Path.GetFullPath(args[++i]) },
+                    "--into" => o with { ImportInto = args[++i] },
+                    "--replace" => o with { ImportReplace = true },
                     "-h" or "--help" => o with { ShowHelp = true },
                     _ => o,
                 };

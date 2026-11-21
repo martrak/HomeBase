@@ -225,6 +225,22 @@ public sealed class HouseholdStoreTests(PostgresFixture pg)
         Assert.True(File.Exists(Path.Combine(pg.DataDir, "imports", "letter.txt")));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ImportAsync(source)); // not into a non-empty household
+
+        // Into a signed-in account's new household, replacing its starter calendar; the account stays linked.
+        var email = $"m{Guid.NewGuid():N}@example.com";
+        Homebase.Host.Auth.SignedIn mia;
+        await using (var signIn = pg.Services.CreateAsyncScope())
+            mia = await signIn.ServiceProvider.GetRequiredService<Homebase.Host.Auth.Accounts>().SignInAsync(
+                new Homebase.Host.Auth.ExternalIdentity("google", Guid.NewGuid().ToString("N"), email, true, "Mia Jones", "Mia", "Jones"), null, "America/New_York", default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ImportAsync(source, email));
+        await importer.ImportAsync(source, email, replace: true);
+        await using (var into = pg.As(mia.UserId, mia.HouseholdId))
+        {
+            var imported = Calendar(into).Open(write: false);
+            Assert.Equal("Mia", Assert.Single(imported.Members).Name);
+            Assert.Equal(2, imported.Changes().Count);
+            Assert.Equal("mia", (await Db(into).HouseholdMemberships.SingleAsync(m => m.UserId == mia.UserId)).MemberId);
+        }
         try { Directory.Delete(source, true); } catch (IOException) { }
     }
 
