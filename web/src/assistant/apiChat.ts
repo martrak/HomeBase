@@ -95,6 +95,13 @@ export const apiChat = {
     queue.push({ text, files: [], notice: true, display: { kind: 'notice', text } });
     void drain();
   },
+  /** The End conversation button: the divider goes in now, and the next message starts a fresh chat. */
+  async end() {
+    const items = state.items;
+    if (state.busy || items.length === 0 || items[items.length - 1]?.kind === 'end') return;
+    set({ items: [...items, { kind: 'end' }] });
+    try { await api.endConversation(); } catch (e) { set({ items }); push({ kind: 'error', text: describe(e) }); }
+  },
   /**
    * Reopen on the latest end-of-conversation divider: the next message carries on the conversation before it.
    * With messages after the divider, `discard` (the user confirmed) deletes them.

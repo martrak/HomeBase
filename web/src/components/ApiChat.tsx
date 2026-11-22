@@ -89,6 +89,9 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const latestEnd = items.map((it) => it.kind).lastIndexOf('end');
   const laterCount = latestEnd < 0 ? 0 : items.slice(latestEnd + 1).filter((it) => it.kind === 'user' || it.kind === 'assistant').length;
 
+  // Ending by hand: while it's open, has something in it and Claude isn't replying.
+  const canEnd = !busy && items.length > 0 && last?.kind !== 'end';
+
   // What Claude did last in the reply under way (or just finished): one line under the chat instead of a chip per tool.
   const lastUser = items.map((it) => it.kind).lastIndexOf('user');
   const activity = items.slice(lastUser + 1).filter((it): it is Extract<ChatItem, { kind: 'tool' }> => it.kind === 'tool' && it.name !== 'end_conversation').at(-1);
@@ -116,9 +119,18 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
           {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
         </div>
       </div>
-      {activity && (
-        <div className={`chat-activity ${activity.done ? '' : 'running'} ${activity.isError ? 'bad' : ''}`} title={activity.input} aria-live="polite">
-          {activity.done ? (activity.isError ? <TriangleAlert aria-hidden /> : <Check aria-hidden />) : <LoaderCircle className="spin" aria-hidden />} {toolLabel(activity.name)}
+      {(activity || canEnd) && (
+        <div className="chat-foot">
+          {activity ? (
+            <div className={`chat-activity ${activity.done ? '' : 'running'} ${activity.isError ? 'bad' : ''}`} title={activity.input} aria-live="polite">
+              {activity.done ? (activity.isError ? <TriangleAlert aria-hidden /> : <Check aria-hidden />) : <LoaderCircle className="spin" aria-hidden />} {toolLabel(activity.name)}
+            </div>
+          ) : <span className="spacer" />}
+          {canEnd && (
+            <button className="btn ghost small chat-end-btn" title="End this conversation: your next message starts a new chat" onClick={() => void apiChat.end()}>
+              End conversation
+            </button>
+          )}
         </div>
       )}
     </div>

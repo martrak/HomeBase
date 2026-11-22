@@ -180,6 +180,28 @@ public sealed class AssistantService(
             .Select(m => (MessageKind?)m.Kind).FirstOrDefaultAsync(ct);
 
     /// <summary>
+    /// The user ends the conversation by hand: the same divider the assistant's end_conversation saves, so the next
+    /// message starts a fresh chat (and Reopen works as usual). Nothing happens if it's already ended or empty.
+    /// </summary>
+    public async Task EndAsync(CancellationToken ct)
+    {
+        var userId = UserId;
+        var conversation = await db.Conversations.Where(c => c.UserId == userId && c.ClosedAtUtc == null)
+            .OrderByDescending(c => c.ConversationId).FirstOrDefaultAsync(ct);
+        if (conversation is null) return;
+        if (await db.AssistantTurns.AnyAsync(t => t.ConversationId == conversation.ConversationId && (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running), ct))
+            throw new ApiException(409, "The assistant is still answering. Stop it or wait until it's done.");
+        var last = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId)
+            .OrderByDescending(m => m.Seq).FirstOrDefaultAsync(ct);
+        if (last is null || last.Kind == MessageKind.End) return;
+        db.ConversationMessages.Add(new ConversationMessage
+        {
+            ConversationId = conversation.ConversationId, Seq = last.Seq + 1, TurnId = last.TurnId, Kind = MessageKind.End, ContentJson = "{}",
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
     /// Reopen on the latest end-of-conversation divider, so the next message carries on the conversation before it.
     /// While the divider is the last thing, it's just removed (an idle ending, not saved yet, restarts the idle clock).
     /// After more messages, <paramref name="discard"/> must be set: those messages are deleted (the user confirmed),

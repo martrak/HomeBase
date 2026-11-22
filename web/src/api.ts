@@ -173,6 +173,8 @@ export const api = {
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),
   newChat: () => request<void>('POST', '/api/assistant/conversations/new'),
+  /** Ends the conversation by hand: the next message starts a fresh chat. */
+  endConversation: () => request<void>('POST', '/api/assistant/conversations/current/end'),
   /** Removes the end-of-conversation divider, so the next message carries on the same chat. */
   continueConversation: (discard = false) => request<void>('POST', '/api/assistant/conversations/current/continue', { discard }),
 

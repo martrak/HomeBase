@@ -47,7 +47,11 @@
 @media (prefers-reduced-motion: reduce) { .chat-proposal.arriving { animation: none; } }
 
 /* What Claude did last in this reply: one line under the conversation, above the composer, replacing a chip per tool call. */
-.chat-activity { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: 0.8em; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Under the conversation: the activity line on the left, End conversation on the right. */
+.chat-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 8px 2px 12px; background: var(--panel); border-top: 1px solid var(--line); min-height: 28px; }
+.chat-activity { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 0.8em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-end-btn { flex: none; font-size: 0.8em; color: var(--muted); }
+.chat-end-btn:hover { color: var(--ink); }
 .chat-activity svg { width: 14px; height: 14px; flex: none; }
 .chat-activity.running { color: var(--accent); }
 .chat-activity.bad { color: var(--warn); }

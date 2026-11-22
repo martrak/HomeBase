@@ -371,4 +371,20 @@ public sealed class AssistantTests : IDisposable
         await RunAsync(user, home, await SendAsync(user, home, "One more thing"));
         Assert.True(_pg.Claude.Requests[0].Messages.Count > 1);
     }
+    [Fact]
+    public async Task The_user_can_end_a_conversation_by_hand()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = _ => FakeClaude.Text("OK.");
+        await RunAsync(user, home, await SendAsync(user, home, "Add the dentist"));
+
+        await using (var scope = _pg.As(user, home)) { await Assistant(scope).EndAsync(default); await Assistant(scope).EndAsync(default); }
+        var kinds = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()).ToList();
+        Assert.Equal(1, kinds.Count(k => k == "end")); // twice is still one divider
+        Assert.Equal("end", kinds[^1]);
+
+        _pg.Claude.Reset();
+        await RunAsync(user, home, await SendAsync(user, home, "Something new"));
+        Assert.Single(_pg.Claude.Requests[0].Messages);
+    }
 }
