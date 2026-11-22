@@ -253,4 +253,26 @@ public sealed class AssistantTests : IDisposable
         var items = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>());
         Assert.Equal(new[] { "user", "assistant", "notice", "assistant" }, items);
     }
+    [Fact]
+    public async Task The_first_message_on_a_new_day_tells_Claude_the_date_changed()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = _ => FakeClaude.Text("OK.");
+        static string LastUserText(Anthropic.Models.Messages.MessageCreateParams r) => r.Messages[^1].ToString();
+
+        await RunAsync(user, home, await SendAsync(user, home, "Hello"));
+        await RunAsync(user, home, await SendAsync(user, home, "Same day"));
+        Assert.DoesNotContain("date has changed", LastUserText(_pg.Claude.Requests[^1]));
+
+        // Two days on, the conversation still open: the next message carries the note, ahead of the user's words.
+        _pg.Clock.Now = DateTimeOffset.UtcNow.AddDays(2);
+        await RunAsync(user, home, await SendAsync(user, home, "Anything on tomorrow"));
+        var sent = LastUserText(_pg.Claude.Requests[^1]);
+        Assert.Contains("[Homebase] The date has changed", sent);
+        Assert.True(sent.IndexOf("date has changed", StringComparison.Ordinal) < sent.IndexOf("Anything on tomorrow", StringComparison.Ordinal));
+
+        // The chat pane shows only what the user wrote.
+        var items = (await CurrentAsync(user, home))["items"]!.AsArray();
+        Assert.DoesNotContain(items, i => i!["text"]?.GetValue<string>()?.Contains("date has changed") == true);
+    }
 }

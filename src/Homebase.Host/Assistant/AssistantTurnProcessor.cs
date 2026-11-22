@@ -104,6 +104,7 @@ public sealed class AssistantTurnProcessor(
     private async Task<(TurnStatus, string?)> LoopAsync(AssistantTurn turn, Conversation conversation, TurnEvents events, CancellationToken ct, Action countRound)
     {
         var stored = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId).OrderBy(m => m.Seq).ToListAsync(ct);
+        await NoteDateChangeAsync(turn, stored, ct);
         var statuses = await db.AssistantTurns.Where(t => t.ConversationId == conversation.ConversationId).ToDictionaryAsync(t => t.TurnId, t => t.Status, ct);
         var history = await Conversations.BuildHistoryAsync(stored, statuses, turn.TurnId, ReadFileAsync);
         var seq = stored.Count == 0 ? 0 : stored.Max(m => m.Seq);
@@ -192,6 +193,44 @@ public sealed class AssistantTurnProcessor(
         });
 
     /// <summary>The turn's user and, when their account is linked to one, their calendar member.</summary>
+    /// <summary>
+    /// When the household's local date differs from the date of this conversation's previous turn, saves a note on the
+    /// turn's message (see <see cref="Conversations.DateChangedNote"/>). Once per turn: a message already noted keeps its note.
+    /// </summary>
+    private async Task NoteDateChangeAsync(AssistantTurn turn, List<ConversationMessage> stored, CancellationToken ct)
+    {
+        var message = stored.FirstOrDefault(m => m.TurnId == turn.TurnId && m.Kind is MessageKind.User or MessageKind.Notice);
+        if (message is null) return;
+        var previousUtc = await db.AssistantTurns.AsNoTracking()
+            .Where(t => t.ConversationId == turn.ConversationId && t.TurnId < turn.TurnId)
+            .OrderByDescending(t => t.TurnId).Select(t => (DateTime?)t.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        if (previousUtc is null) return;
+
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ScopedCurrentUser>().Set(user.UserId, user.HouseholdId);
+        var store = scope.ServiceProvider.GetRequiredService<CalendarContext>().Open(write: false);
+        var zone = store.Time.Zone;
+        var nowLocal = TimeZoneInfo.ConvertTimeFromUtc(clock.GetUtcNow().UtcDateTime, zone);
+        var previousLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(previousUtc.Value, DateTimeKind.Utc), zone);
+        if (previousLocal.Date == nowLocal.Date) return;
+
+        var note = Conversations.DateChangedNote(previousLocal, nowLocal, store.Settings.TimeZone);
+        if (message.Kind == MessageKind.User)
+        {
+            var content = JsonSerializer.Deserialize<UserContent>(message.ContentJson, Json.Web)!;
+            if (content.DateNote is not null) return;
+            message.ContentJson = Conversations.Serialize(content with { DateNote = note });
+        }
+        else
+        {
+            var content = JsonSerializer.Deserialize<NoticeContent>(message.ContentJson, Json.Web)!;
+            if (content.DateNote is not null) return;
+            message.ContentJson = Conversations.Serialize(content with { DateNote = note });
+        }
+        await db.SaveChangesAsync(ct);
+        log.LogInformation("Date changed since the last turn; noted: TurnId={TurnId}", [turn.TurnId]);
+    }
+
     private async Task<string> WhoIsWritingAsync(CancellationToken ct)
     {
         var name = await db.Users.AsNoTracking().Where(u => u.UserId == user.UserId).Select(u => u.DisplayName).SingleOrDefaultAsync(ct) ?? "Family member";

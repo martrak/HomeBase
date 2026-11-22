@@ -134,6 +134,29 @@ public sealed class ConversationTests
         // Over 100K prompt tokens, Haiku 5.5 charges five times as much.
         Assert.Equal(5 * (150_000 * 0.1m / 1_000_000), Pricing.Cost("claude-haiku-5-5", new TokenUsage(150_000, 0, 0, 0)));
     }
+
+    [Fact]
+    public async Task A_date_note_goes_ahead_of_the_message_in_every_request_but_not_in_the_pane()
+    {
+        var note = Conversations.DateChangedNote(new DateTime(2026, 11, 22, 21, 0, 0), new DateTime(2026, 11, 23, 8, 15, 0), "America/New_York");
+        Assert.Contains("Sunday 2026-11-22", note);
+        Assert.Contains("Monday 2026-11-23, 08:15", note);
+        var messages = new List<ConversationMessage>
+        {
+            Msg(1, 1, MessageKind.User, new UserContent("Tomorrow?", [], note)),
+            Msg(2, 1, MessageKind.Assistant, Text("Tuesday.")),
+            Msg(3, 2, MessageKind.User, new UserContent("Thanks", [new(8, "a.txt", "text", "x")], note)),
+        };
+        var turns = new Dictionary<long, TurnStatus> { [1] = TurnStatus.Done, [2] = TurnStatus.Running };
+        var history = await Conversations.BuildHistoryAsync(messages, turns, 2, _ => Task.FromResult<FileBytes?>(null));
+
+        Assert.Equal($"{note}\n\nTomorrow?", history[0]["content"]!.GetValue<string>());
+        Assert.Equal(note, history[2]["content"]!.AsArray()[0]!["text"]!.GetValue<string>());
+        // Old stored messages, without the field, still read.
+        var old = new ConversationMessage { Seq = 1, TurnId = 3, Kind = MessageKind.User, ContentJson = """{"text":"Hi","files":[]}""" };
+        var plain = await Conversations.BuildHistoryAsync([old], new Dictionary<long, TurnStatus> { [3] = TurnStatus.Running }, 3, _ => Task.FromResult<FileBytes?>(null));
+        Assert.Equal("Hi", plain[0]["content"]!.GetValue<string>());
+    }
 }
 
 /// <summary>The "who is writing" note added after the fixed system prompt.</summary>

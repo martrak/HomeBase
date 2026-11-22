@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Anthropic.Models.Messages;
@@ -11,8 +12,10 @@ namespace Homebase.Host.Assistant;
 public sealed record AttachedFile(long ImportId, string Name, string Kind, string? Text, bool Unreadable = false);
 
 /// <summary>The stored shapes of <see cref="ConversationMessage.ContentJson"/>, per <see cref="MessageKind"/>.</summary>
-public sealed record UserContent(string Text, List<AttachedFile> Files);
-public sealed record NoticeContent(string Text);
+/// <remarks><c>DateNote</c>: set when the household's date had moved on since the conversation's previous turn; Claude
+/// sees it ahead of the message, the chat pane doesn't. Saved, so every later request sends the same history.</remarks>
+public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null);
+public sealed record NoticeContent(string Text, string? DateNote = null);
 
 /// <summary>A file's bytes and type, for sending an image or PDF to Claude in the turn it was attached.</summary>
 public sealed record FileBytes(byte[] Bytes, string ContentType);
@@ -51,10 +54,11 @@ public static class Conversations
                 {
                     case MessageKind.User:
                         var user = JsonSerializer.Deserialize<UserContent>(m.ContentJson, Json.Web)!;
-                        part.Add(Message("user", turnId == currentTurnId ? await UserBlocksAsync(user, readFile) : EarlierUserBlocks(user)));
+                        part.Add(Message("user", WithNote(turnId == currentTurnId ? await UserBlocksAsync(user, readFile) : EarlierUserBlocks(user), user.DateNote)));
                         break;
                     case MessageKind.Notice:
-                        part.Add(Message("user", JsonValue.Create(JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!.Text)));
+                        var notice = JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!;
+                        part.Add(Message("user", WithNote(JsonValue.Create(notice.Text)!, notice.DateNote)));
                         break;
                     case MessageKind.Assistant:
                         part.Add(Message("assistant", JsonNode.Parse(m.ContentJson)!["content"]!.DeepClone()));
@@ -77,6 +81,27 @@ public static class Conversations
             history.AddRange(part);
         }
         return history;
+    }
+
+    /// <summary>The date-change note ahead of the message: its own text block, or a paragraph before plain text.</summary>
+    private static JsonNode WithNote(JsonNode content, string? note)
+    {
+        if (string.IsNullOrEmpty(note)) return content;
+        if (content is JsonArray blocks) { blocks.Insert(0, new JsonObject { ["type"] = "text", ["text"] = note }); return blocks; }
+        return JsonValue.Create($"{note}\n\n{content.GetValue<string>()}")!;
+    }
+
+    /// <summary>
+    /// Told to Claude on the first message of a new day in a conversation that began on an earlier one, so "today"
+    /// and "tomorrow" (and the get_context it already read) aren't taken from the old date.
+    /// </summary>
+    public static string DateChangedNote(DateTime previousLocal, DateTime nowLocal, string timeZone)
+    {
+        static string Day(DateTime d) => $"{d.ToString("dddd", CultureInfo.InvariantCulture)} {HouseholdTime.FormatDate(d)}";
+        return $"[Homebase] The date has changed since the last message in this conversation ({Day(previousLocal)}). " +
+            $"It is now {Day(nowLocal)}, {nowLocal.ToString("HH:mm", CultureInfo.InvariantCulture)} ({timeZone}). Earlier mentions of \"today\", " +
+            "\"tomorrow\" and the like meant the old date, and what get_context returned then is out of date: resolve dates from today, " +
+            "and call get_context again before relying on upcoming events.";
     }
 
     private static JsonObject Message(string role, JsonNode content) => new() { ["role"] = role, ["content"] = content };
