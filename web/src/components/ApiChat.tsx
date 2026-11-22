@@ -2,7 +2,7 @@ import { Check, LoaderCircle, Paperclip, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Proposal } from '../api';
 import { apiChat, useChat, type ChatItem } from '../assistant/apiChat';
-import { ProposalCard, statusLabel, useReview, type Review } from './ProposalCard';
+import { ProposalCard, useReview, type Review } from './ProposalCard';
 import './ApiChat.css';
 
 /** Friendly names for the tool chips; anything missing shows the tool name. */
@@ -51,7 +51,7 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
 
   return (
     <div className="api-chat-wrap">
-      {made.length > 0 && <PinnedProposals made={made} byId={byId} busy={reviewing} review={review} />}
+      <PinnedProposals made={made} byId={byId} busy={reviewing} review={review} />
       <div className="api-chat" ref={box} onScroll={(e) => {
         const el = e.currentTarget;
         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -107,29 +107,20 @@ function Item({ item, last }: { item: ChatItem; last: boolean }) {
   }
 }
 
-/** This conversation's proposals, above the messages: full cards while pending, then a one-line outcome. */
+/** This conversation's pending proposals, above the messages. Once decided they go (the review shows a toast). */
 function PinnedProposals({ made, byId, busy, review }: {
   made: { id: string; summary: string }[]; byId: Map<string, Proposal>; busy: boolean; review: Review;
 }) {
-  const pending = made.filter((m) => byId.get(m.id)?.status === 'pending').map((m) => m.id);
+  const pending = made.map((m) => byId.get(m.id)).filter((p): p is Proposal => p?.status === 'pending');
+  if (pending.length === 0) return null;
   return (
     <div className="chat-pinned">
       <div className="chat-pinned-head">
-        <span>{pending.length ? `${pending.length} waiting for you` : 'Proposals in this chat'}</span>
+        <span>{pending.length} waiting for you</span>
         <span className="spacer" />
-        {pending.length > 1 && <button className="btn small" disabled={busy} onClick={() => void review(pending, [])}>Accept all</button>}
+        {pending.length > 1 && <button className="btn small" disabled={busy} onClick={() => void review(pending.map((p) => p.id), [])}>Accept all</button>}
       </div>
-      {made.map(({ id, summary }) => {
-        const p = byId.get(id);
-        if (!p) return <div key={id} className="chat-decided">{summary}</div>;
-        if (p.status === 'pending') return <ProposalCard key={id} p={p} busy={busy} review={review} inChat />;
-        return (
-          <div key={id} className={`chat-decided ${p.status}`}>
-            <span className="pstatus">{statusLabel[p.status] ?? p.status}</span> {p.summary}
-            {p.reason && <span className="muted"> · {p.reason}</span>}
-          </div>
-        );
-      })}
+      {pending.map((p) => <ProposalCard key={p.id} p={p} busy={busy} review={review} inChat />)}
     </div>
   );
 }
