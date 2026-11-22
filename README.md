@@ -34,6 +34,9 @@ proxying `/api` to 5290). Tests: `dotnet test` (Docker running for the Postgres 
 
 Without `ANTHROPIC_API_KEY` the calendar works and the chat says the assistant isn't set up.
 
+A conversation ends after two idle hours. To try that without waiting, in Development only:
+`dotnet user-secrets set Assistant:IdleEndMinutes 2 --project src\Homebase.Host` (remove it to go back to two hours).
+
 ### Real Google and Apple sign-in locally
 
 Use separate dev registrations, never the production ones. Settings go in user secrets

@@ -18,6 +18,8 @@ public sealed class AssistantOptions
     public decimal AlertUsd { get; init; } = 2.5m;
     /// <summary>Text deltas are sent to the browser in batches this far apart.</summary>
     public TimeSpan TextBatch { get; init; } = TimeSpan.FromMilliseconds(250);
+    /// <summary>A conversation idle this long is over: the pane shows the end divider and the next message starts a fresh chat.</summary>
+    public TimeSpan IdleEndAfter { get; init; } = TimeSpan.FromHours(2);
 
     public string? ApiKey { get; init; }
     public bool Configured => !string.IsNullOrWhiteSpace(ApiKey);
@@ -25,5 +27,20 @@ public sealed class AssistantOptions
     public const string NotConfigured = "The assistant isn't set up: set ANTHROPIC_API_KEY and restart.";
     public const string Paused = "The assistant is paused for your household; we've been notified.";
 
-    public static AssistantOptions From(IConfiguration config) => new() { ApiKey = config["ANTHROPIC_API_KEY"] };
+    public static AssistantOptions From(IConfiguration config) => new()
+    {
+        ApiKey = config["ANTHROPIC_API_KEY"],
+        IdleEndAfter = IdleEndOverride(config) ?? TimeSpan.FromHours(2),
+    };
+
+    /// <summary>
+    /// Development only, for trying the idle ending without waiting: <c>Assistant:IdleEndMinutes</c> (user secrets or
+    /// an environment variable, e.g. 1). Ignored elsewhere, so the real app always uses two hours.
+    /// </summary>
+    private static TimeSpan? IdleEndOverride(IConfiguration config)
+    {
+        if (!string.Equals(config[HostDefaults.EnvironmentKey], Environments.Development, StringComparison.OrdinalIgnoreCase)) return null;
+        return double.TryParse(config["Assistant:IdleEndMinutes"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var m) && m > 0
+            ? TimeSpan.FromMinutes(m) : null;
+    }
 }

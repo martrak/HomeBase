@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Homebase.Data;
 using Homebase.Data.Entities;
 using Homebase.Data.Shared;
@@ -51,8 +52,9 @@ public sealed class AssistantService(
         var conversation = await db.Conversations.Where(c => c.UserId == userId && c.ClosedAtUtc == null)
             .OrderByDescending(c => c.ConversationId).FirstOrDefaultAsync(ct);
         if (request.Notice && conversation is null) return null;
-        // A note from the app doesn't reopen a conversation the assistant ended (it would start a new chat on its own).
-        if (request.Notice && await LastKindAsync(conversation!.ConversationId, ct) == MessageKind.End) return null;
+        // A note from the app doesn't reopen a conversation that ended (it would start a new chat on its own).
+        var idle = conversation is not null && IdleEnded(conversation) && await LastKindAsync(conversation.ConversationId, ct) is { } k && k != MessageKind.End;
+        if (request.Notice && (idle || await LastKindAsync(conversation!.ConversationId, ct) == MessageKind.End)) return null;
 
         if (await db.AssistantTurns.AnyAsync(t => t.UserId == userId && (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running), ct))
             throw new ApiException(409, "The assistant is still answering your last message.");
@@ -79,6 +81,16 @@ public sealed class AssistantService(
         await db.SaveChangesAsync(ct);
 
         var seq = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId).MaxAsync(m => (int?)m.Seq, ct) ?? 0;
+        if (idle)
+        {
+            // Idle too long: the divider goes in ahead of this message, with the turn before it, so this starts a fresh chat.
+            var previousTurn = await db.AssistantTurns.Where(t => t.ConversationId == conversation.ConversationId && t.TurnId < turn.TurnId)
+                .MaxAsync(t => (long?)t.TurnId, ct);
+            db.ConversationMessages.Add(new ConversationMessage
+            {
+                ConversationId = conversation.ConversationId, Seq = ++seq, TurnId = previousTurn, Kind = MessageKind.End, ContentJson = "{}",
+            });
+        }
         db.ConversationMessages.Add(new ConversationMessage
         {
             ConversationId = conversation.ConversationId,
@@ -91,8 +103,11 @@ public sealed class AssistantService(
 
         await queue.EnqueueAsync(new TurnJob(turn.TurnId, userId, householdId), ct);
         log.LogInformation("Turn queued: TurnId={TurnId} ConversationId={ConversationId} Files={Files}", [turn.TurnId, conversation.ConversationId, files.Count]);
-        return new { turnId = turn.TurnId, conversationId = conversation.ConversationId };
+        return new { turnId = turn.TurnId, conversationId = conversation.ConversationId, ended = idle };
     }
+
+    /// <summary>No turn for <see cref="AssistantOptions.IdleEndAfter"/>: the conversation is over (shown, not yet saved).</summary>
+    private bool IdleEnded(Conversation c) => clock.GetUtcNow().UtcDateTime - c.LastActivityUtc > options.IdleEndAfter;
 
     /// <summary>The imports must be this household's, uploaded and still kept; together at most 10 MB.</summary>
     private async Task<List<AttachedFile>> AttachedFilesAsync(List<TurnFileRequest> requests, CancellationToken ct)
@@ -144,10 +159,14 @@ public sealed class AssistantService(
         var messages = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId).OrderBy(m => m.Seq).ToListAsync(ct);
         var turns = await db.AssistantTurns.Where(t => t.ConversationId == conversation.ConversationId).ToListAsync(ct);
         var running = turns.Where(t => t.Status is TurnStatus.Queued or TurnStatus.Running).Select(t => (long?)t.TurnId).FirstOrDefault();
+        var items = Conversations.PaneItems(messages, turns);
+        // Idle too long: show where it ended. The divider is saved when the next message is sent (or dropped by ×).
+        if (running is null && messages.Count > 0 && messages[^1].Kind != MessageKind.End && IdleEnded(conversation))
+            items.Add(new JsonObject { ["kind"] = "end" });
         return new
         {
             conversationId = (long?)conversation.ConversationId,
-            items = Conversations.PaneItems(messages, turns),
+            items,
             cost = conversation.CostUsd,
             runningTurnId = running,
             configured = options.Configured,
@@ -158,7 +177,7 @@ public sealed class AssistantService(
         db.ConversationMessages.Where(m => m.ConversationId == conversationId).OrderByDescending(m => m.Seq)
             .Select(m => (MessageKind?)m.Kind).FirstOrDefaultAsync(ct);
 
-    /// <summary>The × on the end-of-conversation divider: removes it, so the next message carries on the same chat.
+    /// <summary>The × on the end-of-conversation divider: removes it (or, for an idle ending, restarts the idle clock), so the next message carries on the same chat.
     /// Only while it's still the last thing in the conversation.</summary>
     public async Task ContinueAsync(CancellationToken ct)
     {
@@ -168,8 +187,9 @@ public sealed class AssistantService(
         if (conversation is null) return;
         var last = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId)
             .OrderByDescending(m => m.Seq).FirstOrDefaultAsync(ct);
-        if (last?.Kind != MessageKind.End) return;
-        db.ConversationMessages.Remove(last);
+        if (last?.Kind == MessageKind.End) db.ConversationMessages.Remove(last);
+        // An idle ending isn't saved: keeping going restarts the idle clock.
+        conversation.LastActivityUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
     }
 

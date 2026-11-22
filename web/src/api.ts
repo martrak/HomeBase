@@ -169,7 +169,7 @@ export const api = {
 
   /** The assistant, which runs on the server: queue a turn (null for an app note with no conversation to go to). */
   startTurn: (t: { text: string; notice: boolean; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
-    request<{ turnId: number; conversationId: number } | undefined>('POST', '/api/assistant/turns', t).then((r) => r ?? null),
+    request<{ turnId: number; conversationId: number; ended?: boolean } | undefined>('POST', '/api/assistant/turns', t).then((r) => r ?? null),
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),
   newChat: () => request<void>('POST', '/api/assistant/conversations/new'),

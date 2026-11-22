@@ -145,6 +145,11 @@ async function drain() {
     });
     if (gen !== generation) return;
     if (!r) { set({ busy: false }); void drain(); return; } // a note with no conversation to go to
+    if (r.ended) {
+      // The conversation had gone idle: the server put the divider in ahead of this message.
+      const at = state.items.lastIndexOf(next.display);
+      if (at >= 0 && state.items[at - 1]?.kind !== 'end') set({ items: [...state.items.slice(0, at), { kind: 'end' }, ...state.items.slice(at)] });
+    }
     mine.add(r.turnId);
     running = r.turnId;
   } catch (e) {

@@ -311,4 +311,38 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal("end", kinds[^3]);
         Assert.Equal(new[] { "user", "assistant" }, kinds[^2..]);
     }
+    [Fact]
+    public async Task Two_idle_hours_end_the_conversation()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = _ => FakeClaude.Text("OK.");
+        await RunAsync(user, home, await SendAsync(user, home, "Add the dentist"));
+        Assert.NotEqual("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
+
+        // Three hours on: the pane shows the divider, and a note from the app doesn't reopen it.
+        _pg.Clock.Now = DateTimeOffset.UtcNow.AddHours(3);
+        Assert.Equal("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
+        await using (var scope = _pg.As(user, home))
+            Assert.Null(await Assistant(scope).StartAsync(new TurnRequest("[Homebase] Accepted 1.", null, Notice: true), default));
+
+        // × keeps it going: the idle clock restarts and the next message carries the conversation.
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(default);
+        Assert.NotEqual("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
+        _pg.Claude.Reset();
+        await RunAsync(user, home, await SendAsync(user, home, "And the vet"));
+        Assert.True(_pg.Claude.Requests[0].Messages.Count > 1);
+
+        // Idle again, and a message sent: it starts a fresh chat behind a saved divider.
+        _pg.Clock.Now = DateTimeOffset.UtcNow.AddHours(6);
+        _pg.Claude.Reset();
+        await using (var scope = _pg.As(user, home))
+        {
+            var started = JsonSerializer.SerializeToNode(await Assistant(scope).StartAsync(new TurnRequest("Something new", null), default))!;
+            Assert.True(started["ended"]!.GetValue<bool>());
+            await RunAsync(user, home, started["turnId"]!.GetValue<long>());
+        }
+        Assert.Single(_pg.Claude.Requests[0].Messages);
+        var kinds = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()).ToList();
+        Assert.Equal(new[] { "end", "user", "assistant" }, kinds[^3..]);
+    }
 }
