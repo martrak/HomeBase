@@ -17,11 +17,9 @@
 .chat-pinned-head { display: flex; align-items: center; gap: 8px; font-size: 0.8em; font-weight: 600; color: var(--muted); }
 .chat-pinned .proposal.in-chat { margin: 0; }
 
-/* The assistant ended the conversation: a rule across the chat, with × to keep going while it's the last thing. */
+/* The conversation ended: a rule across the chat, with Reopen while it's the last thing. */
 .chat-end { align-self: stretch; display: flex; align-items: center; gap: 8px; margin: 14px 0 10px; color: var(--muted); font-size: 0.8em; }
 .chat-end::before, .chat-end::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.chat-end-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 75%; }
-.chat-end-x { order: 3; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--muted); cursor: pointer; }
-.chat-end-x:hover, .chat-end-x:focus-visible { color: var(--ink); border-color: var(--accent); }
-.chat-end-x svg { width: 13px; height: 13px; }
-@media (pointer: coarse) { .chat-end-x { width: 30px; height: 30px; } }
+.chat-end-label { white-space: nowrap; }
+.chat-end-reopen { order: 3; flex: none; }
+@media (pointer: coarse) { 

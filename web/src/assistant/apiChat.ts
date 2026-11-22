@@ -92,7 +92,7 @@ export const apiChat = {
     queue.push({ text, files: [], notice: true, display: { kind: 'notice', text } });
     void drain();
   },
-  /** The × on the end-of-conversation divider: keep going in the same chat. */
+  /** Reopen on the end-of-conversation divider: keep going in the same chat. */
   async keepGoing() {
     const items = state.items;
     if (items[items.length - 1]?.kind !== 'end') return;

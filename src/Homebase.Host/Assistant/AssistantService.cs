@@ -160,7 +160,7 @@ public sealed class AssistantService(
         var turns = await db.AssistantTurns.Where(t => t.ConversationId == conversation.ConversationId).ToListAsync(ct);
         var running = turns.Where(t => t.Status is TurnStatus.Queued or TurnStatus.Running).Select(t => (long?)t.TurnId).FirstOrDefault();
         var items = Conversations.PaneItems(messages, turns);
-        // Idle too long: show where it ended. The divider is saved when the next message is sent (or dropped by ×).
+        // Idle too long: show where it ended. The divider is saved when the next message is sent (or dropped by Reopen).
         if (running is null && messages.Count > 0 && messages[^1].Kind != MessageKind.End && IdleEnded(conversation))
             items.Add(new JsonObject { ["kind"] = "end" });
         return new
@@ -177,7 +177,7 @@ public sealed class AssistantService(
         db.ConversationMessages.Where(m => m.ConversationId == conversationId).OrderByDescending(m => m.Seq)
             .Select(m => (MessageKind?)m.Kind).FirstOrDefaultAsync(ct);
 
-    /// <summary>The × on the end-of-conversation divider: removes it (or, for an idle ending, restarts the idle clock), so the next message carries on the same chat.
+    /// <summary>Reopen on the end-of-conversation divider: removes it (or, for an idle ending, restarts the idle clock), so the next message carries on the same chat.
     /// Only while it's still the last thing in the conversation.</summary>
     public async Task ContinueAsync(CancellationToken ct)
     {

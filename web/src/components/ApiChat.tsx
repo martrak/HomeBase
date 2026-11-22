@@ -1,4 +1,4 @@
-import { Check, LoaderCircle, Paperclip, TriangleAlert, X } from 'lucide-react';
+import { Check, LoaderCircle, Paperclip, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Proposal } from '../api';
 import { apiChat, useChat, type ChatItem } from '../assistant/apiChat';
@@ -74,10 +74,10 @@ function Item({ item, last }: { item: ChatItem; last: boolean }) {
     case 'end':
       return (
         <div className="chat-end" role="separator" aria-label="End of conversation">
-          <span className="chat-end-label">{last ? 'End of conversation · your next message starts a new chat' : 'New chat'}</span>
+          <span className="chat-end-label">End of conversation</span>
           {last && (
-            <button className="chat-end-x" title="Keep this conversation going" aria-label="Keep this conversation going" onClick={() => void apiChat.keepGoing()}>
-              <X aria-hidden />
+            <button className="btn small chat-end-reopen" title="Keep this conversation going: your next message continues it" onClick={() => void apiChat.keepGoing()}>
+              Reopen
             </button>
           )}
         </div>
