@@ -103,8 +103,8 @@ function ChangeDetails({ p }: { p: Proposal }) {
 }
 
 /**
- * The file a proposal came from. New attachments are "import:<id>" (kept until 30 days after review, then
- * "no longer kept"); files from the family PC are "imports/<name>".
+ * The file a proposal came from: an attachment, "import:<id>" (kept until 30 days after review, then "no longer
+ * kept"). Files from the family PC ("imports/<name>") aren't served any more, so they show as no longer kept.
  */
 export function SourceThumb({ path }: { path?: string | null }) {
   const importId = path?.startsWith('import:') ? Number(path.slice('import:'.length)) : null;
@@ -122,14 +122,13 @@ export function SourceThumb({ path }: { path?: string | null }) {
     return <SourceLink load={() => api.importLink(importId)} name={info.name} image={info.contentType.startsWith('image/') && info.contentType !== 'image/heic'} />;
   }
 
-  if (!path || !path.startsWith('imports/')) return null;
-  const name = path.slice('imports/'.length);
-  return <SourceLink load={() => api.blobUrl(`/api/imports/${encodeURIComponent(name)}`)} name={name} image={/\.(png|jpe?g|gif|webp)$/i.test(name)} />;
+  if (path?.startsWith('imports/')) return <span className="muted small"><FileText aria-hidden /> Source file no longer kept</span>;
+  return null;
 }
 
 /**
  * A source file's thumbnail or link. Neither an <img> nor a new tab can send the access token, so the address is
- * fetched first: a short-lived signed link for attachments, or the file itself for ones from the family PC.
+ * fetched first: a short-lived signed link.
  */
 function SourceLink({ load, name, image }: { load: () => Promise<string>; name: string; image: boolean }) {
   const [url, setUrl] = useState<string | null>(null);

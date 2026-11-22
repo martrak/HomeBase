@@ -103,6 +103,9 @@ public static class InviteCodes
         Normalize(raw) is { } code ? [Secrets.Hash(raw.Trim()), Secrets.Hash(code)] : [Secrets.Hash(raw.Trim())];
 }
 
+/// <summary>Another request swapped this refresh token a moment ago: ask again (the browser now holds the new cookie).</summary>
+public sealed class RefreshRaceException() : Exception("The refresh token was swapped by another request a moment ago.");
+
 /// <summary>A signed-in device, for the devices list.</summary>
 public sealed record SessionInfo(Guid Id, string? Device, DateTime SignedInAtUtc, DateTime LastUsedAtUtc, bool Current);
 
@@ -124,9 +127,9 @@ public sealed class RefreshTokens(HomebaseDbContext db, AuthOptions options, Tim
     public Task<Guid> SessionOfAsync(string raw, CancellationToken ct) =>
         db.RefreshTokens.Where(t => t.TokenHash == Secrets.Hash(raw)).Select(t => t.SessionId).SingleAsync(ct);
 
-    private async Task<(RefreshToken Row, string Raw)> AddAsync(long userId, Guid session, string? userAgent, CancellationToken ct)
+    private async Task<(RefreshToken Row, string Raw)> AddAsync(long userId, Guid session, string? userAgent, CancellationToken ct, string? raw = null)
     {
-        var raw = Secrets.NewToken();
+        raw ??= Secrets.NewToken();
         var row = new RefreshToken
         {
             UserId = userId,
@@ -140,29 +143,40 @@ public sealed class RefreshTokens(HomebaseDbContext db, AuthOptions options, Tim
         return (row, raw);
     }
 
+    /// <summary>How long after a token is swapped its old copy counts as another tab's request in the same moment, not a stolen copy.</summary>
+    public static readonly TimeSpan RaceWindow = TimeSpan.FromSeconds(15);
+
     /// <summary>
     /// Swaps a refresh token for a new one in the same session. Null if it isn't valid. A token that was already
-    /// rotated means a copy is in use somewhere: every session of the user is revoked.
+    /// rotated means a copy is in use somewhere: every session of the user is revoked. Unless it was rotated only
+    /// moments ago (<see cref="RaceWindow"/>): that's two tabs refreshing at once, and the loser gets
+    /// <see cref="RefreshRaceException"/> (no token, nothing revoked) and asks again with the cookie the winner set.
+    /// The swap is one conditional statement, so only one request can win it.
     /// </summary>
     public async Task<(long UserId, Guid SessionId, string Raw)?> RotateAsync(string raw, string? userAgent, CancellationToken ct)
     {
-        var token = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == Secrets.Hash(raw), ct);
+        var token = await db.RefreshTokens.AsNoTracking().SingleOrDefaultAsync(t => t.TokenHash == Secrets.Hash(raw), ct);
         if (token is null) return null;
-        if (token.RevokedAtUtc is not null)
+        if (token.RevokedAtUtc is { } revokedAt)
         {
-            if (token.ReplacedByHash is not null)
-            {
-                log.LogWarning("Refresh token reuse detected; revoking all sessions: UserId={UserId}", [token.UserId]);
-                await RevokeAllAsync(token.UserId, ct);
-            }
+            if (token.ReplacedByHash is null) return null;
+            if (revokedAt > Now - RaceWindow) throw new RefreshRaceException();
+            log.LogWarning("Refresh token reuse detected; revoking all sessions: UserId={UserId}", [token.UserId]);
+            await RevokeAllAsync(token.UserId, ct);
             return null;
         }
         if (token.ExpiresAtUtc <= Now) return null;
 
-        var (next, nextRaw) = await AddAsync(token.UserId, token.SessionId, userAgent ?? token.UserAgent, ct);
-        token.RevokedAtUtc = Now;
-        token.ReplacedByHash = next.TokenHash;
-        await db.SaveChangesAsync(ct);
+        var nextRaw = Secrets.NewToken();
+        var nextHash = Secrets.Hash(nextRaw);
+        var now = Now;
+        var won = await db.RefreshTokens.Where(t => t.RefreshTokenId == token.RefreshTokenId && t.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.RevokedAtUtc, now).SetProperty(t => t.ReplacedByHash, nextHash), ct);
+        if (won == 0) throw new RefreshRaceException();
+        // The statement bypassed the change tracker: a copy this scope already holds must see it too.
+        if (db.RefreshTokens.Local.FirstOrDefault(t => t.RefreshTokenId == token.RefreshTokenId) is { } held)
+            (held.RevokedAtUtc, held.ReplacedByHash) = (now, nextHash);
+        await AddAsync(token.UserId, token.SessionId, userAgent ?? token.UserAgent, ct, nextRaw);
         return (token.UserId, token.SessionId, nextRaw);
     }
 

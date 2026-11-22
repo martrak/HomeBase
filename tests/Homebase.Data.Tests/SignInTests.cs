@@ -156,18 +156,29 @@ public sealed class SignInTests(PostgresFixture pg)
         await using (var scope = pg.As(adult.UserId, adult.HouseholdId))
             Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => scope.ServiceProvider.GetRequiredService<Accounts>().CreateInviteAsync(adult.HouseholdId, adult.Role, default))).Status);
 
+        // An invite is for one person: once used, it's spent (but still finds the household for whoever used it).
+        Assert.Equal(410, (await Assert.ThrowsAsync<ApiException>(() => SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Second"), invite))).Status);
+        Assert.Equal(adult.HouseholdId, (await SignInAsync(new ExternalIdentity("apple", await SubOf(adult.UserId), null, false, null), invite)).HouseholdId);
+        await using (var scope = pg.Services.CreateAsyncScope())
+        {
+            var accounts = scope.ServiceProvider.GetRequiredService<Accounts>();
+            Assert.Null(await accounts.InviteHouseholdAsync(invite, default));
+            Assert.Equal(0, System.Text.Json.JsonSerializer.SerializeToNode(await accounts.PeopleAsync(owner.HouseholdId, default))!["activeInvites"]!.GetValue<int>());
+        }
+
         // Someone who already has their own household joins this one too, and keeps theirs.
         var other = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Other"));
         var otherSub = await SubOf(other.UserId);
-        var both = await SignInAsync(new ExternalIdentity("google", otherSub, null, false, null), invite);
+        var both = await SignInAsync(new ExternalIdentity("google", otherSub, null, false, null), await InviteAsync(owner));
         Assert.Equal((other.UserId, owner.HouseholdId, HouseholdRole.Adult), (both.UserId, both.HouseholdId, both.Role));
         await using (var scope = pg.Services.CreateAsyncScope())
             Assert.Equal([other.HouseholdId, owner.HouseholdId],
                 (await scope.ServiceProvider.GetRequiredService<Accounts>().HouseholdsAsync(other.UserId, default)).Select(h => h.HouseholdId));
 
+        var unused = await InviteAsync(owner);
         await using (var scope = pg.As(owner.UserId, owner.HouseholdId))
             Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<Accounts>().RevokeInvitesAsync(owner.HouseholdId, owner.Role, default));
-        Assert.Equal(410, (await Assert.ThrowsAsync<ApiException>(() => SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Late"), invite))).Status);
+        Assert.Equal(410, (await Assert.ThrowsAsync<ApiException>(() => SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Late"), unused))).Status);
 
         var expiring = await InviteAsync(owner);
         pg.Clock.Now = DateTimeOffset.UtcNow.AddDays(8);
@@ -247,12 +258,120 @@ public sealed class SignInTests(PostgresFixture pg)
         Assert.Equal(2, sessions.Count);
         Assert.Single(sessions, s => s.Current && s.Device == "iPhone");
 
-        // The old phone token comes back: someone copied it. Every session ends, the laptop's too.
-        Assert.Null(await tokens.RotateAsync(phone, null, default));
-        Assert.Null(await tokens.RotateAsync(rotated.Value.Raw, null, default));
-        Assert.Null(await tokens.RotateAsync(laptop, null, default));
-        Assert.Empty(await tokens.SessionsAsync(user.UserId, null, default));
+        // The old phone token comes back later: someone copied it. Every session ends, the laptop's too.
+        pg.Clock.Now = DateTimeOffset.UtcNow + RefreshTokens.RaceWindow + TimeSpan.FromSeconds(5);
+        try
+        {
+            Assert.Null(await tokens.RotateAsync(phone, null, default));
+            Assert.Null(await tokens.RotateAsync(rotated.Value.Raw, null, default));
+            Assert.Null(await tokens.RotateAsync(laptop, null, default));
+            Assert.Empty(await tokens.SessionsAsync(user.UserId, null, default));
+        }
+        finally { pg.Clock.Now = null; }
     }
+
+    [Fact]
+    public async Task Two_tabs_refreshing_at_once_lose_nothing_and_only_one_gets_the_new_token()
+    {
+        var user = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Pat"));
+        string raw;
+        await using (var scope = pg.Services.CreateAsyncScope())
+            raw = await scope.ServiceProvider.GetRequiredService<RefreshTokens>().IssueAsync(user.UserId, "Laptop", default);
+
+        // Both tabs send the same cookie at the same moment, each on its own request (scope).
+        async Task<string?> RefreshAsync()
+        {
+            await using var scope = pg.Services.CreateAsyncScope();
+            try { return (await scope.ServiceProvider.GetRequiredService<RefreshTokens>().RotateAsync(raw, null, default))?.Raw; }
+            catch (RefreshRaceException) { return "raced"; }
+        }
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => RefreshAsync()));
+        Assert.Single(results, r => r is not null && r != "raced");
+        Assert.All(results.Where(r => r is null || r == "raced"), r => Assert.Equal("raced", r));
+
+        // The losers didn't sign anyone out: the winner's token still works.
+        await using var check = pg.Services.CreateAsyncScope();
+        var tokens = check.ServiceProvider.GetRequiredService<RefreshTokens>();
+        Assert.NotNull(await tokens.RotateAsync(results.Single(r => r != "raced")!, null, default));
+        Assert.Single(await tokens.SessionsAsync(user.UserId, null, default));
+    }
+
+    // ------------------------------------------------------------------ sign-up code
+
+    /// <summary>The real Accounts, with sign-up set the way a test wants it (the fixture's is open: Development, no code).</summary>
+    private Accounts WithSignup(AsyncServiceScope scope, string? code)
+    {
+        var real = scope.ServiceProvider.GetRequiredService<AuthOptions>();
+        var options = new AuthOptions { PublicBaseUrl = real.PublicBaseUrl, JwtKey = real.JwtKey, SignupCode = code, SignupOpen = false };
+        return new Accounts(Db(scope), scope.ServiceProvider.GetRequiredService<IServiceScopeFactory>(), options, TimeProvider.System,
+            scope.ServiceProvider.GetRequiredService<Homebase.Host.Logging.ICallSiteLogger<Accounts>>());
+    }
+
+    [Fact]
+    public async Task Starting_a_household_needs_the_sign_up_code_but_joining_by_invite_and_signing_back_in_do_not()
+    {
+        var owner = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Owner"));
+        await using var scope = pg.Services.CreateAsyncScope();
+        var accounts = WithSignup(scope, "correct horse");
+
+        var newcomer = new ExternalIdentity("google", Sub(), Email(), true, "Newcomer");
+        foreach (var wrong in new string?[] { null, "", "wrong", "correct horse!" })
+            Assert.Equal("signup", (await Assert.ThrowsAsync<ApiException>(() => accounts.SignInAsync(newcomer, null, null, default, wrong))).Code);
+        // Refused before an account was made.
+        Assert.False(await Db(scope).UserLogins.AnyAsync(l => l.Subject == newcomer.Subject));
+
+        var made = await accounts.SignInAsync(newcomer, null, null, default, "  correct horse ");
+        Assert.True(made.NewHousehold);
+        // Signing back in doesn't ask again.
+        Assert.Equal(made.HouseholdId, (await accounts.SignInAsync(newcomer, null, null, default)).HouseholdId);
+
+        // An invite is enough on its own.
+        var invited = await accounts.SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Invited"), await InviteAsync(owner), null, default);
+        Assert.Equal(owner.HouseholdId, invited.HouseholdId);
+    }
+
+    [Fact]
+    public async Task Without_a_sign_up_code_outside_Development_no_household_can_be_started()
+    {
+        await using var scope = pg.Services.CreateAsyncScope();
+        var accounts = WithSignup(scope, null);
+        var ex = await Assert.ThrowsAsync<ApiException>(() => accounts.SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Anyone"), null, null, default, "anything"));
+        Assert.Equal((403, "signup"), (ex.Status, ex.Code));
+    }
+
+    // ------------------------------------------------------------------ the owner manages people
+
+    [Fact]
+    public async Task The_owner_can_remove_someone_or_make_them_view_only_and_no_one_else_can()
+    {
+        var owner = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Owner"));
+        var adult = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Sam"), await InviteAsync(owner));
+        var other = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Alex"), await InviteAsync(owner));
+        await using var scope = pg.As(owner.UserId, owner.HouseholdId);
+        var accounts = scope.ServiceProvider.GetRequiredService<Accounts>();
+        var h = owner.HouseholdId;
+
+        // Not an adult, not the owner on themselves, not someone outside the household.
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => accounts.RemoveMemberAsync(h, HouseholdRole.Adult, adult.UserId, other.UserId, default))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => accounts.SetRoleAsync(h, HouseholdRole.Adult, adult.UserId, other.UserId, HouseholdRole.Viewer, default))).Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => accounts.RemoveMemberAsync(h, HouseholdRole.Owner, owner.UserId, owner.UserId, default))).Status);
+        var stranger = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Stranger"));
+        Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => accounts.RemoveMemberAsync(h, HouseholdRole.Owner, owner.UserId, stranger.UserId, default))).Status);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => accounts.SetRoleAsync(h, HouseholdRole.Owner, owner.UserId, adult.UserId, HouseholdRole.Owner, default))).Status);
+
+        // View only: they stop being a calendar person.
+        await Db(scope).HouseholdMemberships.Where(m => m.UserId == adult.UserId && m.HouseholdId == h).ExecuteUpdateAsync(set => set.SetProperty(m => m.MemberId, "some-member"));
+        await accounts.SetRoleAsync(h, HouseholdRole.Owner, owner.UserId, adult.UserId, HouseholdRole.Viewer, default);
+        Assert.Equal((true, HouseholdRole.Viewer), await accounts.MembershipAsync(adult.UserId, h, default));
+        Assert.Null((await Db(scope).HouseholdMemberships.AsNoTracking().SingleAsync(m => m.UserId == adult.UserId && m.HouseholdId == h)).MemberId);
+        await accounts.SetRoleAsync(h, HouseholdRole.Owner, owner.UserId, adult.UserId, HouseholdRole.Adult, default);
+        Assert.Equal((true, HouseholdRole.Adult), await accounts.MembershipAsync(adult.UserId, h, default));
+
+        await accounts.RemoveMemberAsync(h, HouseholdRole.Owner, owner.UserId, other.UserId, default);
+        Assert.Null(await accounts.MembershipAsync(other.UserId, h, default));
+        Assert.NotNull(await accounts.MembershipAsync(adult.UserId, h, default));
+    }
+
 
     [Fact]
     public async Task Signing_out_a_device_ends_only_that_device()

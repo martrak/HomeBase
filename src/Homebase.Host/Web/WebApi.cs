@@ -55,11 +55,13 @@ public sealed partial class WebApi
     {
         var webRoot = app.Environment.WebRootPath;
         app.Use(SecurityHeaders);
+        // Outermost after the headers, so a failure anywhere below (the membership check included) gets the same answer.
+        app.Use(MapErrors);
         // Who's asking: the access token (JwtBearer; the realtime stream passes it in its URL), then the membership.
         app.UseAuthentication();
         app.UseMiddleware<CurrentUserMiddleware>();
         app.Use(GuardOrigin);
-        app.Use(MapErrors);
+        app.UseRateLimiter();
         app.UseDefaultFiles();
         app.UseStaticFiles();
         MapApi(app.MapGroup("").AddEndpointFilter<CommitFilter>());
@@ -110,11 +112,15 @@ public sealed partial class WebApi
             .Where(h => !string.IsNullOrEmpty(h) && SafeHost().IsMatch(h!)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var connect = "'self' " + string.Join(' ', hosts.SelectMany(h => new[] { $"wss://{h}", $"ws://{h}" }));
         var headers = ctx.Response.Headers;
+        // No inline styles: the build puts every stylesheet in a file, and React's style props are set through the DOM,
+        // which this doesn't restrict.
         headers.ContentSecurityPolicy =
-            $"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {connect}; " +
+            $"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data:; connect-src {connect}; " +
             "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
+        // On https (tailscale serve), browsers then refuse plain http to this name for a year. Not for subdomains.
+        if (Auth.RefreshTokens.IsHttps(ctx)) headers.StrictTransportSecurity = "max-age=31536000";
         return next(ctx);
     }
 
@@ -151,7 +157,16 @@ public sealed partial class WebApi
                 JsonException or BadHttpRequestException => 400,
                 _ => 500,
             };
-            await ctx.Response.WriteAsJsonAsync(new { error = ex.Message }, Json.Web);
+            // Those messages are written for the person; anything else is a fault whose details stay in the server's
+            // log (found by the trace ID the answer carries).
+            if (ctx.Response.StatusCode < 500)
+            {
+                await ctx.Response.WriteAsJsonAsync(new { error = ex.Message }, Json.Web);
+                return;
+            }
+            ctx.RequestServices.GetRequiredService<ILogger<WebApi>>().LogError(ex, "Request failed: {Method} {Path} TraceId={TraceId}",
+                ctx.Request.Method, ctx.Request.Path.Value, ctx.TraceIdentifier);
+            await ctx.Response.WriteAsJsonAsync(new { error = "Something went wrong on the server. Try again.", traceId = ctx.TraceIdentifier }, Json.Web);
         }
     }
 
@@ -305,6 +320,7 @@ public sealed partial class WebApi
         app.MapPost("/api/free-time", async (HttpContext ctx, CancellationToken _) =>
         {
             var req = await ReadJson<FreeTimeRequest>(ctx);
+            Planner.CheckFreeTimeRange(req.From, req.To);
             var members = req.Members is { Count: > 0 } ? req.Members : _store.Members.Where(m => m.Role != Role.Caregiver).Select(m => m.Id).ToList();
             TimeOnly? ws = TimeOnly.TryParse(req.WithinStart, out var a) ? a : null;
             TimeOnly? we = TimeOnly.TryParse(req.WithinEnd, out var b) ? b : null;
@@ -364,17 +380,6 @@ public sealed partial class WebApi
                 ? Ok(new { url })
                 : Results.Json(new { error = "The source file is no longer kept." }, Json.Web, statusCode: StatusCodes.Status410Gone));
 
-        // Files attached before the move to the cloud design, copied in by --import-sqlite (source_ref "imports/<name>").
-        app.MapGet("/api/imports/{name}", (HttpContext ctx, string name) =>
-        {
-            if (name.Contains('/') || name.Contains('\\') || name.Contains("..")) throw new ApiException(400, "Bad name.");
-            var full = Path.Combine(_options.DataDirectory, "imports", name);
-            if (!File.Exists(full)) throw new ApiException(404, "Not found.");
-            var ext = Path.GetExtension(name).ToLowerInvariant();
-            var type = ext switch { ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", ".pdf" => "application/pdf", _ => "text/plain" };
-            ctx.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-            return Results.File(full, type);
-        });
 
         // ---------- assistant
         // The assistant runs on the server: a message is queued as a turn and its reply streams on the user's
@@ -415,10 +420,22 @@ public sealed partial class WebApi
         (user.HouseholdId is { } h && channel == RealtimeChangeNotifier.HouseholdChannel(h))
         || (user.UserId is { } u && channel == $"/users/{u}/turns");
 
+    private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// A stream lasts only as long as the token that opened it: when the token runs out it sends <c>reauth</c> and
+    /// ends, and the page reconnects with a fresh one. On every heartbeat it also checks the membership, so someone
+    /// removed from the household (or who left it, or was disabled) stops hearing it within one heartbeat.
+    /// </summary>
     private async Task ServeRealtime(HttpContext ctx)
     {
         var name = ctx.Request.Query["channel"].ToString();
-        if (!MaySubscribe(ctx.RequestServices.GetRequiredService<ICurrentUserService>(), name)) { ctx.Response.StatusCode = 403; return; }
+        var user = ctx.RequestServices.GetRequiredService<ICurrentUserService>();
+        if (!MaySubscribe(user, name)) { ctx.Response.StatusCode = 403; return; }
+        var accounts = ctx.RequestServices.GetRequiredService<Auth.Accounts>();
+        var expires = long.TryParse(user.Principal?.FindFirst("exp")?.Value, out var exp)
+            ? DateTimeOffset.FromUnixTimeSeconds(exp)
+            : DateTimeOffset.UtcNow.AddMinutes(15);
         ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
         ctx.Response.Headers.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
@@ -430,8 +447,15 @@ public sealed partial class WebApi
             await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
             while (!ctx.RequestAborted.IsCancellationRequested)
             {
+                var left = expires - DateTimeOffset.UtcNow;
+                if (left <= TimeSpan.Zero)
+                {
+                    await ctx.Response.WriteAsync("event: reauth\ndata: {}\n\n", ctx.RequestAborted);
+                    await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                    return;
+                }
                 using var heartbeat = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
-                heartbeat.CancelAfter(TimeSpan.FromSeconds(25));
+                heartbeat.CancelAfter(left < Heartbeat ? left : Heartbeat);
                 string text;
                 try
                 {
@@ -440,6 +464,7 @@ public sealed partial class WebApi
                 }
                 catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
                 {
+                    if (await accounts.MembershipAsync(user.UserId!.Value, user.HouseholdId!.Value, ctx.RequestAborted) is not { Active: true }) return;
                     text = ": ping\n\n";
                 }
                 await ctx.Response.WriteAsync(text, ctx.RequestAborted);

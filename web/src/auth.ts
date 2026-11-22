@@ -25,6 +25,8 @@ export interface AuthConfig {
   google: boolean; apple: boolean; dev: boolean;
   /** Which copy of the app this is ("Dev", "Personal"); absent for the real thing. */
   environment?: string | null;
+  /** Starting a new household: anyone may ("open", Development), only with the sign-up code ("code"), or not at all ("closed"). */
+  signup?: 'open' | 'code' | 'closed';
 }
 
 let session: Session | null = null;
@@ -55,7 +57,13 @@ export const auth = {
     refreshing ??= (async () => {
       try {
         const want = chosenHousehold();
-        const res = await fetch(`/api/auth/refresh${want ? `?household=${encodeURIComponent(want)}` : ''}`, { method: 'POST', credentials: 'same-origin' });
+        const post = () => fetch(`/api/auth/refresh${want ? `?household=${encodeURIComponent(want)}` : ''}`, { method: 'POST', credentials: 'same-origin' });
+        let res = await post();
+        // 409: another tab swapped the cookie a moment ago, and the browser now holds its new one. Ask again.
+        if (res.status === 409) {
+          await new Promise((r) => setTimeout(r, 400));
+          res = await post();
+        }
         setSession(res.ok ? ((await res.json()) as Session) : null);
       } catch {
         // Offline: keep what we have; the next call tries again.
@@ -70,11 +78,20 @@ export const auth = {
     return res.ok ? res.json() : { google: false, apple: false, dev: false };
   },
 
-  /** Starts a Google or Apple sign-in: the browser goes to the provider and comes back signed in. */
-  start(provider: 'google' | 'apple', invite?: string | null) {
-    const q = new URLSearchParams({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    if (invite) q.set('invite', invite);
-    location.href = `/api/auth/${provider}/start?${q}`;
+  /**
+   * Starts a Google or Apple sign-in: the browser goes to the provider and comes back signed in. A POST, so the
+   * sign-up code (needed only to start a new household) never sits in an address or the history.
+   */
+  async start(provider: 'google' | 'apple', invite?: string | null, signup?: string | null): Promise<void> {
+    const res = await fetch(`/api/auth/${provider}/start`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, invite: invite || null, signup: signup?.trim() || null }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || typeof body.url !== 'string') throw new Error(body.error ?? `The sign-in couldn't start (${res.status}). Try again.`);
+    location.href = body.url;
   },
 
   async devSignIn(): Promise<Session> {

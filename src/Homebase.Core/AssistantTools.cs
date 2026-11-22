@@ -90,7 +90,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             Obj(new JsonObject { ["event_id"] = Str("Event or occurrence ID") }, "event_id"), GetEvent),
         new("search_events", "Find events by text in the title, notes or location. Default range: a year back to a year ahead.",
             Obj(With(Range(), new JsonObject { ["text"] = Str("Words to look for") }), "text"), SearchEvents),
-        new("find_free_time", "Open slots shared by all the listed members. Busy time includes events with travel, driving trips and work hours.",
+        new("find_free_time", "Open slots shared by all the listed members. Busy time includes events with travel, driving trips and work hours. Searches at most a year.",
             Obj(With(Range(), new JsonObject
             {
                 ["members"] = StrArr("Members who must all be free"),
@@ -498,6 +498,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
     private string FindFreeTime(JsonObject a)
     {
         var (from, to) = Reader.ReadRange(a);
+        Planner.CheckFreeTimeRange(from, to);
         var members = Reader.ResolveMembers(a["members"]);
         if (members.Count == 0) throw new StoreException("members is required.");
         var min = a["min_duration"]?.GetValue<int>() ?? 30;

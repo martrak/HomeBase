@@ -81,17 +81,21 @@ public sealed class IdTokenValidator(IProviderKeys keys, AuthOptions options)
             ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
             ClockSkew = TimeSpan.FromMinutes(2),
         });
-        if (!result.IsValid) throw new SignInFailedException("The sign-in couldn't be checked. Try again.", result.Exception);
+        if (!result.IsValid) throw new SignInFailedException("check", "The sign-in couldn't be checked. Try again.", result.Exception);
         var claims = result.Claims;
         object? Claim(string name) => claims.TryGetValue(name, out var v) ? v : null;
         if (Claim("nonce") is not string got || !Secrets.Equal(got, nonce))
-            throw new SignInFailedException("The sign-in couldn't be checked. Try again.");
+            throw new SignInFailedException("check", "The sign-in couldn't be checked. Try again.");
         var sub = Claim("sub") as string;
-        if (string.IsNullOrEmpty(sub)) throw new SignInFailedException("The sign-in didn't say who you are.");
+        if (string.IsNullOrEmpty(sub)) throw new SignInFailedException("identity", "The sign-in didn't say who you are.");
         var email = (Claim("email") as string)?.Trim().ToLowerInvariant();
         // Google sends a boolean; Apple sends "true" as a string.
         var verified = Claim("email_verified") switch { bool b => b, string s => s == "true", _ => false };
         var google = provider == Providers.Google;
+        // The development stand-in signs anyone in as any email it's given, so it only takes made-up addresses:
+        // never a real person's, which could link to their account.
+        if (google && options.GoogleAuthority is not null && !IsMockAddress(email))
+            throw new SignInFailedException("mock_domain", $"The stand-in sign-in only takes {MockDomain} addresses.");
         var name = google ? Claim("name") as string : appleName?.Full;
         // Google's profile scope puts the parts in the token (given_name, family_name); Apple posts them beside it.
         var given = google ? Claim("given_name") as string : appleName?.FirstName;
@@ -100,12 +104,24 @@ public sealed class IdTokenValidator(IProviderKeys keys, AuthOptions options)
     }
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>The only addresses the development stand-in for Google accepts.</summary>
+    public const string MockDomain = "@getfamilyplaybook.com";
+
+    public static bool IsMockAddress(string? email) =>
+        email is not null && email.Length > MockDomain.Length && email.EndsWith(MockDomain, StringComparison.Ordinal) && email.IndexOf('@') == email.Length - MockDomain.Length;
 }
 
-public sealed class SignInFailedException(string message, Exception? inner = null) : Exception(message, inner);
+/// <summary>A sign-in that didn't work. <see cref="Code"/> is what the page is sent back with (<c>?signin_error=</c>):
+/// one of a fixed set it has its own words for, never free text.</summary>
+public sealed class SignInFailedException(string code, string message, Exception? inner = null) : Exception(message, inner)
+{
+    public string Code { get; } = code;
+}
 
 /// <summary>What a sign-in in progress carries through the provider's redirect, in an encrypted cookie.</summary>
-public sealed record SignInState(string Provider, string State, string Nonce, string? Verifier, string? TimeZone, string? Invite, DateTime ExpiresAtUtc);
+/// <c>Signup</c> is the sign-up code, if one was typed: needed only to start a new household.
+public sealed record SignInState(string Provider, string State, string Nonce, string? Verifier, string? TimeZone, string? Invite, DateTime ExpiresAtUtc, string? Signup = null);
 
 /// <summary>
 /// The redirect sign-in with Google and Apple. Start sets a short-lived encrypted cookie with the state, nonce and
@@ -127,11 +143,11 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
     };
 
     /// <summary>The provider's sign-in page to send the browser to, with the state cookie set.</summary>
-    public string Start(HttpContext ctx, string provider, string? timeZone, string? invite)
+    public string Start(HttpContext ctx, string provider, string? timeZone, string? invite, string? signup = null)
     {
         if (!Configured(provider)) throw new ApiException(404, $"Sign-in with {provider} isn't set up on this server.");
         var state = new SignInState(provider, Secrets.NewToken(), Secrets.NewToken(),
-            provider == Providers.Google ? Secrets.NewToken() : null, timeZone, invite, clock.GetUtcNow().UtcDateTime + StateLifetime);
+            provider == Providers.Google ? Secrets.NewToken() : null, timeZone, invite, clock.GetUtcNow().UtcDateTime + StateLifetime, signup);
         var https = RefreshTokens.IsHttps(ctx);
         ctx.Response.Cookies.Append(StateCookie, Protector.Protect(JsonSerializer.Serialize(state)), new CookieOptions
         {
@@ -174,8 +190,8 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
         ctx.Response.Cookies.Delete(StateCookie, new CookieOptions { Path = "/api/auth" });
         if (state is null || state.Provider != provider || state.ExpiresAtUtc < clock.GetUtcNow().UtcDateTime
             || returnedState is null || !Secrets.Equal(state.State, returnedState))
-            throw new SignInFailedException("The sign-in took too long or was started elsewhere. Try again.");
-        if (string.IsNullOrEmpty(code)) throw new SignInFailedException("The sign-in was cancelled.");
+            throw new SignInFailedException("expired", "The sign-in took too long or was started elsewhere. Try again.");
+        if (string.IsNullOrEmpty(code)) throw new SignInFailedException("cancelled", "The sign-in was cancelled.");
 
         var idToken = await ExchangeAsync(provider, code, state, ct);
         var identity = await validator.ValidateAsync(provider, idToken, state.Nonce, AppleName(appleUser), ct);
@@ -213,9 +229,9 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
             form["client_secret"] = AppleClientSecret();
         }
         using var response = await http.CreateClient("signin").PostAsync(url, new FormUrlEncodedContent(form), ct);
-        if (!response.IsSuccessStatusCode) throw new SignInFailedException($"{(provider == Providers.Google ? "Google" : "Apple")} didn't accept the sign-in ({(int)response.StatusCode}). Try again.");
+        if (!response.IsSuccessStatusCode) throw new SignInFailedException("provider", $"{(provider == Providers.Google ? "Google" : "Apple")} didn't accept the sign-in ({(int)response.StatusCode}). Try again.");
         var body = await response.Content.ReadFromJsonAsync<JsonObject>(ct);
-        return body?["id_token"]?.GetValue<string>() ?? throw new SignInFailedException("The provider didn't return an ID token.");
+        return body?["id_token"]?.GetValue<string>() ?? throw new SignInFailedException("provider", "The provider didn't return an ID token.");
     }
 
     /// <summary>Apple's client secret: an ES256 JWT signed with the .p8 key, made when needed (it may live at most six months).</summary>

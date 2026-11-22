@@ -70,6 +70,17 @@ export function AccountSettings() {
     try { await api.linkMember(memberId || null); load(); app.toast(memberId ? 'Linked' : 'Unlinked'); } catch (e) { app.toast(errorText(e), 'error'); }
   };
 
+  // The owner manages who's in the household.
+  const [removing, setRemoving] = useState<number | null>(null);
+  const remove = async (userId: number) => {
+    setBusy(true);
+    try { await api.removePerson(userId); app.toast('Removed'); load(); } catch (e) { app.toast(errorText(e), 'error'); }
+    finally { setBusy(false); setRemoving(null); }
+  };
+  const setRole = async (userId: number, role: 'adult' | 'viewer') => {
+    try { await api.setPersonRole(userId, role); load(); app.toast(role === 'viewer' ? 'Now view only' : 'Now an adult'); } catch (e) { app.toast(errorText(e), 'error'); }
+  };
+
   const revoke = async () => {
     try { await api.revokeInvites(); setInvite(null); load(); app.toast('Invite links turned off'); } catch (e) { app.toast(errorText(e), 'error'); }
   };
@@ -133,17 +144,32 @@ export function AccountSettings() {
       <section className="card-form">
         <h3>People who can sign in</h3>
         {people?.people.map((p) => (
-          <div key={p.userId} className="row">
+          <div key={p.userId} className="row wrap person">
             <span className="grow">{p.name}</span>
-            <span className="muted small">{p.role === 'owner' ? 'Owner' : p.role === 'viewer' ? 'View only' : 'Adult'}</span>
+            {owner && p.role !== 'owner' ? (
+              <>
+                <select value={p.role} aria-label={`What ${p.name} can do`} onChange={(e) => void setRole(p.userId, e.target.value as 'adult' | 'viewer')}>
+                  <option value="adult">Adult</option>
+                  <option value="viewer">View only</option>
+                </select>
+                <ConfirmDelete confirming={removing === p.userId} onConfirming={(v) => setRemoving(v ? p.userId : null)} label="Remove" busy={busy}
+                  onDelete={() => void remove(p.userId)} question={`Remove ${p.name}?`} />
+              </>
+            ) : (
+              <span className="muted small">{p.role === 'owner' ? 'Owner' : p.role === 'viewer' ? 'View only' : 'Adult'}</span>
+            )}
           </div>
         ))}
+        {owner && (people?.people.length ?? 0) > 1 && (
+          <p className="muted small">Removing someone signs them out of this household at once. Their own account, and any other households it's in, stay.</p>
+        )}
         {owner ? (
           <>
             <p className="muted small">
               An invite lets someone sign in with Google or Apple and join this household: as an adult, who can change
               anything, or to view only (grandparents, a sitter), who sees the calendar but can't change it or use the
-              assistant. They can open the link, scan the QR code, or type the code in. It works for 7 days, for anyone who has it.
+              assistant. They can open the link, scan the QR code, or type the code in. Each invite is for one person: it
+              works once, within 7 days.
             </p>
             <div className="row wrap">
               <button className="btn primary" onClick={() => void newInvite('adult')}>Invite an adult</button>

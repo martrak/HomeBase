@@ -57,6 +57,7 @@ public static class HomebaseServices
         services.AddScoped<Auth.RefreshTokens>();
         services.AddScoped<Auth.Accounts>();
         services.AddHttpClient("signin", c => c.Timeout = TimeSpan.FromSeconds(15));
+        Auth.AuthEndpoints.AddPublicRateLimit(services, auth);
         // Encrypts the short-lived sign-in state cookie. Locally the keys live in the data folder.
         services.AddDataProtection()
             .SetApplicationName("Homebase")

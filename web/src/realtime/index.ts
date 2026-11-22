@@ -5,7 +5,8 @@ import { auth } from '../auth';
  * assistant's streamed turns). Locally the host serves channels as server-sent events at /api/realtime;
  * in the cloud this is where the AppSync Events WebSocket client goes, with the same channels and messages.
  * EventSource can't send headers, so the access token goes in the URL (the host doesn't log it). When the stream
- * is refused (the token ran out), it reconnects with a fresh token, backing off.
+ * is refused (the token ran out), it reconnects with a fresh token, backing off. The host also ends a stream when
+ * the token that opened it runs out, sending `reauth` first: that reconnects at once, with a fresh token.
  */
 
 export type RealtimeStatus = 'connecting' | 'open' | 'down';
@@ -39,6 +40,10 @@ export function subscribe(
       retry = setTimeout(() => void open(), delay);
       delay = Math.min(delay * 2, 30_000);
     };
+    source.addEventListener('reauth', () => {
+      source.close();
+      if (es === source) void open();
+    });
     for (const type of types) {
       source.addEventListener(type, (ev) => {
         try { onMessage(type, JSON.parse((ev as MessageEvent).data)); } catch { /* a malformed message is only a missed signal */ }

@@ -46,10 +46,12 @@ Use separate dev registrations, never the production ones. Settings go in user s
 | --- | --- |
 | `Auth:PublicBaseUrl` | The address you sign in through: `http://localhost:5290` (default), `http://localhost:5173` with Vite, or the Tailscale `https://….ts.net` name |
 | `Auth:Google:ClientId`, `Auth:Google:ClientSecret` | A "Web application" OAuth client. Redirect URI: `<PublicBaseUrl>/api/auth/google/callback` |
+| `Auth:SignupCode` | What someone must type to start a new household (joining by invite doesn't need it). Unset: anyone may in Development, and no one may anywhere else |
 | `Auth:Apple:ServicesId`, `Auth:Apple:TeamId`, `Auth:Apple:KeyId`, `Auth:Apple:PrivateKeyPath` | A Services ID with Sign in with Apple, and the `.p8` key's path. Return URL: `https://<pc>.ts.net…/api/auth/apple/callback` (Apple refuses localhost and http) |
 
-The buttons appear on the sign-in screen once a provider is configured. The first sign-in creates a household;
-others join it with an invite link from Settings → Account.
+The buttons appear on the sign-in screen once a provider is configured. A first sign-in without an invite creates
+a household (with the sign-up code, if one is set); others join it with an invite from Settings → Account. An invite
+is for one person: it works once, within 7 days. The owner can remove people, or make them view-only, there too.
 
 ### Signing in to the dev build from the tailnet
 
@@ -68,8 +70,9 @@ dotnet user-secrets set "Auth:Google:ClientId" "homebase-dev" --project $p
 dotnet user-secrets set "Auth:Google:ClientSecret" "devauth-not-a-secret" --project $p
 ```
 
-Then open `https://stev-pc.tail48e030.ts.net:5173` and choose "Continue with Google". `Auth:Google:Authority` is
-refused outside Development. Remove these secrets to go back to real Google.
+Then open `https://stev-pc.tail48e030.ts.net:5173` and choose "Continue with Google". The stand-in only takes made-up
+`@getfamilyplaybook.com` addresses (anything else is refused), so it can never sign in as a real person's account.
+`Auth:Google:Authority` is refused outside Development. Remove these secrets to go back to real Google.
 
 ### Bringing a family PC's data across
 
@@ -95,6 +98,8 @@ docker logs -f homebase-mine
 ```
 
 It runs as Production, so there's no dev sign-in: sign in with Google (redirect URI
-`https://stev-pc.tail48e030.ts.net:5300/api/auth/google/callback`). The first sign-in creates the household.
+`https://stev-pc.tail48e030.ts.net:5300/api/auth/google/callback`). Starting a new household there needs
+`Auth__SignupCode` from `mine.env`, typed under "Starting a new household?" on the sign-in screen; without it set, only
+invites let anyone new in.
 
 The old self-hosted SQLite app is retired; tag `family-pc-sqlite` is its last build.

@@ -31,14 +31,16 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
     /// <item>Otherwise a new user. A stored email is never overwritten later.</item>
     /// </list>
     /// Then the household: an invite joins its household, as the invite's role (even for someone already in another
-    /// household); a user with no household gets a new one, as owner.
+    /// household); a user with no household gets a new one, as owner, if <paramref name="signupCode"/> allows it.
     /// </summary>
-    public async Task<SignedIn> SignInAsync(ExternalIdentity id, string? invite, string? timeZone, CancellationToken ct)
+    public async Task<SignedIn> SignInAsync(ExternalIdentity id, string? invite, string? timeZone, CancellationToken ct, string? signupCode = null)
     {
         var login = await db.UserLogins.SingleOrDefaultAsync(l => l.Provider == id.Provider && l.Subject == id.Subject, ct);
         User? user = login is null ? null : await db.Users.SingleAsync(u => u.UserId == login.UserId, ct);
         if (user is null && id.EmailVerified)
             user = await db.Users.OrderBy(u => u.UserId).FirstOrDefaultAsync(u => u.Email == id.Email && u.EmailVerified, ct);
+        // Someone new without an invite would start a household: refused here, before an account is made for them.
+        if (user is null && string.IsNullOrEmpty(invite)) RequireSignup(signupCode);
         if (user is null)
         {
             user = new User
@@ -53,7 +55,7 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
             await db.SaveChangesAsync(ct);
             log.LogInformation("New user: UserId={UserId} Provider={Provider}", [user.UserId, id.Provider]);
         }
-        if (!user.IsActive) throw new ApiException(403, "This account is disabled.");
+        if (!user.IsActive) throw new ApiException(403, "This account is disabled.", "disabled");
         if (login is null)
         {
             login = new UserLogin { UserId = user.UserId, Provider = id.Provider, Subject = id.Subject, Email = id.Email };
@@ -71,26 +73,39 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
         }
         await db.SaveChangesAsync(ct);
 
-        return await JoinAsync(user, invite, timeZone, ct);
+        return await JoinAsync(user, invite, timeZone, ct, signupCode: signupCode);
+    }
+
+    /// <summary>Starting a new household needs the sign-up code (see <see cref="AuthOptions.SignupCode"/>).</summary>
+    private void RequireSignup(string? signupCode)
+    {
+        if (options.SignupAllowed(signupCode)) return;
+        throw new ApiException(403, options.SignupCode is null
+            ? "New households can't be started here. Ask someone for an invite."
+            : "To start a new household, enter the sign-up code.", "signup");
     }
 
     /// <summary>
     /// Puts a signed-in user in a household: the invite's (joining it if they aren't in it yet), else the one they
-    /// asked for, else their first, else a new one of their own.
+    /// asked for, else their first, else a new one of their own (which needs the sign-up code). An invite is for one
+    /// person: once someone has joined through it, it's spent.
     /// </summary>
-    public async Task<SignedIn> JoinAsync(User user, string? invite, string? timeZone, CancellationToken ct, long? preferredHouseholdId = null)
+    public async Task<SignedIn> JoinAsync(User user, string? invite, string? timeZone, CancellationToken ct, long? preferredHouseholdId = null, string? signupCode = null)
     {
         if (!string.IsNullOrEmpty(invite))
         {
             var hashes = InviteCodes.Hashes(invite);
             var row = await db.HouseholdInvites.FirstOrDefaultAsync(i => hashes.Contains(i.TokenHash), ct);
             if (row is null || row.RevokedAtUtc is not null || row.ExpiresAtUtc <= Now)
-                throw new ApiException(410, "That invite has expired or isn't right. Ask for a new one.");
+                throw new ApiException(410, "That invite has expired or isn't right. Ask for a new one.", "invite");
             var existing = await db.HouseholdMemberships.SingleOrDefaultAsync(m => m.UserId == user.UserId && m.HouseholdId == row.HouseholdId, ct);
             if (existing is not null) return new SignedIn(user.UserId, existing.HouseholdId, existing.Role, false);
+            // Claimed in one statement, so two people using the same invite at once can't both get in.
+            var claimed = await db.HouseholdInvites.Where(i => i.HouseholdInviteId == row.HouseholdInviteId && i.TimesUsed == 0)
+                .ExecuteUpdateAsync(set => set.SetProperty(i => i.TimesUsed, 1), ct);
+            if (claimed == 0) throw new ApiException(410, "That invite has already been used. Ask for a new one.", "invite");
             var joined = new HouseholdMembership { UserId = user.UserId, HouseholdId = row.HouseholdId, Role = row.Role };
             db.HouseholdMemberships.Add(joined);
-            row.TimesUsed++;
             // Someone invited only to look isn't one of the family's calendar people.
             if (row.Role != HouseholdRole.Viewer) joined.MemberId = await MatchByFirstNameAsync(user, row.HouseholdId, ct);
             await db.SaveChangesAsync(ct);
@@ -100,6 +115,7 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
         if (await PickAsync(user.UserId, preferredHouseholdId, ct) is { } membership)
             return new SignedIn(user.UserId, membership.HouseholdId, membership.Role, false);
 
+        RequireSignup(signupCode);
         var zone = ValidZone(timeZone);
         var householdName = user.FamilyName is { } last ? $"{last} family" : "Family";
         var household = new Household { Name = householdName, TimeZone = zone };
@@ -261,7 +277,7 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
     public async Task<int> RevokeInvitesAsync(long householdId, HouseholdRole role, CancellationToken ct)
     {
         if (role != HouseholdRole.Owner) throw new ApiException(403, "Only the household's owner can change invites.");
-        return await db.HouseholdInvites.Where(i => i.HouseholdId == householdId && i.RevokedAtUtc == null && i.ExpiresAtUtc > Now)
+        return await db.HouseholdInvites.Where(i => i.HouseholdId == householdId && i.RevokedAtUtc == null && i.ExpiresAtUtc > Now && i.TimesUsed == 0)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAtUtc, Now), ct);
     }
 
@@ -270,7 +286,7 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
     {
         var hashes = InviteCodes.Hashes(invite);
         var row = await db.HouseholdInvites.AsNoTracking().FirstOrDefaultAsync(i => hashes.Contains(i.TokenHash), ct);
-        if (row is null || row.RevokedAtUtc is not null || row.ExpiresAtUtc <= Now) return null;
+        if (row is null || row.RevokedAtUtc is not null || row.ExpiresAtUtc <= Now || row.TimesUsed > 0) return null;
         return (await db.Households.Where(h => h.HouseholdId == row.HouseholdId).Select(h => h.Name).SingleAsync(ct), row.Role);
     }
 
@@ -279,8 +295,44 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
         var people = await db.HouseholdMemberships.AsNoTracking().Where(m => m.HouseholdId == householdId)
             .Join(db.Users, m => m.UserId, u => u.UserId, (m, u) => new { userId = u.UserId, name = u.DisplayName, role = m.Role.ToString().ToLowerInvariant(), lastSignIn = u.LastLoginAtUtc, memberId = m.MemberId })
             .OrderBy(p => p.userId).ToListAsync(ct);
-        var invites = await db.HouseholdInvites.AsNoTracking().CountAsync(i => i.HouseholdId == householdId && i.RevokedAtUtc == null && i.ExpiresAtUtc > Now, ct);
+        var invites = await db.HouseholdInvites.AsNoTracking().CountAsync(i => i.HouseholdId == householdId && i.RevokedAtUtc == null && i.ExpiresAtUtc > Now && i.TimesUsed == 0, ct);
         return new { people, activeInvites = invites };
+    }
+
+    /// <summary>
+    /// The owner takes someone out of the household. Their token stops working at once (the middleware checks the
+    /// membership on every request, and the realtime stream on every heartbeat), and any assistant reply they have
+    /// running here is stopped. Not the owner themselves.
+    /// </summary>
+    public async Task RemoveMemberAsync(long householdId, HouseholdRole actorRole, long actorUserId, long userId, CancellationToken ct)
+    {
+        var membership = await OthersMembershipAsync(householdId, actorRole, actorUserId, userId, ct);
+        db.HouseholdMemberships.Remove(membership);
+        await db.SaveChangesAsync(ct);
+        await db.AssistantTurns.Where(t => t.HouseholdId == householdId && t.UserId == userId && (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running))
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.CancelRequested, true), ct);
+        log.LogInformation("Removed from household: UserId={UserId} HouseholdId={HouseholdId}", [userId, householdId]);
+    }
+
+    /// <summary>The owner makes someone an adult or view-only. Someone made view-only stops being a calendar person.</summary>
+    public async Task SetRoleAsync(long householdId, HouseholdRole actorRole, long actorUserId, long userId, HouseholdRole role, CancellationToken ct)
+    {
+        if (role is not (HouseholdRole.Adult or HouseholdRole.Viewer)) throw new ApiException(400, "Someone can be an adult or view only.");
+        var membership = await OthersMembershipAsync(householdId, actorRole, actorUserId, userId, ct);
+        membership.Role = role;
+        if (role == HouseholdRole.Viewer) membership.MemberId = null;
+        await db.SaveChangesAsync(ct);
+        log.LogInformation("Role changed: UserId={UserId} HouseholdId={HouseholdId} Role={Role}", [userId, householdId, role]);
+    }
+
+    private async Task<HouseholdMembership> OthersMembershipAsync(long householdId, HouseholdRole actorRole, long actorUserId, long userId, CancellationToken ct)
+    {
+        if (actorRole != HouseholdRole.Owner) throw new ApiException(403, "Only the household's owner can change who's in it.");
+        if (userId == actorUserId) throw new ApiException(409, "That's you: the owner stays in their household.");
+        var membership = await db.HouseholdMemberships.SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.UserId == userId, ct)
+            ?? throw new ApiException(404, "That person isn't in this household.");
+        if (membership.Role == HouseholdRole.Owner) throw new ApiException(409, "The owner stays in their household.");
+        return membership;
     }
 
     public async Task<object> MeAsync(long userId, CancellationToken ct) =>

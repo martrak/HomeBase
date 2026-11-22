@@ -8,14 +8,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Homebase.Host.FamilyPc;
 
 /// <summary>
-/// Brings a family PC's data (the self-hosted Homebase folder: <c>homebase.db</c>, <c>notes.md</c>, <c>imports/</c>)
+/// Brings a family PC's data (the self-hosted Homebase folder: <c>homebase.db</c> and <c>notes.md</c>)
 /// into the local owner's household: the documents as they are, and the change log renumbered in order with
 /// its timestamps kept, so history and undo carry on. The local half of phase 5; the only code that reads SQLite.
-/// Refuses if the household already has calendar data.
+/// Refuses if the household already has calendar data. Its <c>imports/</c> folder isn't brought across: nothing
+/// serves those files any more (they weren't kept per household).
 /// </summary>
-public sealed class SqliteImporter(IServiceScopeFactory scopes, AppOptions options, LocalOwner owner, ILogger<SqliteImporter> logger)
+public sealed class SqliteImporter(IServiceScopeFactory scopes, LocalOwner owner, ILogger<SqliteImporter> logger)
 {
-    public sealed record Result(int Documents, int Changes, int Files);
+    public sealed record Result(int Documents, int Changes);
 
     /// <param name="intoEmail">Import into the household of the account with this email (signed in at least once)
     /// instead of the local owner's.</param>
@@ -65,10 +66,9 @@ public sealed class SqliteImporter(IServiceScopeFactory scopes, AppOptions optio
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
-        var files = CopyImports(Path.Combine(sourceDir, "imports"), Path.Combine(options.DataDirectory, "imports"));
-        logger.LogInformation("Imported family PC data: HouseholdId={HouseholdId} Documents={Documents} Changes={Changes} Files={Files}",
-            household.HouseholdId, docs.Count, changes.Count, files);
-        return new Result(docs.Count, changes.Count, files);
+        logger.LogInformation("Imported family PC data: HouseholdId={HouseholdId} Documents={Documents} Changes={Changes}",
+            household.HouseholdId, docs.Count, changes.Count);
+        return new Result(docs.Count, changes.Count);
     }
 
     private async Task<(long UserId, long HouseholdId)> TargetAsync(string? intoEmail, CancellationToken ct)
@@ -126,20 +126,5 @@ public sealed class SqliteImporter(IServiceScopeFactory scopes, AppOptions optio
             while (r.Read()) changes.Add(r.GetString(0));
         }
         return (docs, changes);
-    }
-
-    private static int CopyImports(string from, string to)
-    {
-        if (!Directory.Exists(from)) return 0;
-        Directory.CreateDirectory(to);
-        var copied = 0;
-        foreach (var file in Directory.EnumerateFiles(from))
-        {
-            var dest = Path.Combine(to, Path.GetFileName(file));
-            if (File.Exists(dest)) continue;
-            File.Copy(file, dest);
-            copied++;
-        }
-        return copied;
     }
 }

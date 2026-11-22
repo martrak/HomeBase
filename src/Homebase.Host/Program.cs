@@ -12,7 +12,7 @@ if (options.ShowHelp)
           --listen <ip>    Address to bind (default 127.0.0.1; the Docker image uses 0.0.0.0)
           --dev            Development: allow the Vite dev server origin
           --import-sqlite <dir>
-                           Copy a family PC's Homebase folder (homebase.db, notes.md, imports/) into
+                           Copy a family PC's Homebase folder (homebase.db, notes.md) into
                            the local household, then exit. The household must be empty.
           --into <email>   With --import-sqlite: into that account's household instead (sign in once first)
           --replace        With --import-sqlite: replace the household's calendar data instead of refusing
@@ -37,7 +37,7 @@ await app.Services.PrepareLocalAsync();
 if (options.ImportSqlite is { } source)
 {
     var r = await app.Services.GetRequiredService<Homebase.Host.FamilyPc.SqliteImporter>().ImportAsync(source, options.ImportInto, options.ImportReplace);
-    Console.WriteLine($"Imported {r.Documents} documents, {r.Changes} history entries and {r.Files} files from {source}.");
+    Console.WriteLine($"Imported {r.Documents} documents and {r.Changes} history entries from {source}.");
     return;
 }
 

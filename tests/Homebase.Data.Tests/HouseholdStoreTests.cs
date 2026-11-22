@@ -211,9 +211,11 @@ public sealed class HouseholdStoreTests(PostgresFixture pg)
         var (user, home) = await pg.NewHouseholdAsync("Imported");
         var owner = new LocalOwnerForTest(user, home);
         var importer = new SqliteImporter(pg.Services.GetRequiredService<IServiceScopeFactory>(),
-            pg.Services.GetRequiredService<Homebase.Host.AppOptions>(), owner.Owner, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteImporter>.Instance);
+            owner.Owner, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqliteImporter>.Instance);
         var result = await importer.ImportAsync(source);
-        Assert.Equal((2, 2, 1), (result.Documents, result.Changes, result.Files));
+        Assert.Equal((2, 2), (result.Documents, result.Changes));
+        // The old imports/ folder stays behind: nothing would serve those files.
+        Assert.False(Directory.Exists(Path.Combine(pg.DataDir, "imports")));
 
         await using var scope = pg.As(user, home);
         var store = Calendar(scope).Open(write: false);
@@ -222,7 +224,6 @@ public sealed class HouseholdStoreTests(PostgresFixture pg)
         var changes = store.Changes();
         Assert.Equal([2L, 1L], changes.Select(c => c.Seq)); // renumbered, order kept
         Assert.Equal(at, changes[1].At);                    // timestamps kept
-        Assert.True(File.Exists(Path.Combine(pg.DataDir, "imports", "letter.txt")));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => importer.ImportAsync(source)); // not into a non-empty household
 

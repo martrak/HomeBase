@@ -23,7 +23,7 @@ export default function App() {
   const [signedIn, setSignedIn] = useState<'checking' | 'in' | 'out'>('checking');
   // From the address: an invite link, a sign-in that came back with an error, or one that joined a household
   // (?household=, which this device then looks at). Read once, then cleared.
-  const [invite] = useState(() => new URLSearchParams(location.search).get('invite'));
+  const [invite, setInvite] = useState(() => new URLSearchParams(location.search).get('invite'));
   const [signInError] = useState(() => new URLSearchParams(location.search).get('signin_error'));
   const [joined] = useState(() => Number(new URLSearchParams(location.search).get('household')) || null);
   const [version, setVersion] = useState(0);
@@ -74,7 +74,11 @@ export default function App() {
     emitUi(cmd);
   }), [emitUi]);
 
-  if (signedIn === 'out') return <SignIn invite={invite} error={signInError} onSignedIn={() => setSignedIn('in')} />;
+  if (signedIn === 'out') {
+    // Turning an invite down goes back to where they were: the app if already signed in, else plain sign-in.
+    const decline = () => { setInvite(null); if (auth.session) setSignedIn('in'); };
+    return <SignIn invite={invite} error={signInError} onSignedIn={() => setSignedIn('in')} onDecline={decline} />;
+  }
   if (fatal) return <div className="fatal"><h1>Homebase</h1><p>{fatal}</p></div>;
   if (!boot || !ctx) return <div className="fatal"><p>Loading…</p></div>;
 

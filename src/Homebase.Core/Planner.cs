@@ -143,6 +143,16 @@ public sealed class Planner
         _occurrences = CalendarStore.Expand(events, from.AddDays(-1), to.AddDays(1)).ToList();
     }
 
+    /// <summary>The longest span a free-time search covers: every occurrence in it is worked out.</summary>
+    public static readonly TimeSpan MaxFreeTimeSpan = TimeSpan.FromDays(366);
+
+    /// <summary>A free-time search runs forward over at most a year.</summary>
+    public static void CheckFreeTimeRange(DateTime from, DateTime to)
+    {
+        if (to <= from) throw new StoreException("The end of the search must be after its start.");
+        if (to - from > MaxFreeTimeSpan) throw new StoreException("Search at most a year for free time.");
+    }
+
     public static Planner For(CalendarStore store, DateTime from, DateTime to, IEnumerable<CalendarEvent>? eventsOverride = null) =>
         new(store.Members, store.Places, store.Settings, eventsOverride ?? store.Events, store.AcceptedGaps, from, to, store.Holidays, store.AcceptedProblems);
 

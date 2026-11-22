@@ -18,9 +18,11 @@
   <!-- Development stand-in for Google (mock-oauth2-server). The email is the account's identity (sub). -->
   <form method="post" onsubmit="fill()">
     <h1>Dev sign-in</h1>
-    <p>Stands in for Google. The same email signs in as the same person.</p>
+    <p>Stands in for Google. The same email signs in as the same person. Only made-up
+      <code>@getfamilyplaybook.com</code> addresses: the app refuses any other.</p>
     <label for="email">Email</label>
-    <input id="email" name="username" type="email" required autofocus autocomplete="email">
+    <input id="email" name="username" type="email" required autofocus autocomplete="off"
+      placeholder="sam@getfamilyplaybook.com" pattern="[^@\s]+@getfamilyplaybook\.com">
     <label for="given">First name</label>
     <input id="given" autocomplete="given-name">
     <label for="family">Last name</label>

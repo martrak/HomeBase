@@ -210,6 +210,9 @@ export const api = {
   leaveHousehold: () => request<{ householdId: number }>('DELETE', '/api/account/households/current'),
   joinHousehold: (code: string) => request<{ householdId: number; role: string }>('POST', '/api/account/households/join', { code }),
   revokeInvites: () => request<{ revoked: number }>('DELETE', '/api/household/invites'),
+  /** Owner only: takes someone out of the household, or makes them an adult or view-only. */
+  removePerson: (userId: number) => request<void>('DELETE', `/api/household/people/${userId}`),
+  setPersonRole: (userId: number, role: 'adult' | 'viewer') => request<void>('PUT', `/api/household/people/${userId}/role`, { role }),
 };
 
 /** A new invite: the code is what someone types; the link (and its QR code) carries the same code. */

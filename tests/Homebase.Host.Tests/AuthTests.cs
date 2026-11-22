@@ -82,6 +82,30 @@ public sealed class AuthTests
         await Assert.ThrowsAsync<SignInFailedException>(() => Validator.ValidateAsync(Providers.Google, token, "n-1", null, default));
     }
 
+    [Theory]
+    [InlineData("sam@getfamilyplaybook.com", true)]
+    [InlineData("Sam.Two@GetFamilyPlaybook.com", true)]
+    [InlineData("owner@gmail.com", false)]
+    [InlineData("sam@getfamilyplaybook.com.evil.example", false)]
+    [InlineData("sam@evil.getfamilyplaybook.com", false)]
+    [InlineData("@getfamilyplaybook.com", false)]
+    public async Task The_development_stand_in_for_Google_only_takes_getfamilyplaybook_addresses(string email, bool allowed)
+    {
+        const string mock = "http://127.0.0.1:8080/google";
+        var options = new AuthOptions { PublicBaseUrl = Options.PublicBaseUrl, JwtKey = Options.JwtKey, GoogleClientId = "google-client", GoogleClientSecret = "x", GoogleAuthority = mock };
+        var validator = new IdTokenValidator(new FakeKeys(), options);
+        var token = IdToken(issuer: mock, email: email);
+        if (allowed) Assert.Equal(email.ToLowerInvariant(), (await validator.ValidateAsync(Providers.Google, token, "n-1", null, default)).Email);
+        else Assert.Equal("mock_domain", (await Assert.ThrowsAsync<SignInFailedException>(() => validator.ValidateAsync(Providers.Google, token, "n-1", null, default))).Code);
+    }
+
+    [Fact]
+    public async Task Real_Google_takes_any_address()
+    {
+        var id = await Validator.ValidateAsync(Providers.Google, IdToken(email: "owner@gmail.com"), "n-1", null, default);
+        Assert.Equal("owner@gmail.com", id.Email);
+    }
+
     [Fact]
     public async Task An_unverified_email_is_kept_but_never_counts_as_verified()
     {

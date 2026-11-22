@@ -153,7 +153,86 @@ public sealed class PipelineTests : IAsyncLifetime
         var devices = await (await _http.SendAsync(Get("/api/account/sessions", body["accessToken"]!.GetValue<string>()))).Content.ReadFromJsonAsync<JsonArray>();
         Assert.True(devices!.Single()!["current"]!.GetValue<bool>());
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(raw)).StatusCode);
+        // The same cookie again at once is another tab racing this one: no token, and nothing signed out.
+        var raced = await RefreshAsync(raw);
+        Assert.Equal(HttpStatusCode.Conflict, raced.StatusCode);
+        Assert.False(raced.Headers.Contains("Set-Cookie"));
+        Assert.Equal(HttpStatusCode.OK, (await _http.SendAsync(Get("/api/bootstrap", body["accessToken"]!.GetValue<string>()))).StatusCode);
+        // A cookie that was never issued is refused.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync("not-a-token")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Pages_get_HSTS_on_https_and_no_inline_styles()
+    {
+        var plain = await _http.GetAsync("/api/auth/config");
+        Assert.False(plain.Headers.Contains("Strict-Transport-Security"));
+        var csp = plain.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("style-src 'self';", csp);
+        Assert.DoesNotContain("unsafe-inline", csp);
+
+        var req = Get("/api/auth/config");
+        req.Headers.Add("X-Forwarded-Proto", "https");
+        Assert.Equal("max-age=31536000", (await _http.SendAsync(req)).Headers.GetValues("Strict-Transport-Security").Single());
+    }
+
+    [Fact]
+    public async Task Sign_in_endpoints_are_rate_limited_per_device()
+    {
+        var limit = _app!.Services.GetRequiredService<AuthOptions>().PublicRequestsPerMinute;
+        HttpRequestMessage From(string device)
+        {
+            var req = Get("/api/invites/ZZZZZ-ZZZZZ");
+            req.Headers.Add("X-Forwarded-For", $"203.0.113.9, {device}");
+            return req;
+        }
+        for (var i = 0; i < limit; i++) Assert.Equal(HttpStatusCode.Gone, (await _http.SendAsync(From("100.64.0.1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await _http.SendAsync(From("100.64.0.1"))).StatusCode);
+        // Another device (the last address the proxy added) has its own allowance.
+        Assert.Equal(HttpStatusCode.Gone, (await _http.SendAsync(From("100.64.0.2"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Free_time_searches_at_most_a_year_and_the_old_file_route_is_gone()
+    {
+        var token = TokenFor(await NewUserAsync());
+        async Task<HttpStatusCode> FreeTimeAsync(DateTime from, DateTime to)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/free-time") { Content = JsonContent.Create(new { from, to }) };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.Add("Origin", Origin);
+            return (await _http.SendAsync(req)).StatusCode;
+        }
+        var start = new DateTime(2026, 1, 1);
+        Assert.Equal(HttpStatusCode.OK, await FreeTimeAsync(start, start.AddDays(366)));
+        Assert.Equal(HttpStatusCode.BadRequest, await FreeTimeAsync(start, start.AddDays(367)));
+        Assert.Equal(HttpStatusCode.BadRequest, await FreeTimeAsync(new DateTime(1, 1, 1), new DateTime(9999, 1, 1)));
+        Assert.Equal(HttpStatusCode.BadRequest, await FreeTimeAsync(start, start));
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.SendAsync(Get("/api/imports/letter.txt", token))).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_owner_removes_someone_and_their_token_stops_working()
+    {
+        var owner = await NewUserAsync();
+        string invite;
+        await using (var scope = _pg.As(owner.UserId, owner.HouseholdId))
+            invite = (await scope.ServiceProvider.GetRequiredService<Accounts>().CreateInviteAsync(owner.HouseholdId, owner.Role, default)).Token;
+        var adult = await NewUserAsync(invite);
+        HttpRequestMessage Send(HttpMethod method, string url, SignedIn who, object? body = null)
+        {
+            var req = new HttpRequestMessage(method, url) { Content = body is null ? null : JsonContent.Create(body) };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TokenFor(who));
+            req.Headers.Add("Origin", Origin);
+            return req;
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.SendAsync(Send(HttpMethod.Delete, $"/api/household/people/{owner.UserId}", adult))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.SendAsync(Send(HttpMethod.Put, $"/api/household/people/{adult.UserId}/role", owner, new { role = "viewer" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await _http.SendAsync(Send(HttpMethod.Put, "/api/notes", adult, new { text = "x" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await _http.SendAsync(Send(HttpMethod.Delete, $"/api/household/people/{adult.UserId}", owner))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.SendAsync(Get("/api/members", TokenFor(adult)))).StatusCode);
     }
 
     [Fact]
