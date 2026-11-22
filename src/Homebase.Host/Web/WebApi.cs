@@ -387,9 +387,10 @@ public sealed partial class WebApi
             return Results.NoContent();
         });
         app.MapGet("/api/assistant/conversations/current", async (AssistantService assistant, CancellationToken ct) => Ok(await assistant.CurrentAsync(ct)));
-        app.MapPost("/api/assistant/conversations/current/continue", async (AssistantService assistant, CancellationToken ct) =>
+        app.MapPost("/api/assistant/conversations/current/continue", async (HttpContext ctx, AssistantService assistant, CancellationToken ct) =>
         {
-            await assistant.ContinueAsync(ct);
+            var request = ctx.Request.ContentLength is > 0 ? await ReadJson<ContinueRequest>(ctx) : new ContinueRequest();
+            await assistant.ContinueAsync(request.Discard, ct);
             return Results.NoContent();
         });
         app.MapPost("/api/assistant/conversations/new", async (AssistantService assistant, CancellationToken ct) =>

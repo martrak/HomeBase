@@ -296,7 +296,7 @@ public sealed class AssistantTests : IDisposable
             Assert.Null(await Assistant(scope).StartAsync(new TurnRequest("[Homebase] Accepted 1.", null, Notice: true), default));
 
         // The × keeps it going: the next message carries the whole conversation.
-        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(default);
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(false, default);
         _pg.Claude.Reset();
         _pg.Claude.Reply = _ => FakeClaude.Tools(("end_conversation", new JsonObject()));
         await RunAsync(user, home, await SendAsync(user, home, "Oh, one more thing"));
@@ -326,7 +326,7 @@ public sealed class AssistantTests : IDisposable
             Assert.Null(await Assistant(scope).StartAsync(new TurnRequest("[Homebase] Accepted 1.", null, Notice: true), default));
 
         // × keeps it going: the idle clock restarts and the next message carries the conversation.
-        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(default);
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(false, default);
         Assert.NotEqual("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
         _pg.Claude.Reset();
         await RunAsync(user, home, await SendAsync(user, home, "And the vet"));
@@ -344,5 +344,31 @@ public sealed class AssistantTests : IDisposable
         Assert.Single(_pg.Claude.Requests[0].Messages);
         var kinds = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()).ToList();
         Assert.Equal(new[] { "end", "user", "assistant" }, kinds[^3..]);
+    }
+    [Fact]
+    public async Task Reopening_after_more_messages_needs_confirming_and_deletes_them()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = _ => FakeClaude.Text("OK.");
+        await RunAsync(user, home, await SendAsync(user, home, "Add the dentist"));
+        _pg.Claude.Reply = _ => FakeClaude.Tools(("end_conversation", new JsonObject()));
+        await RunAsync(user, home, await SendAsync(user, home, "Thanks"));
+        _pg.Claude.Reply = _ => FakeClaude.Text("Hi.");
+        await RunAsync(user, home, await SendAsync(user, home, "Something new"));
+
+        // Not without confirming: nothing is deleted.
+        await using (var scope = _pg.As(user, home))
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => Assistant(scope).ContinueAsync(false, default))).Status);
+        Assert.Contains("end", (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()));
+
+        // Confirmed: the divider and everything after it go, and the next message carries on the earlier conversation.
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(true, default);
+        var kinds = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()).ToList();
+        Assert.DoesNotContain("end", kinds);
+        Assert.Equal("user", kinds[^2]); // "Thanks", whose turn ended it (its tool is the last item)
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = _ => FakeClaude.Text("Sure.");
+        await RunAsync(user, home, await SendAsync(user, home, "One more thing"));
+        Assert.True(_pg.Claude.Requests[0].Messages.Count > 1);
     }
 }

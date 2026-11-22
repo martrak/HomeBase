@@ -95,12 +95,22 @@ export const apiChat = {
     queue.push({ text, files: [], notice: true, display: { kind: 'notice', text } });
     void drain();
   },
-  /** Reopen on the end-of-conversation divider: keep going in the same chat. */
-  async keepGoing() {
+  /**
+   * Reopen on the latest end-of-conversation divider: the next message carries on the conversation before it.
+   * With messages after the divider, `discard` (the user confirmed) deletes them.
+   */
+  async keepGoing(discard = false) {
     const items = state.items;
-    if (items[items.length - 1]?.kind !== 'end') return;
-    set({ items: items.slice(0, -1) });
-    try { await api.continueConversation(); } catch (e) { push({ kind: 'error', text: describe(e) }); }
+    const at = items.map((it) => it.kind).lastIndexOf('end');
+    if (at < 0 || state.busy) return;
+    set({ items: items.slice(0, at) });
+    try {
+      await api.continueConversation(discard);
+      if (discard) await load();
+    } catch (e) {
+      set({ items });
+      push({ kind: 'error', text: describe(e) });
+    }
   },
   stop() {
     queue.length = 0;

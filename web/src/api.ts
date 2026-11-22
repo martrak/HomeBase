@@ -174,7 +174,7 @@ export const api = {
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),
   newChat: () => request<void>('POST', '/api/assistant/conversations/new'),
   /** Removes the end-of-conversation divider, so the next message carries on the same chat. */
-  continueConversation: () => request<void>('POST', '/api/assistant/conversations/current/continue'),
+  continueConversation: (discard = false) => request<void>('POST', '/api/assistant/conversations/current/continue', { discard }),
 
   /**
    * Uploads one attachment: asks for an upload URL, PUTs the file straight to it (the file store; S3 in the cloud),

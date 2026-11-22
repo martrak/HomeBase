@@ -10,6 +10,8 @@ namespace Homebase.Host.Assistant;
 
 /// <summary>A message for the assistant: text, attached files (already uploaded), and whether it's a note from the app.</summary>
 public sealed record TurnRequest(string? Text, List<TurnFileRequest>? Files, bool Notice = false);
+/// <summary>Reopen: <c>Discard</c> confirms deleting the messages after the latest divider.</summary>
+public sealed record ContinueRequest(bool Discard = false);
 
 /// <summary>An uploaded import, with the browser's converted text for Word, Excel and text files.</summary>
 public sealed record TurnFileRequest(long ImportId, string? Text, bool Unreadable = false);
@@ -177,18 +179,35 @@ public sealed class AssistantService(
         db.ConversationMessages.Where(m => m.ConversationId == conversationId).OrderByDescending(m => m.Seq)
             .Select(m => (MessageKind?)m.Kind).FirstOrDefaultAsync(ct);
 
-    /// <summary>Reopen on the end-of-conversation divider: removes it (or, for an idle ending, restarts the idle clock), so the next message carries on the same chat.
-    /// Only while it's still the last thing in the conversation.</summary>
-    public async Task ContinueAsync(CancellationToken ct)
+    /// <summary>
+    /// Reopen on the latest end-of-conversation divider, so the next message carries on the conversation before it.
+    /// While the divider is the last thing, it's just removed (an idle ending, not saved yet, restarts the idle clock).
+    /// After more messages, <paramref name="discard"/> must be set: those messages are deleted (the user confirmed),
+    /// along with the divider. Their turns stay (for the rate limit); proposals they made stay in the household's list.
+    /// </summary>
+    public async Task ContinueAsync(bool discard, CancellationToken ct)
     {
         var userId = UserId;
         var conversation = await db.Conversations.Where(c => c.UserId == userId && c.ClosedAtUtc == null)
             .OrderByDescending(c => c.ConversationId).FirstOrDefaultAsync(ct);
         if (conversation is null) return;
-        var last = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId)
-            .OrderByDescending(m => m.Seq).FirstOrDefaultAsync(ct);
+        var messages = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId).OrderBy(m => m.Seq).ToListAsync(ct);
+        var last = messages.LastOrDefault();
         if (last?.Kind == MessageKind.End) db.ConversationMessages.Remove(last);
-        // An idle ending isn't saved: keeping going restarts the idle clock.
+        else if (!discard)
+        {
+            // An idle ending isn't saved: keeping going restarts the idle clock.
+            if (!IdleEnded(conversation)) throw new ApiException(409, "Reopening deletes the messages after the divider. Confirm it first.");
+        }
+        else
+        {
+            if (await db.AssistantTurns.AnyAsync(t => t.ConversationId == conversation.ConversationId && (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running), ct))
+                throw new ApiException(409, "The assistant is still answering. Try again when it's done.");
+            var end = messages.LastOrDefault(m => m.Kind == MessageKind.End) ?? throw new ApiException(409, "There's no earlier conversation to reopen.");
+            db.ConversationMessages.RemoveRange(messages.Where(m => m.Seq >= end.Seq));
+            log.LogInformation("Conversation reopened, later messages deleted: ConversationId={ConversationId} Deleted={Deleted}",
+                [conversation.ConversationId, messages.Count(m => m.Seq > end.Seq)]);
+        }
         conversation.LastActivityUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
     }

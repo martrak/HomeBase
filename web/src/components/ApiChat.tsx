@@ -1,9 +1,10 @@
 import { Check, LoaderCircle, Paperclip, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Proposal } from '../api';
 import { apiChat, arrivedProposals, useChat, type ChatItem } from '../assistant/apiChat';
 import { ProposalCard, useReview, type Review } from './ProposalCard';
-import { readStored, writeStored } from '../storage';
+import { Sheet } from './Sheet';
 import './ApiChat.css';
 
 /** Friendly names for the tool chips; anything missing shows the tool name. */
@@ -22,8 +23,15 @@ const toolLabels: Record<string, string> = {
   list_changes: 'Read the change log',
   list_holidays: 'Looked at holidays',
   list_proposals: 'Read proposals',
+  list_places: 'Looked at places',
+  get_travel_time: 'Checked travel time',
+  withdraw_proposal: 'Withdrew a proposal',
+  propose_events: 'Proposed events',
+  propose_update: 'Proposed a change',
+  propose_delete: 'Proposed a delete',
   show_date: 'Moved the calendar',
   highlight: 'Highlighted on the calendar',
+  set_filter: 'Filtered the calendar',
 };
 
 function toolLabel(name: string) {
@@ -32,25 +40,76 @@ function toolLabel(name: string) {
   return name.replace(/_/g, ' ');
 }
 
-const SHARE_KEY = 'hb.proposalShare';
-const DEFAULT_SHARE = 0.4;
+const decidedLabel: Record<string, string> = {
+  accepted: 'Accepted', auto_accepted: 'Auto-accepted', rejected: 'Rejected', expired: 'Expired', failed: "Couldn't apply",
+};
 
-/** The assistant's conversation, with the proposals waiting for review in a resizable pane above it. */
+/** What a proposal item in the chat needs: the proposals by ID, how to review them, and where each pending card sticks. */
+interface ProposalsCtx {
+  byId: Map<string, Proposal>;
+  busy: boolean;
+  review: Review;
+  /** Sticky offset of each pending card, so they stack at the top instead of covering each other. */
+  tops: Map<string, number>;
+  observe: (key: string) => (el: HTMLElement | null) => void;
+  /** Keeps the chat at the bottom for a while (if the reader is there), as something grows into it. */
+  follow: (ms: number) => void;
+}
+
+/** How long a card arriving takes to open; its height grows with it, and the chat follows. */
+const OPEN_MS = 420;
+/** Proposals whose opening has played in this page, so a re-render or remount doesn't play it again. */
+const opened = new Set<string>();
+
+/**
+ * The assistant's conversation. Proposals sit in it where they were made: a pending one scrolls up with the
+ * conversation until it reaches the top, then stays there (stacked under any others) until it's decided; a decided
+ * one becomes a one-line note that scrolls past. Pending proposals from earlier conversations stick at the top too.
+ */
 export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const { items, busy } = useChat();
   const { busy: reviewing, review } = useReview();
-  // Everything waiting for the user, oldest first: this conversation's and any left from earlier ones.
-  const pending = proposals.filter((p) => p.status === 'pending').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const wrap = useRef<HTMLDivElement>(null);
-  /** The share of the height the proposals pane takes, set with the grip and remembered on this device. */
-  const [share, setShare] = useState(() => {
-    const v = Number(readStored(SHARE_KEY));
-    return v > 0 && v < 1 ? v : DEFAULT_SHARE;
-  });
   const box = useRef<HTMLDivElement>(null);
   /** Follow new text only while the reader is at the bottom, so scrolling up during a reply sticks. */
   const atBottom = useRef(true);
   const last = items[items.length - 1];
+
+  const byId = new Map(proposals.map((p) => [p.id, p]));
+  const isPending = (id: string) => byId.get(id)?.status === 'pending';
+  const inChat = [...new Set(items.flatMap((it) => (it.kind === 'proposals' ? it.items.map((m) => m.id) : [])))];
+  const shown = new Set(inChat);
+  const earlier = proposals.filter((p) => p.status === 'pending' && !shown.has(p.id)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Sticky order is document order: the bar, then earlier conversations' proposals, then this one's.
+  const stack = [...earlier.map((p) => p.id), ...inChat.filter(isPending)];
+  const bar = stack.length > 1;
+
+  const heights = useStickyHeights();
+  const tops = new Map<string, number>();
+  let top = bar ? heights.get('__bar') ?? 0 : 0;
+  for (const id of stack) { tops.set(id, top); top += heights.get(id) ?? 0; } // each card's height includes its strip of background
+  // Follow the bottom frame by frame while a card grows in, so the conversation glides up with it instead of jumping.
+  const following = useRef(0);
+  const follow = useCallback((ms: number) => {
+    const el = box.current;
+    if (!el || !atBottom.current) return;
+    const until = performance.now() + ms;
+    const id = ++following.current;
+    const step = () => {
+      if (id !== following.current || !atBottom.current) return;
+      el.scrollTop = el.scrollHeight;
+      if (performance.now() < until) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, []);
+  const ctx: ProposalsCtx = { byId, busy: reviewing, review, tops, observe: heights.observe, follow };
+
+  // Reopen goes on the latest divider; past it, it deletes what came after (once confirmed).
+  const latestEnd = items.map((it) => it.kind).lastIndexOf('end');
+  const laterCount = latestEnd < 0 ? 0 : items.slice(latestEnd + 1).filter((it) => it.kind === 'user' || it.kind === 'assistant').length;
+
+  // What Claude did last in the reply under way (or just finished): one line under the chat instead of a chip per tool.
+  const lastUser = items.map((it) => it.kind).lastIndexOf('user');
+  const activity = items.slice(lastUser + 1).filter((it): it is Extract<ChatItem, { kind: 'tool' }> => it.kind === 'tool' && it.name !== 'end_conversation').at(-1);
 
   useEffect(() => {
     const el = box.current;
@@ -58,43 +117,193 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   }, [items.length, last, busy, proposals]);
 
   return (
-    <div className="api-chat-wrap" ref={wrap}>
-      {pending.length > 0 && (
-        <>
-          <PinnedProposals pending={pending} busy={reviewing} review={review} share={share} />
-          <PaneSplit container={wrap} share={share} onChange={setShare} onEnd={(s) => writeStored(SHARE_KEY, String(s))} opening={pending.some((p) => arrivedProposals.has(p.id))} />
-        </>
-      )}
+    <div className="api-chat-wrap">
       <div className="api-chat" ref={box} onScroll={(e) => {
         const el = e.currentTarget;
         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      }}>
-        {items.length === 0 && (
+      }} onWheel={() => { following.current++; }} onTouchStart={() => { following.current++; }}>
+        {bar && (
+          <div className="pending-bar" ref={heights.observe('__bar')}>
+            <span>{stack.length} waiting for you</span>
+            <span className="spacer" />
+            <button className="btn small" disabled={reviewing} onClick={() => void review(stack, [])}>Accept all</button>
+            <button className="btn small ghost" disabled={reviewing} onClick={() => void review([], stack)}>Reject all</button>
+          </div>
+        )}
+        {earlier.map((p) => <PendingCard key={p.id} p={p} ctx={ctx} />)}
+        {items.length === 0 && earlier.length === 0 && (
           <p className="empty-note">
             Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
-            Anything Claude wants to change shows up above the chat first, for you to accept.
+            Anything Claude wants to change shows up here as a proposal; nothing changes until you accept.
           </p>
         )}
-        {items.map((it, i) => <Item key={i} item={it} last={i === items.length - 1} />)}
+        {items.map((it, i) => <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} ctx={ctx} />)}
         {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
       </div>
+      {activity && (
+        <div className={`chat-activity ${activity.done ? '' : 'running'} ${activity.isError ? 'bad' : ''}`} title={activity.input} aria-live="polite">
+          {activity.done ? (activity.isError ? <TriangleAlert aria-hidden /> : <Check aria-hidden />) : <LoaderCircle className="spin" aria-hidden />} {toolLabel(activity.name)}
+        </div>
+      )}
     </div>
   );
 }
 
-function Item({ item, last }: { item: ChatItem; last: boolean }) {
+/**
+ * The end-of-conversation divider. The latest one has Reopen: right away while nothing came after it, otherwise
+ * after confirming, since the messages after it are deleted.
+ */
+function EndDivider({ reopen, last, later }: { reopen: boolean; last: boolean; later: number }) {
+  const { busy } = useChat();
+  const [confirming, setConfirming] = useState(false);
+  const discards = !last;
+  return (
+    <div className="chat-end" role="separator" aria-label="End of conversation">
+      <span className="chat-end-label">End of conversation</span>
+      {reopen && (
+        <button className="btn small chat-end-reopen" disabled={busy}
+          title={discards ? 'Go back to the conversation before this divider' : 'Keep this conversation going: your next message continues it'}
+          onClick={() => (discards ? setConfirming(true) : void apiChat.keepGoing())}>
+          Reopen
+        </button>
+      )}
+      {confirming && createPortal(
+        <Sheet variant="dialog" title="Reopen the earlier conversation?" onClose={() => setConfirming(false)}
+          footer={<>
+            <span className="spacer" />
+            <button type="button" className="btn ghost" onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" className="btn danger" onClick={() => { setConfirming(false); void apiChat.keepGoing(true); }}>Delete and reopen</button>
+          </>}>
+          <p>
+            This deletes the conversation after the divider
+            {later > 0 ? ` (${later} message${later === 1 ? '' : 's'})` : ''} and can't be undone. Your next message carries on
+            the earlier conversation.
+          </p>
+          <p className="muted small">Proposals made there stay: anything still waiting for you shows at the top of the chat.</p>
+        </Sheet>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
+/** Heights of the sticky elements (keyed), kept current with a ResizeObserver, for stacking their offsets. */
+function useStickyHeights() {
+  const [heights, setHeights] = useState<Map<string, number>>(() => new Map());
+  const observer = useRef<ResizeObserver | null>(null);
+  const keys = useRef(new WeakMap<Element, string>());
+  const refs = useRef(new Map<string, (el: HTMLElement | null) => void>());
+
+  const getObserver = () => {
+    observer.current ??= new ResizeObserver((entries) => {
+      setHeights((prev) => {
+        let next: Map<string, number> | null = null;
+        for (const e of entries) {
+          const key = keys.current.get(e.target);
+          if (!key) continue;
+          const h = Math.round((e.target as HTMLElement).offsetHeight);
+          if (prev.get(key) !== h) (next ??= new Map(prev)).set(key, h);
+        }
+        return next ?? prev;
+      });
+    });
+    return observer.current;
+  };
+  useEffect(() => () => observer.current?.disconnect(), []);
+
+  /** A stable callback ref per key, so React doesn't detach and re-attach it on every render. */
+  const observe = useCallback((key: string) => {
+    let ref = refs.current.get(key);
+    if (!ref) {
+      let current: HTMLElement | null = null;
+      ref = (el) => {
+        if (current) getObserver().unobserve(current);
+        current = el;
+        if (el) { keys.current.set(el, key); getObserver().observe(el); }
+      };
+      refs.current.set(key, ref);
+    }
+    return ref;
+  }, []);
+
+  return { get: (key: string) => heights.get(key), observe };
+}
+
+/** A pending proposal: sticks at the top once it gets there, at its place in the stack. */
+function PendingCard({ p, ctx }: { p: Proposal; ctx: ProposalsCtx }) {
+  const el = useRef<HTMLDivElement | null>(null);
+  const observe = ctx.observe(p.id);
+  const ref = useCallback((node: HTMLDivElement | null) => { el.current = node; observe(node); }, [observe]);
+  // Just arrived: grow its height from nothing while it opens (CSS: middle out), with the chat following along.
+  const [opening] = useState(() => arrivedProposals.has(p.id) && !opened.has(p.id));
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!opening || !node) return;
+    opened.add(p.id);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const anim = node.animate([{ height: '0px', overflow: 'hidden' }, { height: `${node.offsetHeight}px`, overflow: 'hidden' }],
+      { duration: OPEN_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+    ctx.follow(OPEN_MS + 60);
+    return () => anim.cancel();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div
+      ref={ref}
+      className={`chat-proposal pending ${opening ? 'arriving' : ''}`}
+      style={{ top: ctx.tops.get(p.id) ?? 0 }}
+    >
+      <ProposalCard p={p} busy={ctx.busy} review={ctx.review} inChat />
+    </div>
+  );
+}
+
+/**
+ * A card that was just decided: it closes like a shutter, its bottom edge rising to the top (and the space it
+ * took going with it), where it was, stuck or not. Then the one-line outcome takes its place.
+ */
+function ClosingCard({ p, top, onDone }: { p: Proposal; top: number | undefined; onDone: () => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) { onDone(); return; }
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const anim = node.animate([{ height: `${node.offsetHeight}px` }, { height: '0px' }], { duration: reduce ? 0 : 380, easing: 'cubic-bezier(0.55, 0, 0.85, 0.35)', fill: 'forwards' });
+    anim.onfinish = onDone;
+    return () => anim.cancel();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div ref={el} className={`chat-proposal closing ${top !== undefined ? 'pending' : ''}`} style={top !== undefined ? { top } : undefined} aria-hidden>
+      <ProposalCard p={p} busy review={async () => {}} inChat />
+    </div>
+  );
+}
+
+/** A proposal the chat made, at its place in the conversation: the card while pending, then a one-line outcome. */
+function ChatProposal({ id, summary, ctx }: { id: string; summary: string; ctx: ProposalsCtx }) {
+  const p = ctx.byId.get(id);
+  // Seen pending in this page: when it's decided, the card closes (a shutter) before the outcome shows.
+  const shown = useRef<{ card: Proposal; top: number | undefined } | null>(null);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  if (p?.status === 'pending') shown.current = { card: p, top: ctx.tops.get(id) };
+  else if (shown.current && p) {
+    const { card, top } = shown.current;
+    return <ClosingCard p={card} top={top} onDone={() => { shown.current = null; rerender(); }} />;
+  }
+  if (!p) return <div className="chat-decided">{summary}</div>; // not loaded yet, or long gone
+  if (p.status === 'pending') return <PendingCard p={p} ctx={ctx} />;
+  if (p.status === 'withdrawn') return null; // Claude replaced it with a newer proposal
+  return (
+    <div className={`chat-decided ${p.status}`}>
+      <span className="chat-decided-status">{decidedLabel[p.status] ?? p.status}</span> {p.summary}
+      {p.reason && <span className="muted"> · {p.reason}</span>}
+    </div>
+  );
+}
+
+function Item({ item, last, latestEnd, later, ctx }: { item: ChatItem; last: boolean; latestEnd: boolean; later: number; ctx: ProposalsCtx }) {
   switch (item.kind) {
     case 'end':
-      return (
-        <div className="chat-end" role="separator" aria-label="End of conversation">
-          <span className="chat-end-label">End of conversation</span>
-          {last && (
-            <button className="btn small chat-end-reopen" title="Keep this conversation going: your next message continues it" onClick={() => void apiChat.keepGoing()}>
-              Reopen
-            </button>
-          )}
-        </div>
-      );
+      return <EndDivider reopen={latestEnd} last={last} later={later} />;
     case 'user':
       return (
         <div className="msg user">
@@ -107,99 +316,11 @@ function Item({ item, last }: { item: ChatItem; last: boolean }) {
     case 'assistant':
       return <div className="msg from-claude"><div className="msg-text">{item.text}</div></div>;
     case 'tool':
-      if (item.name === 'end_conversation') return null; // shown as the divider
-      return (
-        <div className={`tool-chip ${item.done ? '' : 'running'} ${item.isError ? 'bad' : ''}`} title={item.input}>
-          {item.done ? (item.isError ? <TriangleAlert aria-hidden /> : <Check aria-hidden />) : <LoaderCircle className="spin" aria-hidden />} {toolLabel(item.name)}
-        </div>
-      );
+      return null; // the latest one shows in the activity line at the top; end_conversation is the divider
     case 'error':
       return <div className="msg error-msg">{item.text}</div>;
     case 'proposals':
-      return null; // pinned above the messages
+      // Each card is a direct child of the scrolling chat, so it can stick at the top of the whole conversation.
+      return <>{item.items.map((m) => <ChatProposal key={m.id} id={m.id} summary={m.summary} ctx={ctx} />)}</>;
   }
-}
-
-/** The proposals waiting for review, above the messages. Once decided they go (the review shows a toast). */
-function PinnedProposals({ pending, busy, review, share }: { pending: Proposal[]; busy: boolean; review: Review; share: number }) {
-  const ids = pending.map((p) => p.id);
-  const pane = useRef<HTMLDivElement>(null);
-  // Opened by a proposal that just arrived (not one waiting when the page loaded): grow in rather than appear.
-  const [opening] = useState(() => ids.some((id) => arrivedProposals.has(id)));
-  const newest = [...ids].reverse().find((id) => arrivedProposals.has(id));
-
-  // Bring a card that just arrived into view, once it has started easing in.
-  useEffect(() => {
-    if (!newest) return;
-    const card = pane.current?.querySelector<HTMLElement>(`[data-proposal="${CSS.escape(newest)}"]`);
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const t = window.setTimeout(() => card?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' }), 120);
-    return () => window.clearTimeout(t);
-  }, [newest]);
-
-  return (
-    <div ref={pane} className={`chat-pinned ${opening ? 'opening' : ''}`} style={{ height: `${share * 100}%` }}>
-      <div className="chat-pinned-head">
-        <span>{pending.length} waiting for you</span>
-        <span className="spacer" />
-        {pending.length > 1 && (
-          <>
-            <button className="btn small" disabled={busy} onClick={() => void review(ids, [])}>Accept all</button>
-            <button className="btn small ghost" disabled={busy} onClick={() => void review([], ids)}>Reject all</button>
-          </>
-        )}
-      </div>
-      {pending.map((p) => (
-        <div key={p.id} data-proposal={p.id} className={arrivedProposals.has(p.id) ? 'arriving' : undefined}>
-          <ProposalCard p={p} busy={busy} review={review} inChat />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The bar between the proposals and the chat, with a grip in the middle: drag it (or use the arrow keys) to give
- * either more room; double-click puts it back.
- */
-function PaneSplit({ container, share, onChange, onEnd, opening }: {
-  container: React.RefObject<HTMLDivElement | null>; share: number; onChange: (s: number) => void; onEnd: (s: number) => void; opening: boolean;
-}) {
-  // Fades in with the pane when it opens for a proposal that just arrived (decided on mount, like the pane).
-  const [fade] = useState(opening);
-  const clamp = (s: number) => Math.min(0.85, Math.max(0.12, s));
-  const start = (e: React.PointerEvent) => {
-    const box = container.current?.getBoundingClientRect();
-    if (!box || box.height === 0) return;
-    e.preventDefault();
-    let s = share;
-    const move = (ev: PointerEvent) => { s = clamp((ev.clientY - box.top) / box.height); onChange(s); };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      document.body.classList.remove('resizing-rows');
-      onEnd(s);
-    };
-    document.body.classList.add('resizing-rows');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  };
-  const nudge = (d: number) => { const s = clamp(share + d); onChange(s); onEnd(s); };
-  return (
-    <div
-      className={`pane-split ${fade ? 'opening' : ''}`} role="separator" aria-orientation="horizontal" aria-label="Resize proposals and chat"
-      aria-valuenow={Math.round(share * 100)} aria-valuemin={12} aria-valuemax={85} tabIndex={0}
-      title="Drag to resize · double-click to reset"
-      onPointerDown={start}
-      onDoubleClick={() => nudge(DEFAULT_SHARE - share)}
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowUp') { e.preventDefault(); nudge(-0.05); }
-        if (e.key === 'ArrowDown') { e.preventDefault(); nudge(0.05); }
-      }}
-    >
-      <span className="pane-grip" aria-hidden />
-    </div>
-  );
 }
