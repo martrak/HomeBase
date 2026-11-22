@@ -784,6 +784,24 @@ public class ProposalTests
     }
 
     [Fact]
+    public void A_follow_up_question_stays_on_the_event_until_cleared()
+    {
+        using var h = new Household(work: false);
+        var result = h.Call("propose_events", """
+            {"events":[{"title":"Dentist","members":["leo"],"start":"2026-12-03T16:00","end":"2026-12-03T17:00","follow_up":" What time does it end? "}]}
+            """);
+        h.Proposals.Review([result["proposals"]![0]!["proposal_id"]!.ToString()], []);
+        var e = Assert.Single(h.Store.Events);
+        Assert.Equal("What time does it end?", e.FollowUp);
+        Assert.Equal("What time does it end?", h.Call("get_event", $$$"""{"event_id":"{{{e.Id}}}"}""")["follow_up"]!.ToString());
+
+        var update = h.Call("propose_update", $$$"""{"event_id":"{{{e.Id}}}","changes":{"end":"2026-12-03T16:45","follow_up":null}}""");
+        h.Proposals.Review([update["proposals"]![0]!["proposal_id"]!.ToString()], []);
+        Assert.Null(h.Store.GetEvent(e.Id)!.FollowUp);
+        Assert.Null(h.Call("get_event", $$$"""{"event_id":"{{{e.Id}}}"}""")["follow_up"]);
+    }
+
+    [Fact]
     public void Care_plan_fixes_the_gap()
     {
         using var h = new Household(work: false);

@@ -74,6 +74,7 @@ public sealed class DraftReader(CalendarStore store)
             Transport = Enum<Transport>(d, "transport"),
             TransportNote = Str(d, "transport_note"),
             Notes = Str(d, "notes"),
+            FollowUp = Str(d, "follow_up") is { Length: > 0 } f ? f.Trim() : null,
             Category = Str(d, "category"),
             Important = Bool(d, "important") ?? false,
             Source = Str(d, "source") is { } src ? (src.StartsWith("import") ? src : "assistant") : "assistant",
@@ -147,7 +148,7 @@ public sealed class DraftReader(CalendarStore store)
                     patch[key] = value is null ? null : JsonValue.Create(JsonNamingPolicy.SnakeCaseLower.ConvertName(value.GetValue<string>().Replace("-", "_")));
                     break;
                 case "title": case "all_day": case "busy": case "recurrence": case "travel_in": case "travel_out": case "supervised":
-                case "kids_along": case "transport_note": case "notes": case "category": case "important": case "remind_minutes": case "address":
+                case "kids_along": case "transport_note": case "notes": case "follow_up": case "category": case "important": case "remind_minutes": case "address":
                     patch[Json.ToCamel(key)] = value?.DeepClone();
                     break;
                 default:

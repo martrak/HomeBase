@@ -52,7 +52,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         ["end"] = Str("ISO 8601 end. Or give duration_minutes. Default 1 hour, or 1 day for all-day."),
         ["duration_minutes"] = Int("Alternative to end"),
         ["all_day"] = Bool("All-day event"),
-        ["busy"] = Bool("Required with all_day. true: the members are out or unavailable all day (a trip, a show in another city, 'Grandma away'), so they can't watch kids or drive. false: only a marker (spirit day, bin day), they're around as usual. Never inferred from the location: if the user hasn't said, ask them before proposing. Not for days off from work or school: those are propose_holiday."),
+        ["busy"] = Bool("Required with all_day. true: the members are out or unavailable all day (a trip, a show in another city, 'Grandma away'), so they can't watch kids or drive. false: only a marker (spirit day, bin day), they're around as usual. Never inferred from the location: if the user hasn't said, propose with false and ask in follow_up. Not for days off from work or school: those are propose_holiday."),
         ["recurrence"] = Str("RRULE, e.g. FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;UNTIL=20270625"),
         ["location"] = Str("A saved place ID/name, or a free-text address"),
         ["kind"] = Str("normal (default) or care (an adult or caregiver looking after the listed children)"),
@@ -65,6 +65,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         ["travel_in"] = Int("Override travel minutes there"),
         ["travel_out"] = Int("Override travel minutes back"),
         ["notes"] = Str("Free text"),
+        ["follow_up"] = Str("The question you're still asking about this event, in a few words (e.g. 'What time does it end?', 'Who drives?'). Set it whenever you propose with a detail missing or guessed and ask about it in your reply; the calendar marks the event until it's answered. Clear it (null) with propose_update once nothing is left to ask."),
         ["category"] = Str("school, work, medical, sport, social, travel, other"),
         ["important"] = Bool("Mark as an important date"),
         ["remind_minutes"] = Arr(new JsonObject { ["type"] = "integer" }, "Reminder offsets in minutes before start"),
@@ -136,7 +137,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             Obj(new JsonObject
             {
                 ["event_id"] = Str("Event or occurrence ID"),
-                ["changes"] = Any("Fields to change, same names as in event drafts (title, members, start, end, location, notes, important, kids_along, driver_out, ...)"),
+                ["changes"] = Any("Fields to change, same names as in event drafts (title, members, start, end, location, notes, follow_up, important, kids_along, driver_out, ...)"),
                 ["scope"] = Str("occurrence (default), following, series"),
             }, "event_id", "changes"), ProposeUpdate),
         new("propose_delete", "Propose deleting events. For a repeating event, an occurrence ID with scope occurrence cancels just that day (e.g. a no-school day).",
@@ -270,6 +271,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         if (e.DriverOut is not null) j["driver_out"] = e.DriverOut;
         if (e.DriverBack is not null) j["driver_back"] = e.DriverBack;
         if (!string.IsNullOrEmpty(e.Notes)) j["notes"] = e.Notes;
+        if (!string.IsNullOrEmpty(e.FollowUp)) j["follow_up"] = e.FollowUp;
         if (planner?.OffFor(o) is { Count: > 0 } off) j["skipped_for_holiday"] = new JsonArray(off.Select(id => (JsonNode)id).ToArray());
         if (planner?.TravelFor(o) is { } travel && (travel.TravelIn > 0 || travel.TravelUnknown))
         {

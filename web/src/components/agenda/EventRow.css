@@ -16,6 +16,9 @@
 .ev-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 3px; font-size: 0.86em; }
 .icon { color: var(--muted); font-weight: 400; }
 .warn-icon { color: var(--warn); }
+/* The assistant still has a question about the event (CalendarEvent.followUp). */
+.tag.follow-up { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.tag.follow-up svg { width: 13px; height: 13px; }
 
 /* Ask the assistant about an event */
 .ask-btn { align-self: flex-start; flex: none; border: 1px solid transparent; background: none; color: var(--accent); font-size: 0.85em; padding: 1px 8px; border-radius: 12px; cursor: pointer; white-space: nowrap; }

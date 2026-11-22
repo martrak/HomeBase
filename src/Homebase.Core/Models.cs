@@ -77,6 +77,12 @@ public sealed class CalendarEvent
     public string? DriverOut { get; set; }
     public string? DriverBack { get; set; }
     public string? Notes { get; set; }
+    /// <summary>
+    /// What the assistant still asked about when it proposed this ("What time does it end?"): set when it proposed
+    /// with details missing or guessed. The calendar marks the event until it's cleared, by the assistant once the
+    /// answer is in, or by the user from the event sheet.
+    /// </summary>
+    public string? FollowUp { get; set; }
     public string? Category { get; set; }
     public bool Important { get; set; }
     public List<int> RemindMinutes { get; set; } = [];

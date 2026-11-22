@@ -1,4 +1,4 @@
-import { Car, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
+import { Car, CircleHelp, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
 import type { Occ } from '../../api';
 import { useApp } from '../../state';
 import { parse, range, timeStr } from '../../time';
@@ -33,6 +33,7 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
           {occ.kidsAlong && <span className="tag">kids along</span>}
           {occ.allDay && occ.busyEffective && <span className="tag" title="Counts as busy all day: no childcare or driving from them">away all day</span>}
           {conflict && <span className="warn-icon" title="Conflict"><TriangleAlert aria-hidden /></span>}
+          {occ.followUp && <span className="tag follow-up" title={`Still to find out: ${occ.followUp}`}><CircleHelp aria-hidden /> needs details</span>}
           {ghost && <span className="tag proposed">proposed</span>}
           {removed && <span className="tag proposed">proposed delete</span>}
           {skipped && <span className="tag off">off for holiday</span>}

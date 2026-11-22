@@ -30,6 +30,8 @@ export interface CalendarEvent {
   kind: Kind; supervised: boolean; kidsAlong: boolean; transport?: TransportMode | null; transportNote?: string | null;
   driverOut?: string | null; driverBack?: string | null; notes?: string | null; category?: string | null;
   important: boolean; remindMinutes: number[]; source: string; sourceRef?: string | null;
+  /** What the assistant still asked about this event; marked on the calendar until cleared. */
+  followUp?: string | null;
 }
 
 export interface Occ {
@@ -38,7 +40,7 @@ export interface Occ {
   /** Whether it blocks its members' time, after the fallbacks for older all-day events. */
   busyEffective: boolean;
   placeId?: string | null; address?: string | null; locationName?: string | null; kind: Kind; supervised: boolean;
-  kidsAlong: boolean; important: boolean; category?: string | null; notes?: string | null; recurring: boolean;
+  kidsAlong: boolean; important: boolean; category?: string | null; notes?: string | null; followUp?: string | null; recurring: boolean;
   transport?: TransportMode | null; driverOut?: string | null; driverBack?: string | null; source: string;
   leaveBy?: string | null; travelIn: number; travelOut: number; travelUnknown: boolean;
   /** Children in this event who are off for a holiday, so not going. */

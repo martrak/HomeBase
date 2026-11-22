@@ -63,3 +63,10 @@ legend { color: var(--muted); font-size: 0.85em; padding: 0 4px; }
 .spin { animation: icon-spin 0.9s linear infinite; }
 @keyframes icon-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* The assistant still has a question about an event (CalendarEvent.followUp): the sheet and proposal cards. */
+.follow-up-box { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--ink); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
+.follow-up-box > svg { color: var(--warn); width: 16px; height: 16px; flex: none; }
+.follow-up-box > span { flex: 1; min-width: 0; }
+.follow-up-line { display: flex; align-items: center; gap: 5px; margin-top: 4px; color: var(--warn); }
+.follow-up-line svg { width: 14px; height: 14px; flex: none; }

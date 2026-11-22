@@ -10,6 +10,8 @@ export interface Form {
   repeat: string; customRule: string; until: string; location: string; address: string; kind: Kind; supervised: boolean;
   kidsAlong: boolean; transport: TransportMode | ''; transportNote: string; driverOut: string; driverBack: string;
   category: string; important: boolean; notes: string; travelIn: string; travelOut: string;
+  /** The assistant's open question about the event; empty once answered. */
+  followUp: string;
 }
 
 export type SetField = <K extends keyof Form>(k: K, v: Form[K]) => void;
@@ -66,7 +68,7 @@ export function fromEvent(e: Partial<CalendarEvent>, start: string, end: string)
     location: e.placeId ?? (e.address ? ADDRESS : ''), address: e.address ?? '',
     kind: e.kind ?? 'normal', supervised: e.supervised ?? false, kidsAlong: e.kidsAlong ?? false,
     transport: e.transport ?? '', transportNote: e.transportNote ?? '', driverOut: e.driverOut ?? '', driverBack: e.driverBack ?? '',
-    category: e.category ?? '', important: e.important ?? false, notes: e.notes ?? '',
+    category: e.category ?? '', important: e.important ?? false, notes: e.notes ?? '', followUp: e.followUp ?? '',
     travelIn: e.travelIn?.toString() ?? '', travelOut: e.travelOut?.toString() ?? '',
   };
 }
@@ -149,7 +151,7 @@ export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string
     transportNote: form.transport === 'arranged' ? form.transportNote : null,
     driverOut: rides && form.driverOut ? form.driverOut : null,
     driverBack: rides && form.driverBack ? form.driverBack : null,
-    category: form.category || null, important: form.important, notes: form.notes || null,
+    category: form.category || null, important: form.important, notes: form.notes || null, followUp: form.followUp.trim() || null,
     travelIn: form.travelIn === '' ? null : Number(form.travelIn), travelOut: form.travelOut === '' ? null : Number(form.travelOut),
     remindMinutes: opts.remindMinutes,
   };

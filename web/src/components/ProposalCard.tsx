@@ -1,4 +1,4 @@
-import { ArrowRight, Check, FileText, MapPin, Star, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, CircleHelp, FileText, MapPin, Star, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type CalendarEvent, type ImportInfo, type Problem, type Proposal } from '../api';
 import { apiChat } from '../assistant/apiChat';
@@ -60,6 +60,7 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
         {d.important && <span className="star"><Star className="fill" aria-hidden /></span>}
       </div>
       {d.notes && <div className="muted small">{d.notes}</div>}
+      {d.followUp && <div className="follow-up-line small"><CircleHelp aria-hidden /> Still to find out: {d.followUp}</div>}
     </div>
   );
 }

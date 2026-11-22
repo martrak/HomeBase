@@ -189,6 +189,7 @@ public sealed partial class WebApi
             important = e.Important,
             category = e.Category,
             notes = e.Notes,
+            followUp = e.FollowUp,
             recurring = e.Recurrence is not null || e.ParentId is not null,
             transport = e.Transport,
             driverOut = e.DriverOut,
