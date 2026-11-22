@@ -52,11 +52,9 @@ interface ProposalsCtx {
   /** Sticky offset of each pending card, so they stack at the top instead of covering each other. */
   tops: Map<string, number>;
   observe: (key: string) => (el: HTMLElement | null) => void;
-  /** Keeps the chat at the bottom for a while (if the reader is there), as something grows into it. */
-  follow: (ms: number) => void;
 }
 
-/** How long a card arriving takes to open; its height grows with it, and the chat follows. */
+/** How long a card arriving takes to open; its height grows with it, and the bottom pin follows it frame by frame. */
 const OPEN_MS = 420;
 /** Proposals whose opening has played in this page, so a re-render or remount doesn't play it again. */
 const opened = new Set<string>();
@@ -69,9 +67,7 @@ const opened = new Set<string>();
 export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const { items, busy } = useChat();
   const { busy: reviewing, review } = useReview();
-  const box = useRef<HTMLDivElement>(null);
-  /** Follow new text only while the reader is at the bottom, so scrolling up during a reply sticks. */
-  const atBottom = useRef(true);
+  const { box, content } = useBottomPin();
   const last = items[items.length - 1];
 
   const byId = new Map(proposals.map((p) => [p.id, p]));
@@ -87,21 +83,7 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const tops = new Map<string, number>();
   let top = bar ? heights.get('__bar') ?? 0 : 0;
   for (const id of stack) { tops.set(id, top); top += heights.get(id) ?? 0; } // each card's height includes its strip of background
-  // Follow the bottom frame by frame while a card grows in, so the conversation glides up with it instead of jumping.
-  const following = useRef(0);
-  const follow = useCallback((ms: number) => {
-    const el = box.current;
-    if (!el || !atBottom.current) return;
-    const until = performance.now() + ms;
-    const id = ++following.current;
-    const step = () => {
-      if (id !== following.current || !atBottom.current) return;
-      el.scrollTop = el.scrollHeight;
-      if (performance.now() < until) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }, []);
-  const ctx: ProposalsCtx = { byId, busy: reviewing, review, tops, observe: heights.observe, follow };
+  const ctx: ProposalsCtx = { byId, busy: reviewing, review, tops, observe: heights.observe };
 
   // Reopen goes on the latest divider; past it, it deletes what came after (once confirmed).
   const latestEnd = items.map((it) => it.kind).lastIndexOf('end');
@@ -111,34 +93,28 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const lastUser = items.map((it) => it.kind).lastIndexOf('user');
   const activity = items.slice(lastUser + 1).filter((it): it is Extract<ChatItem, { kind: 'tool' }> => it.kind === 'tool' && it.name !== 'end_conversation').at(-1);
 
-  useEffect(() => {
-    const el = box.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, last, busy, proposals]);
-
   return (
     <div className="api-chat-wrap">
-      <div className="api-chat" ref={box} onScroll={(e) => {
-        const el = e.currentTarget;
-        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      }} onWheel={() => { following.current++; }} onTouchStart={() => { following.current++; }}>
-        {bar && (
-          <div className="pending-bar" ref={heights.observe('__bar')}>
-            <span>{stack.length} waiting for you</span>
-            <span className="spacer" />
-            <button className="btn small" disabled={reviewing} onClick={() => void review(stack, [])}>Accept all</button>
-            <button className="btn small ghost" disabled={reviewing} onClick={() => void review([], stack)}>Reject all</button>
-          </div>
-        )}
-        {earlier.map((p) => <PendingCard key={p.id} p={p} ctx={ctx} />)}
-        {items.length === 0 && earlier.length === 0 && (
-          <p className="empty-note">
-            Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
-            Anything Claude wants to change shows up here as a proposal; nothing changes until you accept.
-          </p>
-        )}
-        {items.map((it, i) => <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} ctx={ctx} />)}
-        {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
+      <div className="api-chat" ref={box}>
+        <div className="api-chat-content" ref={content}>
+          {bar && (
+            <div className="pending-bar" ref={heights.observe('__bar')}>
+              <span>{stack.length} waiting for you</span>
+              <span className="spacer" />
+              <button className="btn small" disabled={reviewing} onClick={() => void review(stack, [])}>Accept all</button>
+              <button className="btn small ghost" disabled={reviewing} onClick={() => void review([], stack)}>Reject all</button>
+            </div>
+          )}
+          {earlier.map((p) => <PendingCard key={p.id} p={p} ctx={ctx} />)}
+          {items.length === 0 && earlier.length === 0 && (
+            <p className="empty-note">
+              Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
+              Anything Claude wants to change shows up here as a proposal; nothing changes until you accept.
+            </p>
+          )}
+          {items.map((it, i) => <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} ctx={ctx} />)}
+          {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
+        </div>
       </div>
       {activity && (
         <div className={`chat-activity ${activity.done ? '' : 'running'} ${activity.isError ? 'bad' : ''}`} title={activity.input} aria-live="polite">
@@ -187,25 +163,97 @@ function EndDivider({ reopen, last, later }: { reopen: boolean; last: boolean; l
   );
 }
 
-/** Heights of the sticky elements (keyed), kept current with a ResizeObserver, for stacking their offsets. */
+/** How close to the bottom (px) counts as being at it, so the chat follows what comes in. */
+const PIN_SLACK = 40;
+
+/**
+ * Keeps the chat at the bottom while the reader is there, as the only thing that scrolls it. A ResizeObserver on the
+ * conversation (and on the scroller, for pane resizes) runs after layout and before paint, so streaming text, a card
+ * growing open and one closing are each followed in the frame they change: the conversation glides with the card
+ * rather than a frame behind it, and no second writer fights it.
+ *
+ * The reader's scrolls are told from the pin's by the offset it last wrote. Scrolling up unpins (even a little, so
+ * the next line of text doesn't yank them back); getting back within PIN_SLACK of the bottom pins again. Nothing is
+ * written while a finger is down, so a drag isn't fought. Scroll anchoring is off while pinned (the pin is in charge)
+ * and on otherwise, so what the reader is looking at stays put as content above it changes.
+ */
+function useBottomPin() {
+  const box = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current, inner = content.current;
+    if (!el || !inner) return;
+    let pinned = true;
+    let held = false;
+    let written = -1; // the offset the pin last set
+    let last = el.scrollTop; // the offset at the last scroll event, for its direction
+    const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const setPinned = (v: boolean) => {
+      pinned = v;
+      el.style.overflowAnchor = v ? 'none' : '';
+    };
+    const pin = () => {
+      if (!pinned || held) return;
+      const target = el.scrollHeight - el.clientHeight;
+      if (Math.abs(el.scrollTop - target) >= 1) el.scrollTop = target;
+      written = last = el.scrollTop; // read back: the browser clamps and rounds it
+    };
+    const onScroll = () => {
+      const now = el.scrollTop;
+      const up = now < last - 0.5;
+      last = now;
+      if (Math.abs(now - written) < 1) return; // the pin's own write
+      const g = gap();
+      // At the very bottom it's pinned however it got there (content shrinking clamps the offset upward too).
+      if (g < 1) setPinned(true);
+      else if (up) setPinned(false);
+      else if (g < PIN_SLACK) setPinned(true);
+    };
+    const onTouchStart = () => { held = true; };
+    const onTouchEnd = () => { held = false; if (gap() < PIN_SLACK) setPinned(true); pin(); };
+    setPinned(true);
+    const ro = new ResizeObserver(pin);
+    ro.observe(inner);
+    ro.observe(el);
+    const opts = { passive: true };
+    el.addEventListener('scroll', onScroll, opts);
+    el.addEventListener('touchstart', onTouchStart, opts);
+    el.addEventListener('touchend', onTouchEnd, opts);
+    el.addEventListener('touchcancel', onTouchEnd, opts);
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
+  return { box, content };
+}
+
+/**
+ * Heights of the sticky elements (keyed), kept current with a ResizeObserver, for stacking their offsets. A card
+ * counts at its full height while it grows open (its scrollHeight: the animation only clips it), so the opening
+ * doesn't re-render the whole chat every frame; state changes only when a height really does.
+ */
 function useStickyHeights() {
   const [heights, setHeights] = useState<Map<string, number>>(() => new Map());
+  const current = useRef(heights);
   const observer = useRef<ResizeObserver | null>(null);
   const keys = useRef(new WeakMap<Element, string>());
   const refs = useRef(new Map<string, (el: HTMLElement | null) => void>());
 
   const getObserver = () => {
     observer.current ??= new ResizeObserver((entries) => {
-      setHeights((prev) => {
-        let next: Map<string, number> | null = null;
-        for (const e of entries) {
-          const key = keys.current.get(e.target);
-          if (!key) continue;
-          const h = Math.round((e.target as HTMLElement).offsetHeight);
-          if (prev.get(key) !== h) (next ??= new Map(prev)).set(key, h);
-        }
-        return next ?? prev;
-      });
+      let next: Map<string, number> | null = null;
+      for (const e of entries) {
+        const key = keys.current.get(e.target);
+        if (!key) continue;
+        const t = e.target as HTMLElement;
+        const h = Math.round(Math.max(t.offsetHeight, t.scrollHeight));
+        if (current.current.get(key) !== h) (next ??= new Map(current.current)).set(key, h);
+      }
+      if (next) { current.current = next; setHeights(next); }
     });
     return observer.current;
   };
@@ -234,7 +282,7 @@ function PendingCard({ p, ctx }: { p: Proposal; ctx: ProposalsCtx }) {
   const el = useRef<HTMLDivElement | null>(null);
   const observe = ctx.observe(p.id);
   const ref = useCallback((node: HTMLDivElement | null) => { el.current = node; observe(node); }, [observe]);
-  // Just arrived: grow its height from nothing while it opens (CSS: middle out), with the chat following along.
+  // Just arrived: grow its height from nothing while it opens (CSS: middle out); the bottom pin follows the growth.
   const [opening] = useState(() => arrivedProposals.has(p.id) && !opened.has(p.id));
   useLayoutEffect(() => {
     const node = el.current;
@@ -243,7 +291,6 @@ function PendingCard({ p, ctx }: { p: Proposal; ctx: ProposalsCtx }) {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const anim = node.animate([{ height: '0px', overflow: 'hidden' }, { height: `${node.offsetHeight}px`, overflow: 'hidden' }],
       { duration: OPEN_MS, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
-    ctx.follow(OPEN_MS + 60);
     return () => anim.cancel();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -289,7 +336,9 @@ function ChatProposal({ id, summary, ctx }: { id: string; summary: string; ctx: 
     const { card, top } = shown.current;
     return <ClosingCard p={card} top={top} onDone={() => { shown.current = null; rerender(); }} />;
   }
-  if (!p) return <div className="chat-decided">{summary}</div>; // not loaded yet, or long gone
+  // Not loaded yet, or long gone. One that just arrived is about to open as a card: a summary line now would only
+  // vanish under it a moment later, jolting the conversation down and back up.
+  if (!p) return arrivedProposals.has(id) && !opened.has(id) ? null : <div className="chat-decided">{summary}</div>;
   if (p.status === 'pending') return <PendingCard p={p} ctx={ctx} />;
   if (p.status === 'withdrawn') return null; // Claude replaced it with a newer proposal
   return (
@@ -320,7 +369,7 @@ function Item({ item, last, latestEnd, later, ctx }: { item: ChatItem; last: boo
     case 'error':
       return <div className="msg error-msg">{item.text}</div>;
     case 'proposals':
-      // Each card is a direct child of the scrolling chat, so it can stick at the top of the whole conversation.
+      // Each card is a direct child of the conversation box, so it can stick at the top of the whole conversation.
       return <>{item.items.map((m) => <ChatProposal key={m.id} id={m.id} summary={m.summary} ctx={ctx} />)}</>;
   }
 }

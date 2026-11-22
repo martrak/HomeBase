@@ -1,4 +1,6 @@
-.api-chat { flex: 1; min-height: 120px; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--panel-2); }
+.api-chat { flex: 1; min-height: 120px; overflow-y: auto; background: var(--panel-2); }
+/* The conversation inside the scroller: one box whose size the bottom pin watches (ApiChat.tsx, useBottomPin). */
+.api-chat-content { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .api-chat .msg { max-width: 92%; padding: 7px 10px; border-radius: var(--radius); line-height: 1.45; font-size: 0.94em; }
 .api-chat .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .api-chat .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
@@ -15,7 +17,6 @@
 .chat-end::before, .chat-end::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .chat-end-label { white-space: nowrap; }
 .chat-end-reopen { order: 3; flex: none; }
-@media (pointer: coarse) {
 
 /* Proposals in the conversation. A pending one sticks at the top (its offset set inline, so several stack). */
 .chat-proposal { align-self: stretch; box-sizing: border-box; }
