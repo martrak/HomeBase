@@ -29,6 +29,9 @@ export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; con
 /** A file the user attached, prepared (prepare.ts) and uploaded; `path` is its source_ref, "import:<id>". */
 export interface ChatFile { blob: Blob; name: string; path: string; importId: number; kind: AttachmentKind; text?: string; unreadable?: boolean }
 
+/** Proposals that arrived live in this page (not loaded with it), so the pane can ease them in. */
+export const arrivedProposals = new Set<string>();
+
 interface Queued { text: string; files: ChatFile[]; notice: boolean; display: ChatItem }
 
 type TurnEvent =
@@ -182,6 +185,7 @@ function onEvent(e: TurnEvent) {
       else set({ items: state.items.map((it) => (it.kind === 'tool' && it.id === e.id ? { ...it, done: true, isError: e.isError } : it)) });
       break;
     case 'proposals':
+      for (const p of e.items) arrivedProposals.add(p.id);
       push({ kind: 'proposals', items: e.items });
       break;
     case 'ui':

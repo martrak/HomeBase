@@ -5,7 +5,6 @@ import { useApp } from '../state';
 import { ApiChat } from './ApiChat';
 import { apiChat, formatCost, useChat } from '../assistant/apiChat';
 import { Composer } from './Composer';
-import { ReviewList } from './ReviewList';
 import { ChangeLog } from './ChangeLog';
 import './AssistantPane.css';
 
@@ -13,27 +12,25 @@ export function AssistantPane() {
   const app = useApp();
   const { boot, version } = app;
   const chat = useChat();
-  const [tab, setTab] = useState<'chat' | 'review' | 'history'>('chat');
+  const [tab, setTab] = useState<'chat' | 'history'>('chat');
   const [proposals, setProposals] = useState<Proposal[]>([]);
 
   useEffect(() => {
     api.proposals().then(setProposals).catch(() => {});
   }, [version, boot.pending]);
 
-  const pending = proposals.filter((p) => p.status === 'pending');
 
   // The conversation lives on the server; follow this user's turns.
   useEffect(() => { if (boot.userId) apiChat.connect(boot.userId); }, [boot.userId]);
 
-  // Asking about an event happens in the chat tab.
+  // Asking about an event happens in the chat tab (so does reviewing proposals: the pane above the chat).
   useEffect(() => { if (app.asking) setTab('chat'); }, [app.asking?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="assistant">
       <nav className="tabs">
-        <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>Assistant</button>
-        <button className={tab === 'review' ? 'on' : ''} onClick={() => setTab('review')}>
-          Review {pending.length > 0 && <span className="badge">{pending.length}</span>}
+        <button className={tab === 'chat' ? 'on' : ''} onClick={() => setTab('chat')}>
+          Assistant {boot.pending > 0 && <span className="badge">{boot.pending}</span>}
         </button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History</button>
         <span className="spacer" />
@@ -53,9 +50,6 @@ export function AssistantPane() {
         )}
         <ApiChat proposals={proposals} />
         <Composer />
-      </div>
-      <div className="tab-body scroll" hidden={tab !== 'review'}>
-        <ReviewList proposals={proposals} />
       </div>
       <div className="tab-body scroll" hidden={tab !== 'history'}>
         {tab === 'history' && <ChangeLog />}

@@ -1,16 +1,13 @@
 import { ArrowRight, Check, CircleHelp, FileText, MapPin, Star, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, type CalendarEvent, type ImportInfo, type Problem, type Proposal } from '../api';
 import { apiChat } from '../assistant/apiChat';
 import { errorText, useApp } from '../state';
 import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
-import { ProblemBand } from './agenda/ProblemBand';
 import { MemberChips } from './Chips';
-import './ReviewList.css';
-
-export const statusLabel: Record<string, string> = {
-  accepted: 'Accepted', rejected: 'Rejected', auto_accepted: 'Auto-accepted', expired: 'Expired', withdrawn: 'Withdrawn', failed: 'Failed',
-};
+import { Sheet } from './Sheet';
+import './ProposalCard.css';
 
 export type Review = (accept: string[], reject: string[], edits?: Record<string, CalendarEvent>) => Promise<void>;
 
@@ -37,8 +34,9 @@ export function useReview(): { busy: boolean; review: Review } {
 
 function ProblemLine({ p, fix = false }: { p: Problem; fix?: boolean }) {
   return (
-    <div className={fix ? 'fix-line' : 'problem-line'}>
-      {fix ? <><Check aria-hidden /> Fixes: </> : <><TriangleAlert aria-hidden /> </>}{p.message} <span className="muted">{shortDate(p.start)} {timeStr(parse(p.start))}–{timeStr(parse(p.end))}</span>
+    <div className={fix ? 'fix-line' : `problem-line ${p.resolved ? 'resolved' : ''}`}>
+      {fix ? <><Check aria-hidden /> Fixes: </> : p.resolved ? <><Check aria-hidden /> </> : <><TriangleAlert aria-hidden /> </>}{p.message}{' '}
+      <span className="muted">{shortDate(p.start)} {timeStr(parse(p.start))}–{timeStr(parse(p.end))}{p.resolved ? ' · marked fine' : ''}</span>
     </div>
   );
 }
@@ -145,7 +143,42 @@ function SourceLink({ load, name, image }: { load: () => Promise<string>; name: 
     : <a className="muted small" href={url} target="_blank" rel="noreferrer"><FileText aria-hidden /> {name}</a>;
 }
 
-/** One pending proposal with Accept / Edit… / Reject. In the chat, its problems get the calendar's Options bands. */
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * A proposal's problems and fixes as one line of counts; tapping it lists them all. No resolution options: the
+ * card is in the assistant pane, so they're sorted out by talking to Claude.
+ */
+function ProblemsSummary({ p }: { p: Proposal }) {
+  const [open, setOpen] = useState(false);
+  if (p.problems.length === 0 && p.fixes.length === 0) return null;
+  const open_ = p.problems.filter((x) => !x.resolved).length;
+  const fine = p.problems.length - open_;
+  const parts = [
+    open_ > 0 && plural(open_, 'conflict'),
+    fine > 0 && `${fine} marked fine`,
+    p.fixes.length > 0 && `fixes ${p.fixes.length}`,
+  ].filter(Boolean);
+  return (
+    <>
+      <button type="button" className={`problems-count ${open_ > 0 ? 'bad' : 'good'}`} onClick={() => setOpen(true)} title="See the details and options">
+        {open_ > 0 ? <TriangleAlert aria-hidden /> : <Check aria-hidden />} {parts.join(' · ')}
+        <span className="problems-more">View</span>
+      </button>
+      {open && createPortal(
+        <Sheet variant="dialog" title={`${p.summary}: ${parts.join(' · ')}`} onClose={() => setOpen(false)}>
+          {p.problems.length > 0 && <h3 className="problems-head">{plural(p.problems.length, 'conflict')}</h3>}
+          {p.problems.map((x, i) => <ProblemLine key={i} p={x} />)}
+          {p.fixes.length > 0 && <h3 className="problems-head">Fixes</h3>}
+          {p.fixes.map((x, i) => <ProblemLine key={`f${i}`} p={x} fix />)}
+        </Sheet>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+/** One pending proposal with Accept / Edit… / Reject. Its problems are a count that opens the list of them. */
 export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal; busy: boolean; review: Review; inChat?: boolean }) {
   const app = useApp();
   const edit = () => app.openSheet({
@@ -174,10 +207,7 @@ export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal;
       {p.sourceSnippet && <blockquote>{p.sourceSnippet}</blockquote>}
       <SourceThumb path={p.draft?.sourceRef} />
       {p.confidence && <div className="confidence">ⓘ {p.confidence}</div>}
-      {inChat
-        ? p.problems.map((x, i) => <ProblemBand key={i} problem={x} recurring={!!p.draft?.recurrence} inChat />)
-        : p.problems.map((x, i) => <ProblemLine key={i} p={x} />)}
-      {p.fixes.map((x, i) => <ProblemLine key={`f${i}`} p={x} fix />)}
+      <ProblemsSummary p={p} />
       <footer>
         <button className="btn small primary" disabled={busy} onClick={() => void review([p.id], [])}>Accept</button>
         {p.type === 'create_event' && <button className="btn small" disabled={busy} onClick={edit}>Edit…</button>}

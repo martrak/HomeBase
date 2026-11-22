@@ -13,8 +13,16 @@ blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line
 .diff th { text-align: left; color: var(--muted); font-weight: 500; padding-right: 10px; }
 .diff .old { text-decoration: line-through; color: var(--muted); }
 .diff .new { font-weight: 600; }
-.done { margin-top: 14px; }
-.done-line { font-size: 0.86em; padding: 3px 0; color: var(--muted); }
-.pstatus { font-weight: 600; font-size: 0.85em; }
-.done-line.accepted .pstatus, .done-line.auto_accepted .pstatus { color: var(--ok); }
-.done-line.failed .pstatus { color: var(--gap); }
+
+/* A proposal's problems as a count; the dialog it opens lists them with their options. */
+.problems-count { display: flex; align-items: center; gap: 6px; width: 100%; margin: 6px 0 2px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid transparent; font: inherit; font-size: 0.88em; font-weight: 600; text-align: left; cursor: pointer; }
+.problems-count svg { width: 15px; height: 15px; flex: none; }
+.problems-count.bad { color: var(--gap); background: var(--gap-bg); }
+.problems-count.good { color: var(--ok); background: var(--ok-bg); }
+.problems-count:hover, .problems-count:focus-visible { border-color: currentColor; }
+.problems-more { margin-left: auto; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.problems-head { font-size: 0.82em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 6px; }
+.problems-head:first-child { margin-top: 2px; }
+.problem-line.resolved { color: var(--muted); }
+.dialog-body .problem-line, .dialog-body .fix-line { font-size: 0.95em; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); line-height: 1.4; }
+.dialog-body .problem-line svg, .dialog-body .fix-line svg { width: 15px; height: 15px; vertical-align: -2px; }
