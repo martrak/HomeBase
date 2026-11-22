@@ -19,7 +19,7 @@ services:
       POSTGRES_USER: homebase
       POSTGRES_PASSWORD: homebase-local   # local development only
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"   # this PC only: never the LAN or the tailnet
     volumes:
       - homebase-pg:/var/lib/postgresql/data
     healthcheck:
