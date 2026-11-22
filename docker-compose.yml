@@ -43,6 +43,7 @@ services:
     environment:
       ConnectionStrings__Homebase: "Host=postgres;Port=5432;Database=homebase_mine;Username=homebase;Password=homebase-local"
       TZ: America/New_York
+      Homebase__EnvironmentLabel: Personal   # the banner across the top
     ports:
       - "127.0.0.1:5300:5300"   # tailscale serve --bg --https=5300 http://127.0.0.1:5300
     volumes:

@@ -1,0 +1,11 @@
+/* Which copy of the app this is (dev build, personal instance). A strip in the page flow; the app's height
+   leaves room for it through --env-banner, set while it's shown. */
+.env-banner {
+  height: 22px; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--env-ink); background: var(--env-bg); border-bottom: 1px solid color-mix(in srgb, var(--env-ink) 30%, transparent);
+  white-space: nowrap; overflow: hidden; user-select: none;
+}
+.env-banner.dev { --env-ink: var(--warn); --env-bg: var(--warn-bg); }
+.env-banner.personal { --env-ink: var(--accent); --env-bg: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.env-banner .host { font-weight: 500; text-transform: none; letter-spacing: 0; opacity: 0.8; }

@@ -1,6 +1,6 @@
 /* The app shell: calendar and assistant panes side by side, or as tabs on a phone. */
 
-.app { display: flex; height: 100%; }
+.app { display: flex; height: calc(100% - var(--env-banner, 0px)); }
 .app.narrow { flex-direction: column; }
 .calendar-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .assistant-pane { flex: none; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-width: 0; }

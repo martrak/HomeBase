@@ -13,7 +13,11 @@ export interface Session {
   user: { userId: number; name: string; email?: string | null };
 }
 
-export interface AuthConfig { google: boolean; apple: boolean; dev: boolean }
+export interface AuthConfig {
+  google: boolean; apple: boolean; dev: boolean;
+  /** Which copy of the app this is ("Dev", "Personal"); absent for the real thing. */
+  environment?: string | null;
+}
 
 let session: Session | null = null;
 let refreshing: Promise<Session | null> | null = null;

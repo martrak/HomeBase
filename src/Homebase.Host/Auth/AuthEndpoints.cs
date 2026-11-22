@@ -22,11 +22,12 @@ public static class AuthEndpoints
 
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/auth/config", (ExternalSignIn external, IHostEnvironment env, HttpContext ctx) => Results.Json(new
+        app.MapGet("/api/auth/config", (ExternalSignIn external, IHostEnvironment env, IConfiguration config, HttpContext ctx) => Results.Json(new
         {
             google = external.Configured(Providers.Google),
             apple = external.Configured(Providers.Apple),
             dev = DevSignInAllowed(env, ctx),
+            environment = EnvironmentLabel(env, config),
         }, Json.Web));
 
         app.MapGet("/api/auth/{provider}/start", (HttpContext ctx, string provider, string? tz, string? invite, ExternalSignIn external) =>
@@ -112,6 +113,11 @@ public static class AuthEndpoints
 
     /// <summary>Only in Development, and only for a request made on this PC: not through <c>tailscale serve</c>
     /// (which connects from loopback too, but adds forwarding headers).</summary>
+    /// <summary>Which copy of the app this is, for the banner across the top: <c>Homebase:EnvironmentLabel</c>
+    /// (the Docker instance sets "Personal"), else "Dev" in Development, else none (the real thing).</summary>
+    public static string? EnvironmentLabel(IHostEnvironment env, IConfiguration config) =>
+        config["Homebase:EnvironmentLabel"] is { Length: > 0 } label ? label.Trim() : env.IsDevelopment() ? "Dev" : null;
+
     public static bool DevSignInAllowed(IHostEnvironment env, HttpContext ctx) =>
         env.IsDevelopment()
         && ctx.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip)
