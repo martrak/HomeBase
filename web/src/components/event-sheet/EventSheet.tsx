@@ -88,7 +88,12 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
     }
   };
 
-  const footer = (
+  const footer = app.readOnly ? (
+    <>
+      <span className="spacer" />
+      <button type="button" className="btn" onClick={onClose}>Close</button>
+    </>
+  ) : (
     <>
       {request.mode === 'edit' && (
         <ConfirmDelete confirming={confirmDelete} onConfirming={setConfirmDelete} label="Delete" busy={busy} onDelete={() => void remove()}
@@ -104,7 +109,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
   );
 
   return (
-    <Sheet title={titles[request.mode]} onClose={onClose} onSubmit={save} footer={footer}>
+    <Sheet title={app.readOnly ? 'Event' : titles[request.mode]} onClose={onClose} onSubmit={app.readOnly ? undefined : save} footer={footer} readOnly={app.readOnly}>
       <input className="title-input" autoFocus placeholder="Title" value={form.title} onChange={(e) => set('title', e.target.value)} required />
 
       <label className="field-label">Who</label>

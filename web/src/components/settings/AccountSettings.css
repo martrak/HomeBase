@@ -2,3 +2,7 @@
 .account .device + .device { border-top: 1px solid var(--line); padding-top: 6px; }
 .account .invite input { flex: 1; min-width: 0; }
 .qr { display: block; margin: 10px auto; border-radius: 8px; background: #fff; padding: 6px; }
+
+.join-code input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+.invite-code { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 10px; }
+.invite-code strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 1.6em; letter-spacing: 0.08em; }

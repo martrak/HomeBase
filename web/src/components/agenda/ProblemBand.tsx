@@ -45,7 +45,7 @@ export function ProblemBand({ problem: p, recurring, inChat = false }: { problem
           <b>{kindLabel[p.kind]}</b> · {p.message}{multiDay ? ` (${dayLabel(parse(p.start))} ${timeStr(parse(p.start))} – ${dayLabel(parse(p.end))} ${timeStr(parse(p.end))})` : ''}
           {!menu && freeCarers.length > 0 && <span className="band-hint"> · {freeCarers.map((c) => app.member(c.id)?.name ?? c.id).join(', ')} free</span>}
         </div>
-        {!noting && (
+        {!noting && !app.readOnly && (
           <button className="btn small band-options" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
             Options {menu ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
           </button>

@@ -45,11 +45,13 @@ public static class AuthEndpoints
             return await CallbackAsync(ctx, Providers.Apple, form["code"], form["state"], form["user"], ct);
         }).DisableAntiforgery();
 
-        app.MapPost("/api/auth/refresh", async (HttpContext ctx, RefreshTokens refresh, Accounts accounts, AccessTokens tokens, CancellationToken ct) =>
+        // ?household= is the household this device has chosen (the switcher); without it, or if the account has
+        // left it, the account's first household.
+        app.MapPost("/api/auth/refresh", async (HttpContext ctx, long? household, RefreshTokens refresh, Accounts accounts, AccessTokens tokens, CancellationToken ct) =>
         {
             var raw = ctx.Request.Cookies[RefreshTokens.CookieName];
             var rotated = string.IsNullOrEmpty(raw) ? null : await refresh.RotateAsync(raw, ctx.Request.Headers.UserAgent.ToString(), ct);
-            var signedIn = rotated is { } r ? await accounts.CurrentAsync(r.UserId, ct) : null;
+            var signedIn = rotated is { } r ? await accounts.CurrentAsync(r.UserId, ct, household) : null;
             if (rotated is null || signedIn is null)
             {
                 if (rotated is { } dead) await refresh.RevokeAsync(dead.Raw, ct);
@@ -67,20 +69,20 @@ public static class AuthEndpoints
         });
 
         // Development only, and only from this PC: signs in as the seeded local user, for everyday work and tests.
-        app.MapPost("/api/auth/dev", async (HttpContext ctx, IHostEnvironment env, LocalOwner owner, Accounts accounts, Homebase.Data.HomebaseDbContext db,
+        app.MapPost("/api/auth/dev", async (HttpContext ctx, long? household, IHostEnvironment env, LocalOwner owner, Accounts accounts, Homebase.Data.HomebaseDbContext db,
             RefreshTokens refresh, AccessTokens tokens, CancellationToken ct) =>
         {
             if (!DevSignInAllowed(env, ctx)) return Results.NotFound();
             var user = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(db.Users, u => u.UserId == owner.UserId, ct);
-            var signedIn = await accounts.JoinAsync(user, null, null, ct);
+            var signedIn = await accounts.JoinAsync(user, null, null, ct, household);
             var raw = await refresh.IssueAsync(user.UserId, ctx.Request.Headers.UserAgent.ToString(), ct);
             return await IssueAsync(ctx, signedIn, raw, tokens, accounts, ct);
         });
 
         app.MapGet("/api/invites/{token}", async (string token, Accounts accounts, CancellationToken ct) =>
-            await accounts.InviteHouseholdAsync(token, ct) is { } name
-                ? Results.Json(new { household = name }, Json.Web)
-                : Results.Json(new { error = "This invite link has expired. Ask for a new one." }, Json.Web, statusCode: 410));
+            await accounts.InviteHouseholdAsync(token, ct) is { } found
+                ? Results.Json(new { household = found.Household, role = found.Role.ToString().ToLowerInvariant() }, Json.Web)
+                : Results.Json(new { error = "That invite has expired or isn't right. Ask for a new one." }, Json.Web, statusCode: 410));
 
         // ---- signed in: this account, its devices, the household's people and invites
         app.MapGet("/api/account", async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
@@ -89,6 +91,17 @@ public static class AuthEndpoints
             Results.Json(await refresh.SessionsAsync(user.UserId!.Value, AccessTokens.SessionId(user.Principal), ct), Json.Web));
         app.MapDelete("/api/account/sessions/{id:guid}", async (Guid id, ICurrentUserService user, RefreshTokens refresh, CancellationToken ct) =>
             await refresh.RevokeSessionAsync(user.UserId!.Value, id, ct) ? Results.NoContent() : Results.NotFound());
+
+        // The households this account is in (the switcher), and joining another one with an invite code. The page
+        // then refreshes with ?household= to get a token for it.
+        app.MapGet("/api/account/households", async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
+            Results.Json(await accounts.HouseholdsAsync(user.UserId!.Value, ct), Json.Web));
+        app.MapPost("/api/account/households/join", async (HttpContext ctx, ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
+        {
+            var body = await ctx.Request.ReadFromJsonAsync<JoinCode>(Json.Web, ct);
+            var joined = await accounts.JoinByCodeAsync(user.UserId!.Value, body?.Code, ct);
+            return Results.Json(new { householdId = joined.HouseholdId, role = joined.Role.ToString().ToLowerInvariant() }, Json.Web);
+        });
 
         // "This is me": which calendar member this account is (null clears it). The assistant reads it each turn.
         app.MapPut("/api/account/member", async (HttpContext ctx, ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
@@ -99,10 +112,24 @@ public static class AuthEndpoints
         });
         app.MapGet("/api/household/people",async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
             Results.Json(await accounts.PeopleAsync(user.HouseholdId!.Value, ct), Json.Web));
-        app.MapPost("/api/household/invites", async (ICurrentUserService user, Accounts accounts, AuthOptions options, CancellationToken ct) =>
+        // Body { role: "adult" | "viewer" }; no body is an adult.
+        app.MapPost("/api/household/invites", async (HttpContext ctx, ICurrentUserService user, Accounts accounts, AuthOptions options, CancellationToken ct) =>
         {
-            var (token, expires) = await accounts.CreateInviteAsync(user.HouseholdId!.Value, RoleOf(user), ct);
-            return Results.Json(new { url = $"{options.PublicBaseUrl.TrimEnd('/')}/?invite={token}", expiresAt = expires }, Json.Web);
+            var body = ctx.Request.ContentLength > 0 ? await ctx.Request.ReadFromJsonAsync<NewInvite>(Json.Web, ct) : null;
+            var invites = body?.Role?.ToLowerInvariant() switch
+            {
+                null or "" or "adult" => HouseholdRole.Adult,
+                "viewer" => HouseholdRole.Viewer,
+                _ => throw new ApiException(400, "An invite is for an adult or a viewer."),
+            };
+            var (token, expires) = await accounts.CreateInviteAsync(user.HouseholdId!.Value, RoleOf(user), ct, invites);
+            return Results.Json(new
+            {
+                url = $"{options.PublicBaseUrl.TrimEnd('/')}/?invite={token}",
+                code = token,
+                role = invites.ToString().ToLowerInvariant(),
+                expiresAt = expires,
+            }, Json.Web);
         });
         app.MapDelete("/api/household/invites", async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
             Results.Json(new { revoked = await accounts.RevokeInvitesAsync(user.HouseholdId!.Value, RoleOf(user), ct) }, Json.Web));
@@ -136,8 +163,10 @@ public static class AuthEndpoints
             var raw = await services.GetRequiredService<RefreshTokens>().IssueAsync(signedIn.UserId, ctx.Request.Headers.UserAgent.ToString(), ct);
             RefreshTokens.SetCookie(ctx, raw, DateTime.UtcNow + services.GetRequiredService<AuthOptions>().RefreshTokenLifetime);
             log.LogInformation("Signed in: UserId={UserId} Provider={Provider} NewHousehold={NewHousehold}", [signedIn.UserId, provider, signedIn.NewHousehold]);
-            // Apple's callback is a cross-site POST: a 303 makes the browser come back with a plain GET.
-            return Results.Redirect("/", permanent: false, preserveMethod: false);
+            // Apple's callback is a cross-site POST: a 303 makes the browser come back with a plain GET. After an
+            // invite, the page switches to the household it joined.
+            var back = started.Invite is { Length: > 0 } ? $"/?household={signedIn.HouseholdId}" : "/";
+            return Results.Redirect(back, permanent: false, preserveMethod: false);
         }
         catch (Exception ex) when (ex is SignInFailedException or ApiException)
         {
@@ -166,3 +195,9 @@ public static class AuthEndpoints
 
 /// <summary>The body of PUT /api/account/member.</summary>
 public sealed record MemberLink(string? MemberId);
+
+/// <summary>The body of POST /api/account/households/join.</summary>
+public sealed record JoinCode(string? Code);
+
+/// <summary>The body of POST /api/household/invites.</summary>
+public sealed record NewInvite(string? Role);

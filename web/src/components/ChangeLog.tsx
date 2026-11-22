@@ -49,7 +49,7 @@ export function ChangeLog() {
           <span className={`actor ${c.actor}`} title={c.actor === 'assistant' ? 'Claude (accepted by you)' : 'You'}>{c.actor === 'assistant' ? <Sparkles aria-hidden /> : <User aria-hidden />}</span>
           <span className="when">{shortDate(c.at)} {timeStr(parse(c.at))}</span>
           <span className="what">{c.summary}</span>
-          {!c.undone && c.action !== 'undo' && ['event', 'member', 'place', 'gap', 'notes', 'settings'].includes(c.entity) && (
+          {!app.readOnly && !c.undone && c.action !== 'undo' && ['event', 'member', 'place', 'gap', 'notes', 'settings'].includes(c.entity) && (
             <button className="link" onClick={() => void undo(c)}>Undo</button>
           )}
           {c.undone && <span className="muted small">undone</span>}

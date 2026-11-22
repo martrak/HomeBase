@@ -40,16 +40,16 @@ export function DaySection({ day, dayKey, isToday, past, content, separator, sug
   return (
     <section ref={sectionRef} className={`day ${isToday ? 'today' : ''} ${empty ? 'empty' : ''} ${past ? 'past' : ''}`}>
       {separator && <div className={`sep ${separator.kind}`}>{separator.label}</div>}
-      <h3 className="day-head" onClick={() => app.openSheet({ mode: 'new', draft: { start: `${dayKey}T09:00:00` } })} title="Add an event on this day">
+      <h3 className="day-head" onClick={app.readOnly ? undefined : () => app.openSheet({ mode: 'new', draft: { start: `${dayKey}T09:00:00` } })} title={app.readOnly ? undefined : 'Add an event on this day'}>
         <span>{isToday ? `Today · ${longDayLabel(day)}` : dayLabel(day)}</span>
-        <button className="day-ask-btn" title="Ask Claude about this day" aria-label={`Ask Claude about ${longDayLabel(day)}`}
-          onClick={(e) => { e.stopPropagation(); app.askAboutDay(dayKey); }}><MessageCircle aria-hidden /></button>
+        {!app.readOnly && <button className="day-ask-btn" title="Ask Claude about this day" aria-label={`Ask Claude about ${longDayLabel(day)}`}
+          onClick={(e) => { e.stopPropagation(); app.askAboutDay(dayKey); }}><MessageCircle aria-hidden /></button>}
         {birthdays.map((b) => <span key={b.title} className="bday"><Cake aria-hidden /> {b.title}</span>)}
         {empty && !suggestion && <span className="nothing">nothing planned</span>}
-        <button className="day-off-btn" title="Add a holiday or day off"
-          onClick={(e) => { e.stopPropagation(); onEditHoliday({ start: dayKey, end: dayKey }); }}>+ Day off</button>
+        {!app.readOnly && <button className="day-off-btn" title="Add a holiday or day off"
+          onClick={(e) => { e.stopPropagation(); onEditHoliday({ start: dayKey, end: dayKey }); }}>+ Day off</button>}
       </h3>
-      {holidays.map((h) => <HolidayBand key={h.id} holiday={h} onEdit={() => onEditHoliday(h)} />)}
+      {holidays.map((h) => <HolidayBand key={h.id} holiday={h} onEdit={app.readOnly ? undefined : () => onEditHoliday(h)} />)}
       {caregiverBusy.length > 0 && (
         <div className="carer-busy">
           <span className="carer-label">Unavailable:</span>
@@ -61,7 +61,7 @@ export function DaySection({ day, dayKey, isToday, past, content, separator, sug
           ))}
         </div>
       )}
-      {suggestion && (
+      {suggestion && !app.readOnly && (
         <div className="holiday-suggest">
           <span><CalendarDays aria-hidden /> {suggestion}</span>
           <button className="btn small" onClick={() => onEditHoliday({ name: suggestion, start: dayKey, end: dayKey })}>Add as day off…</button>

@@ -156,10 +156,14 @@ public sealed class SignInTests(PostgresFixture pg)
         await using (var scope = pg.As(adult.UserId, adult.HouseholdId))
             Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => scope.ServiceProvider.GetRequiredService<Accounts>().CreateInviteAsync(adult.HouseholdId, adult.Role, default))).Status);
 
-        // Someone who already has their own household can't be pulled into another.
+        // Someone who already has their own household joins this one too, and keeps theirs.
         var other = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Other"));
         var otherSub = await SubOf(other.UserId);
-        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => SignInAsync(new ExternalIdentity("google", otherSub, null, false, null), invite))).Status);
+        var both = await SignInAsync(new ExternalIdentity("google", otherSub, null, false, null), invite);
+        Assert.Equal((other.UserId, owner.HouseholdId, HouseholdRole.Adult), (both.UserId, both.HouseholdId, both.Role));
+        await using (var scope = pg.Services.CreateAsyncScope())
+            Assert.Equal([other.HouseholdId, owner.HouseholdId],
+                (await scope.ServiceProvider.GetRequiredService<Accounts>().HouseholdsAsync(other.UserId, default)).Select(h => h.HouseholdId));
 
         await using (var scope = pg.As(owner.UserId, owner.HouseholdId))
             Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<Accounts>().RevokeInvitesAsync(owner.HouseholdId, owner.Role, default));
@@ -172,6 +176,35 @@ public sealed class SignInTests(PostgresFixture pg)
             Assert.Equal(410, (await Assert.ThrowsAsync<ApiException>(() => SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Later"), expiring))).Status);
         }
         finally { pg.Clock.Now = null; }
+    }
+
+    [Fact]
+    public async Task A_typed_code_joins_a_second_household_as_a_viewer_and_refresh_keeps_the_chosen_one()
+    {
+        var mine = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Pat Smith", "Pat", "Smith"));
+        var theirs = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Gran Jones", "Gran", "Jones"));
+        string code;
+        await using (var scope = pg.As(mine.UserId, mine.HouseholdId))
+            code = (await scope.ServiceProvider.GetRequiredService<Accounts>().CreateInviteAsync(mine.HouseholdId, mine.Role, default, HouseholdRole.Viewer)).Token;
+        Assert.Matches("^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$", code);
+
+        await using var s = pg.Services.CreateAsyncScope();
+        var accounts = s.ServiceProvider.GetRequiredService<Accounts>();
+        Assert.Equal(("Smith family", HouseholdRole.Viewer), await accounts.InviteHouseholdAsync(code, default));
+
+        // Typed sloppily: lower case, a space for the dash, O for zero.
+        var typed = code.ToLowerInvariant().Replace('-', ' ').Replace('0', 'o');
+        var joined = await accounts.JoinByCodeAsync(theirs.UserId, typed, default);
+        Assert.Equal((mine.HouseholdId, HouseholdRole.Viewer), (joined.HouseholdId, joined.Role));
+        // A viewer isn't matched to a calendar person, and the code again just finds the household.
+        Assert.Null((await Db(s).HouseholdMemberships.SingleAsync(m => m.UserId == theirs.UserId && m.HouseholdId == mine.HouseholdId)).MemberId);
+        Assert.Equal(mine.HouseholdId, (await accounts.JoinByCodeAsync(theirs.UserId, code, default)).HouseholdId);
+        Assert.Equal(410, (await Assert.ThrowsAsync<ApiException>(() => accounts.JoinByCodeAsync(theirs.UserId, "ZZZZZ-ZZZZZ", default))).Status);
+
+        Assert.Equal(theirs.HouseholdId, (await accounts.CurrentAsync(theirs.UserId, default))!.HouseholdId);
+        Assert.Equal((mine.HouseholdId, HouseholdRole.Viewer), ((await accounts.CurrentAsync(theirs.UserId, default, mine.HouseholdId))!) is var c ? (c.HouseholdId, c.Role) : default);
+        // A household they aren't in falls back to their first.
+        Assert.Equal(theirs.HouseholdId, (await accounts.CurrentAsync(theirs.UserId, default, mine.HouseholdId + 100_000))!.HouseholdId);
     }
 
     private async Task<string> SubOf(long userId)

@@ -12,6 +12,9 @@ namespace Homebase.Host.Auth;
 /// <summary>Who a sign-in ended up as.</summary>
 public sealed record SignedIn(long UserId, long HouseholdId, HouseholdRole Role, bool NewHousehold);
 
+/// <summary>One of the households an account is in, for the switcher.</summary>
+public sealed record HouseholdChoice(long HouseholdId, string Name, string Role);
+
 /// <summary>
 /// Accounts and households: finds, links or creates the user for a provider sign-in, joins them to a household
 /// (through an invite, or a new one of their own) and manages invite links.
@@ -27,7 +30,8 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
     /// <item>Otherwise a verified email that matches a user with a verified email links this login to that user.</item>
     /// <item>Otherwise a new user. A stored email is never overwritten later.</item>
     /// </list>
-    /// Then the household: an invite joins its household as an adult; a user with no household gets a new one, as owner.
+    /// Then the household: an invite joins its household, as the invite's role (even for someone already in another
+    /// household); a user with no household gets a new one, as owner.
     /// </summary>
     public async Task<SignedIn> SignInAsync(ExternalIdentity id, string? invite, string? timeZone, CancellationToken ct)
     {
@@ -70,29 +74,31 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
         return await JoinAsync(user, invite, timeZone, ct);
     }
 
-    /// <summary>Puts a signed-in user in a household: the invite's, their existing one, or a new one.</summary>
-    public async Task<SignedIn> JoinAsync(User user, string? invite, string? timeZone, CancellationToken ct)
+    /// <summary>
+    /// Puts a signed-in user in a household: the invite's (joining it if they aren't in it yet), else the one they
+    /// asked for, else their first, else a new one of their own.
+    /// </summary>
+    public async Task<SignedIn> JoinAsync(User user, string? invite, string? timeZone, CancellationToken ct, long? preferredHouseholdId = null)
     {
-        var membership = await db.HouseholdMemberships.Where(m => m.UserId == user.UserId).OrderBy(m => m.HouseholdMembershipId).FirstOrDefaultAsync(ct);
         if (!string.IsNullOrEmpty(invite))
         {
-            var row = await db.HouseholdInvites.SingleOrDefaultAsync(i => i.TokenHash == Secrets.Hash(invite), ct);
+            var hashes = InviteCodes.Hashes(invite);
+            var row = await db.HouseholdInvites.FirstOrDefaultAsync(i => hashes.Contains(i.TokenHash), ct);
             if (row is null || row.RevokedAtUtc is not null || row.ExpiresAtUtc <= Now)
-                throw new ApiException(410, "This invite link has expired. Ask for a new one.");
-            if (membership is not null && membership.HouseholdId != row.HouseholdId)
-                throw new ApiException(409, "This account already belongs to another household.");
-            if (membership is null)
-            {
-                membership = new HouseholdMembership { UserId = user.UserId, HouseholdId = row.HouseholdId, Role = HouseholdRole.Adult };
-                db.HouseholdMemberships.Add(membership);
-                row.TimesUsed++;
-                membership.MemberId = await MatchByFirstNameAsync(user, row.HouseholdId, ct);
-                await db.SaveChangesAsync(ct);
-                log.LogInformation("Joined by invite: UserId={UserId} HouseholdId={HouseholdId} Linked={Linked}", [user.UserId, row.HouseholdId, membership.MemberId is not null]);
-            }
-            return new SignedIn(user.UserId, membership.HouseholdId, membership.Role, false);
+                throw new ApiException(410, "That invite has expired or isn't right. Ask for a new one.");
+            var existing = await db.HouseholdMemberships.SingleOrDefaultAsync(m => m.UserId == user.UserId && m.HouseholdId == row.HouseholdId, ct);
+            if (existing is not null) return new SignedIn(user.UserId, existing.HouseholdId, existing.Role, false);
+            var joined = new HouseholdMembership { UserId = user.UserId, HouseholdId = row.HouseholdId, Role = row.Role };
+            db.HouseholdMemberships.Add(joined);
+            row.TimesUsed++;
+            // Someone invited only to look isn't one of the family's calendar people.
+            if (row.Role != HouseholdRole.Viewer) joined.MemberId = await MatchByFirstNameAsync(user, row.HouseholdId, ct);
+            await db.SaveChangesAsync(ct);
+            log.LogInformation("Joined by invite: UserId={UserId} HouseholdId={HouseholdId} Role={Role} Linked={Linked}", [user.UserId, row.HouseholdId, row.Role, joined.MemberId is not null]);
+            return new SignedIn(user.UserId, joined.HouseholdId, joined.Role, false);
         }
-        if (membership is not null) return new SignedIn(user.UserId, membership.HouseholdId, membership.Role, false);
+        if (await PickAsync(user.UserId, preferredHouseholdId, ct) is { } membership)
+            return new SignedIn(user.UserId, membership.HouseholdId, membership.Role, false);
 
         var zone = ValidZone(timeZone);
         var householdName = user.FamilyName is { } last ? $"{last} family" : "Family";
@@ -187,23 +193,49 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
         return row is null ? null : (row.IsActive, row.Role);
     }
 
-    /// <summary>For a refresh: the user's household and role now (memberships can change between refreshes).</summary>
-    public async Task<SignedIn?> CurrentAsync(long userId, CancellationToken ct)
+    /// <summary>
+    /// For a refresh: the household the device asked for if the user is still in it, else their first, and the role
+    /// there now (memberships can change between refreshes).
+    /// </summary>
+    public async Task<SignedIn?> CurrentAsync(long userId, CancellationToken ct, long? preferredHouseholdId = null)
     {
-        var row = await db.HouseholdMemberships.AsNoTracking().Where(m => m.UserId == userId)
-            .Join(db.Users, m => m.UserId, u => u.UserId, (m, u) => new { m.HouseholdMembershipId, m.HouseholdId, m.Role, u.IsActive })
-            .OrderBy(x => x.HouseholdMembershipId).FirstOrDefaultAsync(ct);
-        return row is null || !row.IsActive ? null : new SignedIn(userId, row.HouseholdId, row.Role, false);
+        if (!await db.Users.AnyAsync(u => u.UserId == userId && u.IsActive, ct)) return null;
+        return await PickAsync(userId, preferredHouseholdId, ct) is { } m ? new SignedIn(userId, m.HouseholdId, m.Role, false) : null;
+    }
+
+    private async Task<HouseholdMembership?> PickAsync(long userId, long? preferredHouseholdId, CancellationToken ct) =>
+        (preferredHouseholdId is { } want
+            ? await db.HouseholdMemberships.AsNoTracking().SingleOrDefaultAsync(m => m.UserId == userId && m.HouseholdId == want, ct)
+            : null)
+        ?? await db.HouseholdMemberships.AsNoTracking().Where(m => m.UserId == userId).OrderBy(m => m.HouseholdMembershipId).FirstOrDefaultAsync(ct);
+
+    /// <summary>For the household switcher: every household this account is in, oldest membership first.</summary>
+    public async Task<List<HouseholdChoice>> HouseholdsAsync(long userId, CancellationToken ct) =>
+        (await db.HouseholdMemberships.AsNoTracking().Where(m => m.UserId == userId)
+            .Join(db.Households, m => m.HouseholdId, h => h.HouseholdId, (m, h) => new { m.HouseholdMembershipId, h.HouseholdId, h.Name, m.Role })
+            .OrderBy(x => x.HouseholdMembershipId).ToListAsync(ct))
+        .Select(x => new HouseholdChoice(x.HouseholdId, x.Name, x.Role.ToString().ToLowerInvariant())).ToList();
+
+    /// <summary>A signed-in user typed an invite code: joins that household (or finds it, if they're already in it).</summary>
+    public async Task<SignedIn> JoinByCodeAsync(long userId, string? code, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(code)) throw new ApiException(400, "Type the invite code.");
+        var user = await db.Users.SingleAsync(u => u.UserId == userId, ct);
+        return await JoinAsync(user, code.Trim(), null, ct);
     }
 
     // ------------------------------------------------------------------ invites and people
 
-    /// <summary>A new invite link for the household (owners only). Returns the raw token for the link.</summary>
-    public async Task<(string Token, DateTime ExpiresAtUtc)> CreateInviteAsync(long householdId, HouseholdRole role, CancellationToken ct)
+    /// <summary>
+    /// A new invite for the household (owners only), for an adult or for someone who can only look. Returns its
+    /// code (<c>K7QM4-XPA2B</c>), which is also the link's token.
+    /// </summary>
+    public async Task<(string Token, DateTime ExpiresAtUtc)> CreateInviteAsync(long householdId, HouseholdRole role, CancellationToken ct, HouseholdRole invites = HouseholdRole.Adult)
     {
         if (role != HouseholdRole.Owner) throw new ApiException(403, "Only the household's owner can invite people.");
-        var raw = Secrets.NewToken();
-        var row = new HouseholdInvite { HouseholdId = householdId, TokenHash = Secrets.Hash(raw), ExpiresAtUtc = Now + options.InviteLifetime };
+        if (invites is not (HouseholdRole.Adult or HouseholdRole.Viewer)) throw new ApiException(400, "An invite is for an adult or a viewer.");
+        var raw = InviteCodes.New();
+        var row = new HouseholdInvite { HouseholdId = householdId, TokenHash = Secrets.Hash(InviteCodes.Normalize(raw)!), ExpiresAtUtc = Now + options.InviteLifetime, Role = invites };
         db.HouseholdInvites.Add(row);
         await db.SaveChangesAsync(ct);
         return (raw, row.ExpiresAtUtc);
@@ -216,12 +248,13 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAtUtc, Now), ct);
     }
 
-    /// <summary>For the sign-in screen: the household an invite link joins, or null if the link is no good.</summary>
-    public async Task<string?> InviteHouseholdAsync(string invite, CancellationToken ct)
+    /// <summary>For the sign-in screen: the household an invite joins and as what, or null if it's no good.</summary>
+    public async Task<(string Household, HouseholdRole Role)?> InviteHouseholdAsync(string invite, CancellationToken ct)
     {
-        var row = await db.HouseholdInvites.AsNoTracking().SingleOrDefaultAsync(i => i.TokenHash == Secrets.Hash(invite), ct);
+        var hashes = InviteCodes.Hashes(invite);
+        var row = await db.HouseholdInvites.AsNoTracking().FirstOrDefaultAsync(i => hashes.Contains(i.TokenHash), ct);
         if (row is null || row.RevokedAtUtc is not null || row.ExpiresAtUtc <= Now) return null;
-        return await db.Households.Where(h => h.HouseholdId == row.HouseholdId).Select(h => h.Name).SingleAsync(ct);
+        return (await db.Households.Where(h => h.HouseholdId == row.HouseholdId).Select(h => h.Name).SingleAsync(ct), row.Role);
     }
 
     public async Task<object> PeopleAsync(long householdId, CancellationToken ct)

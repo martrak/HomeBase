@@ -2,14 +2,22 @@
  * Signing in. A sign-in (Google, Apple, or the dev sign-in on this PC) leaves a refresh-token cookie that only
  * /api/auth can read. The page swaps it for a 15-minute access token, kept here in memory only (never in storage),
  * and sends it with every API call. When it runs out, or a call comes back 401, it refreshes once.
+ *
+ * An account can be in several households. The one this device is looking at is remembered here (a per-device
+ * choice, not a secret) and asked for on every refresh; the server checks the account is still in it.
  */
+import { readStored, writeStored } from './storage';
+
+const HOUSEHOLD_KEY = 'hb.household';
+const chosenHousehold = () => readStored(HOUSEHOLD_KEY);
 
 export interface Session {
   accessToken: string;
   expiresAt: string;
   userId: number;
   householdId: number;
-  role: 'owner' | 'adult';
+  /** In this household: the owner, another adult, or someone who can only look. */
+  role: 'owner' | 'adult' | 'viewer';
   user: { userId: number; name: string; email?: string | null };
 }
 
@@ -46,7 +54,8 @@ export const auth = {
   refresh(): Promise<Session | null> {
     refreshing ??= (async () => {
       try {
-        const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
+        const want = chosenHousehold();
+        const res = await fetch(`/api/auth/refresh${want ? `?household=${encodeURIComponent(want)}` : ''}`, { method: 'POST', credentials: 'same-origin' });
         setSession(res.ok ? ((await res.json()) as Session) : null);
       } catch {
         // Offline: keep what we have; the next call tries again.
@@ -69,7 +78,8 @@ export const auth = {
   },
 
   async devSignIn(): Promise<Session> {
-    const res = await fetch('/api/auth/dev', { method: 'POST', credentials: 'same-origin' });
+    const want = chosenHousehold();
+    const res = await fetch(`/api/auth/dev${want ? `?household=${encodeURIComponent(want)}` : ''}`, { method: 'POST', credentials: 'same-origin' });
     if (!res.ok) throw new Error(`Dev sign-in failed (${res.status}).`);
     const s = (await res.json()) as Session;
     setSession(s);
@@ -78,6 +88,16 @@ export const auth = {
 
   async signOut() {
     try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } finally { setSession(null); }
+  },
+
+  /** Remembers which household this device looks at, from the next refresh on. */
+  chooseHousehold(householdId: number) { writeStored(HOUSEHOLD_KEY, String(householdId)); },
+
+  /** Switches this device to another of the account's households. The page starts over, so nothing from the
+   * last household (its data, its live updates, an open conversation) carries across. */
+  switchHousehold(householdId: number) {
+    auth.chooseHousehold(householdId);
+    location.reload();
   },
 
   /** A call came back 401 even after refreshing: the session is over (signed out elsewhere, or removed). */

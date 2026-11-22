@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { api, type Bootstrap, type Occ, type Problem } from '../api';
 import { apiChat } from '../assistant/apiChat';
+import { auth } from '../auth';
 import { errorText, type AppContextValue, type AskTarget, type SheetRequest, type UiCommand } from '../state';
 
 /**
@@ -24,15 +25,17 @@ export function useAppContextValue(o: {
   const ctx = useMemo<AppContextValue | null>(() => {
     if (!boot) return null;
     const byId = new Map(boot.members.map((m) => [m.id, m]));
+    const readOnly = auth.session?.role === 'viewer';
     return {
       boot,
+      readOnly,
       member: (id) => byId.get(id),
       version,
       reloadBoot,
       openSheet,
       toast,
       showAssistant,
-      openSettings: (tab) => openSettings(tab ?? 'household'),
+      openSettings: (tab) => openSettings(readOnly ? 'account' : tab ?? 'household'),
       onUi: (fn) => {
         listeners.current.add(fn);
         return () => { listeners.current.delete(fn); };

@@ -66,6 +66,43 @@ public static class Secrets
     public static bool Equal(string a, string b) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 }
 
+/// <summary>
+/// Invite codes: ten characters from Crockford's base32 (no I, L, O or U), shown as <c>K7QM4-XPA2B</c>, short
+/// enough to read out or type. 50 bits, live for a week. The code is the invite's token, so the link, the QR code
+/// and the typed code all look up the same row. Older invites have a long token, and still work.
+/// </summary>
+public static class InviteCodes
+{
+    private const string Alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    public const int Length = 10;
+
+    public static string New()
+    {
+        var chars = new char[Length];
+        for (var i = 0; i < Length; i++) chars[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];
+        return $"{new string(chars, 0, 5)}-{new string(chars, 5, 5)}";
+    }
+
+    /// <summary>What someone typed, as stored: upper case, no spaces or dashes, and the look-alikes read as digits
+    /// (O as 0, I and L as 1). Null if it can't be a code.</summary>
+    public static string? Normalize(string typed)
+    {
+        var s = new StringBuilder();
+        foreach (var c in typed.ToUpperInvariant())
+        {
+            if (c is ' ' or '-') continue;
+            var d = c switch { 'O' => '0', 'I' or 'L' => '1', _ => c };
+            if (!Alphabet.Contains(d)) return null;
+            s.Append(d);
+        }
+        return s.Length == Length ? s.ToString() : null;
+    }
+
+    /// <summary>The hashes an invite token or typed code could be stored under: as given (older long tokens), and as a code.</summary>
+    public static string[] Hashes(string raw) =>
+        Normalize(raw) is { } code ? [Secrets.Hash(raw.Trim()), Secrets.Hash(code)] : [Secrets.Hash(raw.Trim())];
+}
+
 /// <summary>A signed-in device, for the devices list.</summary>
 public sealed record SessionInfo(Guid Id, string? Device, DateTime SignedInAtUtc, DateTime LastUsedAtUtc, bool Current);
 

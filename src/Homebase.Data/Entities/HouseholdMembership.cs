@@ -2,7 +2,8 @@ using Homebase.Data.Shared.Entities;
 
 namespace Homebase.Data.Entities;
 
-public enum HouseholdRole { Owner, Adult }
+/// <summary>Owner: everything, and invites. Adult: everything but invites. Viewer: sees the household, changes nothing.</summary>
+public enum HouseholdRole { Owner, Adult, Viewer }
 
 /// <summary>
 /// A user's place in a household. Not filtered by household: it's what decides the household in the first place,

@@ -3,8 +3,9 @@ using Homebase.Data.Shared.Entities;
 namespace Homebase.Data.Entities;
 
 /// <summary>
-/// A link an owner shares so others can join the household as adults. Anyone who signs in through it before it
-/// expires joins; the owner can revoke it. Only the SHA-256 of the link's token is stored. Not filtered by
+/// A link (or the short code in it) an owner shares so others can join the household, as adults or view-only.
+/// Anyone who signs in through it, or types the code in, before it expires joins; the owner can revoke it. Only the
+/// SHA-256 of the token is stored. Not filtered by
 /// household: it's looked up by token at sign-in, before there is a household in context.
 /// </summary>
 public sealed class HouseholdInvite : EntityBase
@@ -15,4 +16,6 @@ public sealed class HouseholdInvite : EntityBase
     public DateTime ExpiresAtUtc { get; set; }
     public DateTime? RevokedAtUtc { get; set; }
     public int TimesUsed { get; set; }
+    /// <summary>What joining through it makes someone: <see cref="HouseholdRole.Adult"/> or <see cref="HouseholdRole.Viewer"/>.</summary>
+    public HouseholdRole Role { get; set; } = HouseholdRole.Adult;
 }

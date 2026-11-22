@@ -68,6 +68,8 @@ public sealed class HouseholdSession(HomebaseDbContext db, ICurrentUserService c
         {
             var household = db.Households.Local.Single(h => h.HouseholdId == HouseholdId);
             household.Version++;
+            // The household row keeps the calendar's name too, for the household switcher (which reads no stores).
+            if (_store!.Settings.HouseholdName?.Trim() is { Length: > 0 } name) household.Name = name.Length > 200 ? name[..200] : name;
             var entities = _changed.Count > 0 ? _changed.ToList() : ["calendar"];
             db.HouseholdWrites.Add(new HouseholdWrite
             {

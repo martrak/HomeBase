@@ -36,6 +36,8 @@ export interface AppContextValue {
   onUi: (fn: (c: UiCommand) => void) => () => void;
   showAssistant: () => void;
   openSettings: (tab?: string) => void;
+  /** This account can only look at this household: no adding, changing or asking the assistant. */
+  readOnly: boolean;
 }
 
 export const AppContext = createContext<AppContextValue | null>(null);

@@ -21,9 +21,11 @@ export default function App() {
   const [fatal, setFatal] = useState<string | null>(null);
   // 'checking' until the refresh cookie has been tried; then signed in or not.
   const [signedIn, setSignedIn] = useState<'checking' | 'in' | 'out'>('checking');
-  // From the address: an invite link, or a sign-in that came back with an error. Read once, then cleared.
+  // From the address: an invite link, a sign-in that came back with an error, or one that joined a household
+  // (?household=, which this device then looks at). Read once, then cleared.
   const [invite] = useState(() => new URLSearchParams(location.search).get('invite'));
   const [signInError] = useState(() => new URLSearchParams(location.search).get('signin_error'));
+  const [joined] = useState(() => Number(new URLSearchParams(location.search).get('household')) || null);
   const [version, setVersion] = useState(0);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
@@ -42,7 +44,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (invite || signInError) history.replaceState(null, '', location.pathname);
+    if (invite || signInError || joined) history.replaceState(null, '', location.pathname);
+    if (joined) auth.chooseHousehold(joined);
     // Signed out anywhere (sign-out, a session ended from another device): back to the sign-in screen.
     const off = auth.onChange((s) => {
       setSignedIn(s ? 'in' : 'out');
@@ -75,7 +78,10 @@ export default function App() {
   if (fatal) return <div className="fatal"><h1>Homebase</h1><p>{fatal}</p></div>;
   if (!boot || !ctx) return <div className="fatal"><p>Loading…</p></div>;
 
-  const onboarding = !boot.settings.onboardingDone;
+  const viewOnly = ctx.readOnly;
+  const onboarding = !boot.settings.onboardingDone && !viewOnly;
+  // Someone who can only look gets the calendar alone: the assistant changes things.
+  const assistant = !viewOnly;
 
   return (
     <AppContext.Provider value={ctx}>
@@ -83,21 +89,21 @@ export default function App() {
         {onboarding ? (
           <main className="calendar-pane"><Onboarding /></main>
         ) : (
-          <main className="calendar-pane" hidden={narrow && mobileTab !== 'calendar'}>
-            <Agenda narrow={narrow} assistantCollapsed={assistantCollapsed} onToggleAssistant={() => setAssistantCollapsed((c) => !c)} />
+          <main className="calendar-pane" hidden={narrow && assistant && mobileTab !== 'calendar'}>
+            <Agenda narrow={narrow} assistantCollapsed={assistantCollapsed || !assistant} onToggleAssistant={() => setAssistantCollapsed((c) => !c)} />
           </main>
         )}
-        {!narrow && !assistantCollapsed && (
+        {assistant && !narrow && !assistantCollapsed && (
           <Splitter width={assistantWidth.width} onResize={assistantWidth.setWidth} onResizeEnd={assistantWidth.save} />
         )}
-        <aside
+        {assistant && <aside
           className="assistant-pane"
           hidden={narrow ? mobileTab !== 'assistant' : assistantCollapsed}
           style={narrow ? undefined : { width: assistantWidth.width }}
         >
           <AssistantPane />
-        </aside>
-        {narrow && (
+        </aside>}
+        {assistant && narrow && (
           <nav className="tabbar">
             <button className={mobileTab === 'calendar' ? 'on' : ''} onClick={() => setMobileTab('calendar')}><CalendarDays aria-hidden /> Calendar</button>
             <button className={mobileTab === 'assistant' ? 'on' : ''} onClick={() => setMobileTab('assistant')}>

@@ -67,8 +67,8 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
       <AgendaTopbar today={today} narrow={narrow} assistantCollapsed={assistantCollapsed} onToggleAssistant={onToggleAssistant} onJump={scroll.scrollToDate} />
       <AgendaFilters family={family} view={view} onChange={changeView} />
       <TodayStrip info={todayInfo} onJump={scroll.scrollToDate} />
-      <HolidayPrompt items={holidays.unsetSoon} today={today} onJump={scroll.scrollToDate}
-        onSetUp={(s) => setHolidayEdit({ name: s.name, start: s.date, end: s.date })} onDismiss={holidays.dismiss} />
+      {!app.readOnly && <HolidayPrompt items={holidays.unsetSoon} today={today} onJump={scroll.scrollToDate}
+        onSetUp={(s) => setHolidayEdit({ name: s.name, start: s.date, end: s.date })} onDismiss={holidays.dismiss} />}
 
       <div className="days" ref={scroll.scroller} onScroll={scroll.onScroll}>
         <button className="earlier" onClick={scroll.loadEarlier}><ChevronUp aria-hidden /> Show earlier days</button>

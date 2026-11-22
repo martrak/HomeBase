@@ -62,7 +62,7 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
           )}
         </div>
       </div>
-      {!ghost && !removed && (
+      {!ghost && !removed && !app.readOnly && (
         <button className="ask-btn" title="Ask Claude about this event" aria-label={`Ask Claude about ${occ.title}`}
           onClick={(e) => { e.stopPropagation(); app.askAbout(occ); }}><Sparkles aria-hidden /> Ask</button>
       )}

@@ -1,0 +1,22 @@
+.hh-switch { position: relative; min-width: 0; }
+.hh-switch .brand { border: 0; background: none; color: inherit; font: inherit; font-weight: 600; font-size: 1.15em; cursor: pointer; padding: 4px 6px; margin-left: -6px; border-radius: var(--radius-sm); }
+.hh-switch .brand:hover, .hh-switch .brand[aria-expanded='true'] { background: var(--panel-2); }
+.hh-chevron { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.hh-menu {
+  position: absolute; top: calc(100% + 6px); left: -6px; z-index: 30; min-width: 260px; max-width: min(340px, calc(100vw - 32px));
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 6px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.hh-item { display: flex; align-items: center; gap: 8px; }
+.hh-item:hover, .hh-item:focus-visible { background: var(--panel-2); }
+.hh-check { width: 18px; display: inline-flex; flex: none; color: var(--accent); }
+.hh-check svg { width: 16px; height: 16px; }
+.hh-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hh-sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.hh-note { padding: 8px; }
+
+.view-only-tag { font-size: 0.85em; color: var(--muted); border: 1px solid var(--line); border-radius: var(--pill); padding: 3px 10px; white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .hh-menu { left: 0; }
+}

@@ -11,11 +11,13 @@ interface SheetProps {
   /** Between the header and the scrolling body, e.g. tabs. */
   nav?: ReactNode;
   footer?: ReactNode;
+  /** Shows the fields but disables them all (someone who can only look). */
+  readOnly?: boolean;
   children: ReactNode;
 }
 
 /** A modal panel over a backdrop: clicking the backdrop or the close button closes it. */
-export function Sheet({ title, onClose, variant = 'sheet', onSubmit, nav, footer, children }: SheetProps) {
+export function Sheet({ title, onClose, variant = 'sheet', onSubmit, nav, footer, readOnly, children }: SheetProps) {
   const content = (
     <>
       <header className="sheet-head">
@@ -23,7 +25,9 @@ export function Sheet({ title, onClose, variant = 'sheet', onSubmit, nav, footer
         <button type="button" className="btn ghost" onClick={onClose} aria-label="Close"><X aria-hidden /></button>
       </header>
       {nav}
-      <div className={variant === 'dialog' ? 'dialog-body' : 'sheet-body'}>{children}</div>
+      <div className={variant === 'dialog' ? 'dialog-body' : 'sheet-body'}>
+        {readOnly ? <fieldset className="sheet-readonly" disabled>{children}</fieldset> : children}
+      </div>
       {footer && <footer className="sheet-foot">{footer}</footer>}
     </>
   );

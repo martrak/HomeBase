@@ -103,6 +103,31 @@ public sealed class PipelineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_viewer_reads_the_household_but_cannot_change_it()
+    {
+        var owner = await NewUserAsync();
+        string code;
+        await using (var scope = _pg.As(owner.UserId, owner.HouseholdId))
+            code = (await scope.ServiceProvider.GetRequiredService<Accounts>().CreateInviteAsync(owner.HouseholdId, owner.Role, default, HouseholdRole.Viewer)).Token;
+        var viewer = await NewUserAsync(code);
+        Assert.Equal(HouseholdRole.Viewer, viewer.Role);
+        var token = TokenFor(viewer);
+
+        var boot = await (await _http.SendAsync(Get("/api/bootstrap", token))).Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal(owner.HouseholdId, boot!["householdId"]!.GetValue<long>());
+        var households = await (await _http.SendAsync(Get("/api/account/households", token))).Content.ReadFromJsonAsync<JsonArray>();
+        Assert.Equal("viewer", households!.Single()!["role"]!.GetValue<string>());
+
+        foreach (var (method, url) in new[] { (HttpMethod.Put, "/api/notes"), (HttpMethod.Post, "/api/assistant/turns"), (HttpMethod.Post, "/api/household/invites") })
+        {
+            var write = new HttpRequestMessage(method, url) { Content = JsonContent.Create(new { text = "x" }) };
+            write.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            write.Headers.Add("Origin", Origin);
+            Assert.Equal(HttpStatusCode.Forbidden, (await _http.SendAsync(write)).StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Refresh_swaps_the_cookie_once_and_a_replayed_cookie_is_refused()
     {
         var me = await NewUserAsync();

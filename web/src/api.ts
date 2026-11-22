@@ -205,9 +205,17 @@ export const api = {
   endSession: (id: string) => request<void>('DELETE', `/api/account/sessions/${id}`),
   people: () => request<{ people: { userId: number; name: string; role: string; lastSignIn?: string | null; memberId?: string | null }[]; activeInvites: number }>('GET', '/api/household/people'),
   linkMember: (memberId: string | null) => request<void>('PUT', '/api/account/member', { memberId }),
-  createInvite: () => request<{ url: string; expiresAt: string }>('POST', '/api/household/invites'),
+  createInvite: (role: 'adult' | 'viewer') => request<Invite>('POST', '/api/household/invites', { role }),
+  households: () => request<HouseholdChoice[]>('GET', '/api/account/households'),
+  joinHousehold: (code: string) => request<{ householdId: number; role: string }>('POST', '/api/account/households/join', { code }),
   revokeInvites: () => request<{ revoked: number }>('DELETE', '/api/household/invites'),
 };
+
+/** A new invite: the code is what someone types; the link (and its QR code) carries the same code. */
+export interface Invite { url: string; code: string; role: 'adult' | 'viewer'; expiresAt: string }
+
+/** One of the households this account is in. */
+export interface HouseholdChoice { householdId: number; name: string; role: 'owner' | 'adult' | 'viewer' }
 
 /** An attached file. `status` "deleted" means the source is no longer kept. */
 export interface ImportInfo { importId: number; name: string; contentType: string; sizeBytes: number; status: string; sourceRef: string }

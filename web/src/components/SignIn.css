@@ -4,3 +4,5 @@
 .signin-buttons { display: flex; flex-direction: column; gap: 10px; margin: 24px 0 12px; }
 .signin-buttons .btn { justify-content: center; padding: 10px 14px; }
 .signin .error { color: var(--danger, #b42318); }
+.signin-code { display: flex; gap: 8px; margin-top: 8px; }
+.signin-code input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: 0.06em; text-transform: uppercase; }

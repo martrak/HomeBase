@@ -312,6 +312,13 @@ namespace Homebase.Data.Migrations
                     b.Property<DateTime?>("RevokedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Adult");
+
                     b.Property<int>("TimesUsed")
                         .HasColumnType("integer");
 
