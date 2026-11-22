@@ -48,6 +48,26 @@ Use separate dev registrations, never the production ones. Settings go in user s
 The buttons appear on the sign-in screen once a provider is configured. The first sign-in creates a household;
 others join it with an invite link from Settings → Account.
 
+### Signing in to the dev build from the tailnet
+
+Dev sign-in only works on this PC. From another device on the tailnet, a mock OpenID provider stands in for Google
+(`devauth/`: mock-oauth2-server with a login page that asks for an email and a name; the email identifies the account).
+
+```powershell
+docker compose --profile devauth up -d
+tailscale serve --bg --https=8443 http://127.0.0.1:8080   # the mock's login page
+tailscale serve --bg --https=5173 http://127.0.0.1:5173   # Vite
+$p = "src/Homebase.Host"
+dotnet user-secrets set "Auth:PublicBaseUrl" "https://stev-pc.tail48e030.ts.net:5173" --project $p
+dotnet user-secrets set "Auth:Google:Authority" "http://127.0.0.1:8080/google" --project $p
+dotnet user-secrets set "Auth:Google:PublicAuthority" "https://stev-pc.tail48e030.ts.net:8443/google" --project $p
+dotnet user-secrets set "Auth:Google:ClientId" "homebase-dev" --project $p
+dotnet user-secrets set "Auth:Google:ClientSecret" "devauth-not-a-secret" --project $p
+```
+
+Then open `https://stev-pc.tail48e030.ts.net:5173` and choose "Continue with Google". `Auth:Google:Authority` is
+refused outside Development. Remove these secrets to go back to real Google.
+
 ### Bringing a family PC's data across
 
 ```

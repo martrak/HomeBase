@@ -1,0 +1,22 @@
+{
+  "interactiveLogin": true,
+  "loginPagePath": "/devauth/login.html",
+  "tokenCallbacks": [
+    {
+      "issuerId": "google",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "client_id",
+          "match": "*",
+          "claims": {
+            "sub": "${subject}",
+            "aud": ["${clientId}"],
+            "email": "${subject}",
+            "email_verified": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,10 @@ namespace Homebase.Host.Auth;
 /// <item><c>Auth:PublicBaseUrl</c>: the address people sign in through (localhost, or the Tailscale name). Redirect
 /// URIs are built from it, never from the request's Host header.</item>
 /// <item><c>Auth:JwtSecret</c>: at least 32 bytes. Locally, if it isn't set, one is made and kept in the data folder.</item>
+/// <item><c>Auth:Google:Authority</c> (Development only): an OpenID provider standing in for Google, such as the
+/// <c>devauth</c> mock in docker-compose. The host reads its discovery document, token endpoint and keys from this
+/// address; <c>Auth:Google:PublicAuthority</c> is where browsers are sent to sign in (the tailnet name), and
+/// defaults to the same address.</item>
 /// <item><c>Auth:Google:ClientId</c>/<c>ClientSecret</c>; <c>Auth:Apple:ServicesId</c>/<c>TeamId</c>/<c>KeyId</c>/<c>PrivateKeyPath</c> (the .p8).</item>
 /// </list>
 /// </summary>
@@ -26,6 +30,9 @@ public sealed class AuthOptions
 
     public string? GoogleClientId { get; init; }
     public string? GoogleClientSecret { get; init; }
+    /// <summary>A stand-in for Google in development (null: the real Google). Also the issuer its tokens carry.</summary>
+    public string? GoogleAuthority { get; init; }
+    public string? GooglePublicAuthority { get; init; }
     public string? AppleServicesId { get; init; }
     public string? AppleTeamId { get; init; }
     public string? AppleKeyId { get; init; }
@@ -43,11 +50,22 @@ public sealed class AuthOptions
         JwtKey = JwtKeyFrom(config["Auth:JwtSecret"], app.DataDirectory),
         GoogleClientId = config["Auth:Google:ClientId"],
         GoogleClientSecret = config["Auth:Google:ClientSecret"],
+        GoogleAuthority = MockAuthority(config, "Auth:Google:Authority"),
+        GooglePublicAuthority = MockAuthority(config, "Auth:Google:PublicAuthority") ?? MockAuthority(config, "Auth:Google:Authority"),
         AppleServicesId = config["Auth:Apple:ServicesId"],
         AppleTeamId = config["Auth:Apple:TeamId"],
         AppleKeyId = config["Auth:Apple:KeyId"],
         ApplePrivateKeyPath = config["Auth:Apple:PrivateKeyPath"],
     };
+
+    /// <summary>A stand-in provider is refused outside Development, so a stray setting can't let a mock sign people in.</summary>
+    private static string? MockAuthority(IConfiguration config, string key)
+    {
+        if (config[key] is not { Length: > 0 } value) return null;
+        if (!string.Equals(config[HostDefaults.EnvironmentKey], Environments.Development, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"{key} is only allowed in Development.");
+        return value.TrimEnd('/');
+    }
 
     private static byte[] JwtKeyFrom(string? configured, string dataDirectory)
     {

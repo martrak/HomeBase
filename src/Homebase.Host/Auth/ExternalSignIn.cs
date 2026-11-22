@@ -31,7 +31,7 @@ public interface IProviderKeys
 
 /// <summary>Google's and Apple's keys from their discovery documents, cached in static fields so a warm Lambda
 /// (or the local host) keeps them between requests; they refresh on their own schedule.</summary>
-public sealed class ProviderKeys : IProviderKeys
+public sealed class ProviderKeys(AuthOptions options) : IProviderKeys
 {
     private static readonly Dictionary<string, ConfigurationManager<OpenIdConnectConfiguration>> Managers = new()
     {
@@ -39,11 +39,16 @@ public sealed class ProviderKeys : IProviderKeys
         [Providers.Apple] = Manager("https://appleid.apple.com/.well-known/openid-configuration"),
     };
 
+    // A development stand-in for Google (AuthOptions.GoogleAuthority), usually on plain http on this PC.
+    private readonly ConfigurationManager<OpenIdConnectConfiguration>? mockGoogle = options.GoogleAuthority is { } a
+        ? new(a + "/.well-known/openid-configuration", new OpenIdConnectConfigurationRetriever(), new HttpDocumentRetriever { RequireHttps = false })
+        : null;
+
     private static ConfigurationManager<OpenIdConnectConfiguration> Manager(string url) =>
         new(url, new OpenIdConnectConfigurationRetriever(), new HttpDocumentRetriever { RequireHttps = true });
 
     public async Task<ICollection<SecurityKey>> GetAsync(string provider, CancellationToken ct) =>
-        (await Managers[provider].GetConfigurationAsync(ct)).SigningKeys;
+        (await (provider == Providers.Google && mockGoogle is not null ? mockGoogle : Managers[provider]).GetConfigurationAsync(ct)).SigningKeys;
 }
 
 public static class Providers
@@ -70,7 +75,7 @@ public sealed class IdTokenValidator(IProviderKeys keys, AuthOptions options)
         var audience = provider == Providers.Google ? options.GoogleClientId : options.AppleServicesId;
         var result = await new JsonWebTokenHandler().ValidateTokenAsync(idToken, new TokenValidationParameters
         {
-            ValidIssuers = Issuers[provider],
+            ValidIssuers = provider == Providers.Google && options.GoogleAuthority is { } mock ? [mock] : Issuers[provider],
             ValidAudience = audience,
             IssuerSigningKeys = await keys.GetAsync(provider, ct),
             ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
@@ -153,7 +158,8 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
             query["code_challenge"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(state.Verifier!)));
             query["code_challenge_method"] = "S256";
             query["prompt"] = "select_account";
-            return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("https://accounts.google.com/o/oauth2/v2/auth", query);
+            return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+                options.GooglePublicAuthority is { } mock ? mock + "/authorize" : "https://accounts.google.com/o/oauth2/v2/auth", query);
         }
         query["client_id"] = options.AppleServicesId;
         query["scope"] = "name email";
@@ -195,7 +201,7 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
         string url;
         if (provider == Providers.Google)
         {
-            url = "https://oauth2.googleapis.com/token";
+            url = options.GoogleAuthority is { } mock ? mock + "/token" : "https://oauth2.googleapis.com/token";
             form["client_id"] = options.GoogleClientId!;
             form["client_secret"] = options.GoogleClientSecret!;
             form["code_verifier"] = state.Verifier!;

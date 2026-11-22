@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dev sign-in</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; background: #f6f5f2; color: #222; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+    form { background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 2px 12px #0001; width: min(360px, calc(100vw - 32px)); box-sizing: border-box; }
+    h1 { font-size: 18px; margin: 0 0 4px; } p { margin: 0 0 16px; color: #666; font-size: 14px; }
+    label { display: block; font-size: 14px; margin: 12px 0 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; }
+    button { margin-top: 20px; width: 100%; padding: 12px; font-size: 16px; border: 0; border-radius: 8px; background: #2d6a4f; color: #fff; }
+    @media (prefers-color-scheme: dark) { body { background: #1b1b1b; color: #eee; } form { background: #262626; } input { background: #1b1b1b; color: #eee; border-color: #444; } p { color: #aaa; } }
+  </style>
+</head>
+<body>
+  <!-- Development stand-in for Google (mock-oauth2-server). The email is the account's identity (sub). -->
+  <form method="post" onsubmit="fill()">
+    <h1>Dev sign-in</h1>
+    <p>Stands in for Google. The same email signs in as the same person.</p>
+    <label for="email">Email</label>
+    <input id="email" name="username" type="email" required autofocus autocomplete="email">
+    <label for="given">First name</label>
+    <input id="given" autocomplete="given-name">
+    <label for="family">Last name</label>
+    <input id="family" autocomplete="family-name">
+    <input type="hidden" name="claims" id="claims">
+    <button type="submit">Sign in</button>
+  </form>
+  <script>
+    const email = document.getElementById('email');
+    try { email.value = localStorage.getItem('devauth-email') || ''; } catch {}
+    function fill() {
+      const given = document.getElementById('given').value.trim();
+      const family = document.getElementById('family').value.trim();
+      const claims = {};
+      if (given) claims.given_name = given;
+      if (family) claims.family_name = family;
+      const name = `${given} ${family}`.trim();
+      if (name) claims.name = name;
+      document.getElementById('claims').value = JSON.stringify(claims);
+      try { localStorage.setItem('devauth-email', email.value.trim()); } catch {}
+    }
+  </script>
+</body>
+</html>

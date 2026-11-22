@@ -3,6 +3,7 @@
 #
 #   docker compose up -d                          # Postgres only (development)
 #   docker compose --profile mine up -d --build   # also the personal instance on 127.0.0.1:5300
+#   docker compose --profile devauth up -d        # a stand-in for Google sign-in for development, on 127.0.0.1:8080
 #
 # A fixed project name, so any checkout or worktree uses the same containers and volumes
 # (homebase-local_homebase-pg, homebase-local_homebase-mine-data) instead of starting empty ones.
@@ -46,6 +47,22 @@ services:
       - "127.0.0.1:5300:5300"   # tailscale serve --bg --https=5300 http://127.0.0.1:5300
     volumes:
       - homebase-mine-data:/data
+
+  # Development only: an OpenID provider standing in for Google, so the dev build can be signed in to from other
+  # devices on the tailnet (dev sign-in only works on this PC). Its login page asks for an email and a name.
+  # Published with: tailscale serve --bg --https=8443 http://127.0.0.1:8080
+  # Point the dev host at it with user secrets (see README: "Signing in to the dev build from the tailnet").
+  devauth:
+    profiles: ["devauth"]
+    image: ghcr.io/navikt/mock-oauth2-server:6.1.5
+    container_name: homebase-devauth
+    restart: unless-stopped
+    environment:
+      JSON_CONFIG_PATH: /devauth/config.json
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./devauth:/devauth:ro
 
 volumes:
   homebase-pg:
