@@ -19,6 +19,17 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
     if (ghost || removed) { app.showAssistant(); return; }
     app.openSheet({ mode: 'edit', occurrence: occ });
   };
+  // Not happening because of a holiday: just the title, so the day isn't cluttered with what isn't on.
+  if (skipped) {
+    return (
+      <div className={cls} style={tint ? { ['--c' as string]: tint } : undefined} onClick={open} title="Off for a holiday. Edit">
+        <div className="ev-time" />
+        <div className="ev-main">
+          <div className="ev-title"><span className="ev-title-text">{occ.title}</span><span className="tag off">off for holiday</span></div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={cls} style={tint ? { ['--c' as string]: tint } : undefined} onClick={open} title={ghost ? 'Proposed by Claude: review it in the assistant pane' : removed ? 'Claude proposed removing this' : 'Edit'}>
       {occ.travelIn > 0 && !occ.allDay && <div className="travel-bar" style={{ ['--t' as string]: `${Math.min(occ.travelIn, 120)}` }} />}

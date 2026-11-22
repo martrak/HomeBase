@@ -6,8 +6,9 @@
 .event.ghost { border: 1.5px dashed var(--ghost); background: color-mix(in srgb, var(--ghost) 7%, var(--panel)); }
 .event.removed { opacity: 0.55; }
 .event.removed .ev-title { text-decoration: line-through; }
-.event.skipped { opacity: 0.5; }
-.event.skipped .ev-title { text-decoration: line-through; }
+.event.skipped { opacity: 0.5; padding-top: 5px; padding-bottom: 5px; }
+.event.skipped .ev-title { font-weight: 500; }
+.event.skipped .ev-title-text { text-decoration: line-through; }
 .event.hl { box-shadow: 0 0 0 3px var(--hl); }
 .travel-bar { position: absolute; left: -1px; top: -6px; height: 5px; width: calc(var(--t) * 1.2px); min-width: 8px; max-width: 140px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .ev-time { width: 104px; flex: none; color: var(--muted); font-size: 0.88em; font-variant-numeric: tabular-nums; padding-top: 1px; }
