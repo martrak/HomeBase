@@ -20,7 +20,10 @@
 
 /* Proposals in the conversation. A pending one sticks at the top (its offset set inline, so several stack). */
 .chat-proposal { align-self: stretch; box-sizing: border-box; }
-.chat-proposal.closing { overflow: hidden; pointer-events: none; }
+.api-chat .chat-proposal.closing { overflow: hidden; pointer-events: none; padding-bottom: 0; margin-bottom: 0; }
+.api-chat .chat-proposal.closing:not(.pending) { position: relative; } /* a sticky one is already positioned, for the line */
+/* The outcome line, faded in over the closing card at exactly where the real one will be. */
+.closing-line { position: absolute; top: 0; left: 0; right: 0; opacity: 0; }
 /* The strip of chat background under each card keeps scrolling messages from showing between stacked cards. */
 .chat-proposal.pending { position: sticky; z-index: 2; padding-bottom: 6px; margin-bottom: -6px; background: var(--panel-2); }
 .chat-proposal.pending .proposal { box-shadow: 0 4px 14px rgb(0 0 0 / 0.1); }
@@ -36,14 +39,12 @@
 /* A proposal arriving live: the card opens from a horizontal line across its middle, up and down at once, then glows briefly. */
 .chat-proposal.arriving { animation: card-open 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; } /* its height grows alongside (ApiChat.tsx) */
 @keyframes card-open { from { clip-path: inset(50% 0 50% 0 round var(--radius)); } to { clip-path: inset(0 0 0 0 round var(--radius)); } }
-.chat-decided { animation: line-in 0.25s ease-out; }
-@keyframes line-in { from { opacity: 0; } }
 .chat-proposal.arriving .proposal { animation: card-glow 2.6s ease-out 0.3s backwards; }
 @keyframes card-glow {
   0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ghost) 70%, transparent), 0 0 16px 2px color-mix(in srgb, var(--ghost) 35%, transparent); }
   100% { box-shadow: 0 4px 14px rgb(0 0 0 / 0.1); }
 }
-@media (prefers-reduced-motion: reduce) { .chat-proposal.arriving, .chat-decided { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-proposal.arriving { animation: none; } }
 
 /* What Claude did last in this reply: one line under the conversation, above the composer, replacing a chip per tool call. */
 .chat-activity { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 12px; font-size: 0.8em; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -305,22 +305,49 @@ function PendingCard({ p, ctx }: { p: Proposal; ctx: ProposalsCtx }) {
 }
 
 /**
- * A card that was just decided: it closes like a shutter, its bottom edge rising to the top (and the space it
- * took going with it), where it was, stuck or not. Then the one-line outcome takes its place.
+ * A card that was just decided closes like a shutter, its bottom edge rising, down to the height of its outcome
+ * line: the card's contents fade out as the line fades in at the top. Withdrawn ones have no line and shut fully.
  */
-function ClosingCard({ p, top, onDone }: { p: Proposal; top: number | undefined; onDone: () => void }) {
+function ClosingCard({ card, p, top, onDone }: { card: Proposal; p: Proposal; top: number | undefined; onDone: () => void }) {
   const el = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const lineEl = useRef<HTMLDivElement>(null);
+  const hasLine = p.status !== 'withdrawn';
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) { onDone(); return; }
+    // Stuck at the top, its outcome line belongs further up, out of view: shut all the way. Otherwise close down to
+    // exactly the line, which is already in place when the real one takes over, so nothing pops.
+    let stuck = false;
+    if (top !== undefined) {
+      const at = node.getBoundingClientRect().top;
+      node.style.position = 'static';
+      stuck = node.getBoundingClientRect().top < at - 1;
+      node.style.position = '';
+    }
+    const to = hasLine && !stuck ? lineEl.current?.offsetHeight ?? 0 : 0;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const anim = node.animate([{ height: `${node.offsetHeight}px` }, { height: '0px' }], { duration: reduce ? 0 : 380, easing: 'cubic-bezier(0.55, 0, 0.85, 0.35)', fill: 'forwards' });
+    const ms = reduce ? 0 : 420;
+    const anim = node.animate([{ height: `${node.offsetHeight}px` }, { height: `${to}px` }], { duration: ms, easing: 'cubic-bezier(0.55, 0, 0.45, 1)', fill: 'forwards' });
+    body.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.5, easing: 'ease-in', fill: 'forwards' });
+    if (to > 0) lineEl.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms * 0.5, delay: ms * 0.45, easing: 'ease-out', fill: 'both' });
     anim.onfinish = onDone;
     return () => anim.cancel();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div ref={el} className={`chat-proposal closing ${top !== undefined ? 'pending' : ''}`} style={top !== undefined ? { top } : undefined} aria-hidden>
-      <ProposalCard p={p} busy review={async () => {}} inChat />
+    <div ref={el} className={`chat-proposal closing ${top !== undefined ? 'pending' : ''}`} style={top !== undefined ? { top } : undefined}>
+      <div ref={body} aria-hidden><ProposalCard p={card} busy review={async () => {}} inChat /></div>
+      {hasLine && <div ref={lineEl} className="closing-line"><DecidedLine p={p} /></div>}
+    </div>
+  );
+}
+
+/** A decided proposal's one line: the outcome and what it was. */
+function DecidedLine({ p }: { p: Proposal }) {
+  return (
+    <div className={`chat-decided ${p.status}`}>
+      <span className="chat-decided-status">{decidedLabel[p.status] ?? p.status}</span> {p.summary}
+      {p.reason && <span className="muted"> · {p.reason}</span>}
     </div>
   );
 }
@@ -334,19 +361,14 @@ function ChatProposal({ id, summary, ctx }: { id: string; summary: string; ctx: 
   if (p?.status === 'pending') shown.current = { card: p, top: ctx.tops.get(id) };
   else if (shown.current && p) {
     const { card, top } = shown.current;
-    return <ClosingCard p={card} top={top} onDone={() => { shown.current = null; rerender(); }} />;
+    return <ClosingCard card={card} p={p} top={top} onDone={() => { shown.current = null; rerender(); }} />;
   }
   // Not loaded yet, or long gone. One that just arrived is about to open as a card: a summary line now would only
   // vanish under it a moment later, jolting the conversation down and back up.
   if (!p) return arrivedProposals.has(id) && !opened.has(id) ? null : <div className="chat-decided">{summary}</div>;
   if (p.status === 'pending') return <PendingCard p={p} ctx={ctx} />;
   if (p.status === 'withdrawn') return null; // Claude replaced it with a newer proposal
-  return (
-    <div className={`chat-decided ${p.status}`}>
-      <span className="chat-decided-status">{decidedLabel[p.status] ?? p.status}</span> {p.summary}
-      {p.reason && <span className="muted"> · {p.reason}</span>}
-    </div>
-  );
+  return <DecidedLine p={p} />;
 }
 
 function Item({ item, last, latestEnd, later, ctx }: { item: ChatItem; last: boolean; latestEnd: boolean; later: number; ctx: ProposalsCtx }) {
