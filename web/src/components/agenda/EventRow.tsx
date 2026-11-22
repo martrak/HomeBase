@@ -33,7 +33,10 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
   return (
     <div className={cls} style={tint ? { ['--c' as string]: tint } : undefined} onClick={open} title={ghost ? 'Proposed by Claude: review it in the assistant pane' : removed ? 'Claude proposed removing this' : 'Edit'}>
       {occ.travelIn > 0 && !occ.allDay && <div className="travel-bar" style={{ ['--t' as string]: `${Math.min(occ.travelIn, 120)}` }} />}
-      <div className="ev-time">{time}</div>
+      <div className="ev-time">
+        {time}
+        {occ.leaveBy && <div className="leave">leave by {timeStr(parse(occ.leaveBy))}</div>}
+      </div>
       <div className="ev-main">
         <div className="ev-title">
           {occ.important && <span className="star" title="Important"><Star className="fill" aria-hidden /></span>}
@@ -53,7 +56,6 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
         <div className="ev-meta">
           <MemberChips ids={occ.members} />
           {occ.locationName && <span className="loc"><MapPin aria-hidden /> {occ.locationName}</span>}
-          {occ.leaveBy && <span className="leave">leave by {timeStr(parse(occ.leaveBy))}</span>}
           {occ.travelUnknown && <span className="muted">travel time unknown</span>}
           {(occ.driverOut || occ.driverBack) && (
             <span className="muted"><Car aria-hidden /> {[occ.driverOut, occ.driverBack].filter(Boolean).map((d) => app.member(d!)?.name).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</span>
