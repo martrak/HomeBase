@@ -207,6 +207,7 @@ export const api = {
   linkMember: (memberId: string | null) => request<void>('PUT', '/api/account/member', { memberId }),
   createInvite: (role: 'adult' | 'viewer') => request<Invite>('POST', '/api/household/invites', { role }),
   households: () => request<HouseholdChoice[]>('GET', '/api/account/households'),
+  leaveHousehold: () => request<{ householdId: number }>('DELETE', '/api/account/households/current'),
   joinHousehold: (code: string) => request<{ householdId: number; role: string }>('POST', '/api/account/households/join', { code }),
   revokeInvites: () => request<{ revoked: number }>('DELETE', '/api/household/invites'),
 };

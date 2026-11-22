@@ -207,6 +207,24 @@ public sealed class SignInTests(PostgresFixture pg)
         Assert.Equal(theirs.HouseholdId, (await accounts.CurrentAsync(theirs.UserId, default, mine.HouseholdId + 100_000))!.HouseholdId);
     }
 
+    [Fact]
+    public async Task Leaving_a_household_needs_another_to_go_to_and_never_takes_the_owner()
+    {
+        var owner = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Owner"));
+        var guest = await SignInAsync(new ExternalIdentity("google", Sub(), Email(), true, "Guest"));
+        var joined = await SignInAsync(new ExternalIdentity("google", await SubOf(guest.UserId), null, false, null), await InviteAsync(owner));
+        Assert.Equal(owner.HouseholdId, joined.HouseholdId);
+
+        await using var s = pg.Services.CreateAsyncScope();
+        var accounts = s.ServiceProvider.GetRequiredService<Accounts>();
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => accounts.LeaveAsync(owner.UserId, owner.HouseholdId, default))).Status);
+        Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => accounts.LeaveAsync(owner.UserId, guest.HouseholdId, default))).Status);
+
+        Assert.Equal(guest.HouseholdId, await accounts.LeaveAsync(guest.UserId, owner.HouseholdId, default));
+        Assert.Null(await accounts.MembershipAsync(guest.UserId, owner.HouseholdId, default));
+        Assert.Equal([guest.HouseholdId], (await accounts.HouseholdsAsync(guest.UserId, default)).Select(h => h.HouseholdId));
+    }
+
     private async Task<string> SubOf(long userId)
     {
         await using var scope = pg.Services.CreateAsyncScope();

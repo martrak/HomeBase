@@ -216,6 +216,23 @@ public sealed class Accounts(HomebaseDbContext db, IServiceScopeFactory scopes, 
             .OrderBy(x => x.HouseholdMembershipId).ToListAsync(ct))
         .Select(x => new HouseholdChoice(x.HouseholdId, x.Name, x.Role.ToString().ToLowerInvariant())).ToList();
 
+    /// <summary>
+    /// Leaves a household. Not the owner (the household would have no one to run it), and not someone's only
+    /// household (there'd be nothing to open). Returns the household to go to next. The token for the one left
+    /// stops working at once: the middleware checks the membership on every request.
+    /// </summary>
+    public async Task<long> LeaveAsync(long userId, long householdId, CancellationToken ct)
+    {
+        var memberships = await db.HouseholdMemberships.Where(m => m.UserId == userId).OrderBy(m => m.HouseholdMembershipId).ToListAsync(ct);
+        var leaving = memberships.SingleOrDefault(m => m.HouseholdId == householdId) ?? throw new ApiException(404, "You aren't in that household.");
+        if (leaving.Role == HouseholdRole.Owner) throw new ApiException(409, "The owner can't leave their household.");
+        var next = memberships.FirstOrDefault(m => m.HouseholdId != householdId) ?? throw new ApiException(409, "This is your only household, so there's nowhere to go. Join another one first.");
+        db.HouseholdMemberships.Remove(leaving);
+        await db.SaveChangesAsync(ct);
+        log.LogInformation("Left household: UserId={UserId} HouseholdId={HouseholdId}", [userId, householdId]);
+        return next.HouseholdId;
+    }
+
     /// <summary>A signed-in user typed an invite code: joins that household (or finds it, if they're already in it).</summary>
     public async Task<SignedIn> JoinByCodeAsync(long userId, string? code, CancellationToken ct)
     {

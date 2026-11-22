@@ -103,6 +103,10 @@ public static class AuthEndpoints
             return Results.Json(new { householdId = joined.HouseholdId, role = joined.Role.ToString().ToLowerInvariant() }, Json.Web);
         });
 
+        // Leaving the household this token is for; the page then switches to the one returned.
+        app.MapDelete("/api/account/households/current", async (ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
+            Results.Json(new { householdId = await accounts.LeaveAsync(user.UserId!.Value, user.HouseholdId!.Value, ct) }, Json.Web));
+
         // "This is me": which calendar member this account is (null clears it). The assistant reads it each turn.
         app.MapPut("/api/account/member", async (HttpContext ctx, ICurrentUserService user, Accounts accounts, CancellationToken ct) =>
         {

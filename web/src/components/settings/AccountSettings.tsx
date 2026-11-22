@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { api, type Invite } from '../../api';
 import { auth } from '../../auth';
+import { ConfirmDelete } from '../Sheet';
 import { errorText, useApp } from '../../state';
 import { shortDate } from '../../time';
 import './AccountSettings.css';
@@ -19,6 +20,8 @@ export function AccountSettings() {
   const [invite, setInvite] = useState<Invite | null>(null);
   const [code, setCode] = useState('');
   const [joining, setJoining] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
 
   const load = () => {
@@ -40,6 +43,13 @@ export function AccountSettings() {
 
   const newInvite = async (role: Invite['role']) => {
     try { setInvite(await api.createInvite(role)); load(); } catch (e) { app.toast(errorText(e), 'error'); }
+  };
+
+  // Leaving this household (not for its owner); the device goes to the next one.
+  const leave = async () => {
+    setBusy(true);
+    try { auth.switchHousehold((await api.leaveHousehold()).householdId); }
+    catch (e) { app.toast(errorText(e), 'error'); setBusy(false); setLeaving(false); }
   };
 
   // Joining another household with the code someone gave you; this device then switches to it.
@@ -84,6 +94,17 @@ export function AccountSettings() {
           </label>
         )}
       </section>
+
+      {!owner && (
+        <section className="card-form">
+          <h3>Leave {app.boot.settings.householdName}</h3>
+          <p className="muted small">You'll stop seeing this household's calendar. To come back you'd need a new invite.</p>
+          <div className="row">
+            <ConfirmDelete confirming={leaving} onConfirming={setLeaving} label="Leave this household" busy={busy}
+              onDelete={() => void leave()} question={`Leave ${app.boot.settings.householdName}?`} />
+          </div>
+        </section>
+      )}
 
       <section className="card-form">
         <h3>Join another household</h3>
