@@ -5,6 +5,7 @@ import { api, type CalendarEvent, type ImportInfo, type Problem, type Proposal }
 import { apiChat } from '../assistant/apiChat';
 import { errorText, useApp } from '../state';
 import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
+import { describeRule } from '../recurrence';
 import { MemberChips } from './Chips';
 import { Sheet } from './Sheet';
 import './ProposalCard.css';
@@ -46,7 +47,7 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
   const place = d.placeId ? app.boot.places.find((p) => p.id === d.placeId)?.name : d.address;
   return (
     <div className="draft">
-      <div><b>{shortDate(d.start)}</b> {d.allDay ? range(d.start, d.end, true) : range(d.start, d.end)}{d.recurrence && <span className="muted"> · repeats {d.recurrence}</span>}</div>
+      <div><b>{shortDate(d.start)}</b> {d.allDay ? range(d.start, d.end, true) : range(d.start, d.end)}{d.recurrence && <span className="muted" title={d.recurrence}> · {describeRule(d.recurrence)}</span>}</div>
       <div className="draft-meta">
         <MemberChips ids={d.members} uncertain={uncertain} label />
         {place && <span className="loc"><MapPin aria-hidden /> {place}</span>}
@@ -85,6 +86,7 @@ function ChangeDetails({ p }: { p: Proposal }) {
     if (k === 'members' && Array.isArray(v)) return v.map((id) => app.member(String(id))?.name ?? id).join(', ');
     if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v.join(', ') || '—';
     if ((k === 'start' || k === 'end') && typeof v === 'string') return `${shortDate(v)} ${timeStr(parse(v))}`;
+    if (k === 'recurrence' && typeof v === 'string') return describeRule(v);
     if (k === 'placeId') return app.boot.places.find((x) => x.id === v)?.name ?? String(v);
     if (k === 'driverOut' || k === 'driverBack') return app.member(String(v))?.name ?? String(v);
     return typeof v === 'object' ? JSON.stringify(v) : String(v);
