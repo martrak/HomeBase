@@ -19,7 +19,9 @@ export type ChatItem =
   | { kind: 'tool'; id?: string; name: string; input: string; isError?: boolean; done: boolean }
   /** Proposals a propose_* call made, shown as cards in the chat (summaries cover until the list loads). */
   | { kind: 'proposals'; items: { id: string; summary: string }[] }
-  | { kind: 'error'; text: string };
+  | { kind: 'error'; text: string }
+  /** The assistant ended the conversation here: what comes after is a fresh chat for Claude. */
+  | { kind: 'end' };
 
 /** `cost` is the estimated US$ spent on this conversation; `configured` is false when the server has no Claude key. */
 export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; configured: boolean }
@@ -35,7 +37,7 @@ type TurnEvent =
   | { type: 'tool'; turnId: number; id: string; name: string; input: string; state: 'start' | 'done'; isError?: boolean }
   | { type: 'proposals'; turnId: number; items: { id: string; summary: string }[] }
   | { type: 'ui'; turnId: number; command: UiCommand }
-  | { type: 'done'; turnId: number; status: string; error?: string | null; cost: number; conversationCost: number };
+  | { type: 'done'; turnId: number; status: string; error?: string | null; cost: number; conversationCost: number; ended?: boolean };
 
 const EVENT_TYPES = ['turn', 'text', 'tool', 'proposals', 'ui', 'done'];
 
@@ -86,8 +88,16 @@ export const apiChat = {
   /** A [Homebase] note from the app, e.g. a review result. Only sent when a conversation is under way. */
   notify(text: string) {
     if (state.items.length === 0 && queue.length === 0) return;
+    if (state.items[state.items.length - 1]?.kind === 'end' && queue.length === 0) return; // the conversation was ended
     queue.push({ text, files: [], notice: true, display: { kind: 'notice', text } });
     void drain();
+  },
+  /** The × on the end-of-conversation divider: keep going in the same chat. */
+  async keepGoing() {
+    const items = state.items;
+    if (items[items.length - 1]?.kind !== 'end') return;
+    set({ items: items.slice(0, -1) });
+    try { await api.continueConversation(); } catch (e) { push({ kind: 'error', text: describe(e) }); }
   },
   stop() {
     queue.length = 0;
@@ -175,6 +185,7 @@ function onEvent(e: TurnEvent) {
     case 'done': {
       const items = state.items.map((it) => (it.kind === 'tool' && !it.done ? { ...it, done: true, isError: true } : it));
       if (e.status !== 'done') items.push({ kind: 'error', text: e.error ?? 'Stopped.' });
+      if (e.ended) items.push({ kind: 'end' });
       running = null;
       mine.delete(e.turnId);
       set({ items, busy: false, cost: e.conversationCost });

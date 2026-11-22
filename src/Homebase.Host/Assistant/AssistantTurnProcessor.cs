@@ -88,11 +88,15 @@ public sealed class AssistantTurnProcessor(
                 error = turn.Error,
                 cost = turn.CostUsd,
                 conversationCost = conversation.CostUsd,
+                ended = Ended,
             });
             log.LogInformation("Turn finished: TurnId={TurnId} Status={Status} Rounds={Rounds} CostUsd={CostUsd} Ms={Ms}",
                 [turn.TurnId, turn.Status, rounds, turn.CostUsd, timer.ElapsedMilliseconds]);
         }
     }
+
+    /// <summary>Whether the turn ended the conversation (end_conversation), for the done event.</summary>
+    private bool Ended { get; set; }
 
     private void Finish(AssistantTurn turn, TurnStatus status, string? error)
     {
@@ -111,6 +115,7 @@ public sealed class AssistantTurnProcessor(
         var tools = await ToolsAsync();
         var system = $"{SystemPrompt.Text}\n{await WhoIsWritingAsync(ct)}";
         var jsonRetries = 0;
+        var ended = false;
 
         for (var round = 0; round < options.MaxRounds; round++)
         {
@@ -146,7 +151,12 @@ public sealed class AssistantTurnProcessor(
             await db.SaveChangesAsync(CancellationToken.None);
 
             if (reply.StopReason == "pause_turn") continue;
-            if (uses.Count == 0) return (TurnStatus.Done, null);
+            if (uses.Count == 0)
+            {
+                // end_conversation came with other tools, so Claude had one more round: the divider follows it.
+                if (ended) { Save(turn, ++seq, MessageKind.End, new JsonObject()); await db.SaveChangesAsync(CancellationToken.None); Ended = true; }
+                return (TurnStatus.Done, null);
+            }
 
             // Run every tool the reply asked for, then answer them all in one user message.
             var results = new JsonArray();
@@ -158,7 +168,10 @@ public sealed class AssistantTurnProcessor(
                 var input = use["input"]?.ToJsonString() ?? "{}";
                 await events.PublishAsync("tool", new { turnId = turn.TurnId, id, name, input, state = "start" });
                 var started = Stopwatch.GetTimestamp();
-                var (text, isError, ui) = await CallToolAsync(name, use["input"]);
+                var (text, isError, ui) = name == Conversations.EndTool
+                    ? ("Ended. The chat shows a divider; the user's next message starts a fresh conversation.", false, (JsonObject?)null)
+                    : await CallToolAsync(name, use["input"]);
+                if (name == Conversations.EndTool) ended = true;
                 log.LogInformation("Tool call: TurnId={TurnId} Tool={Tool} IsError={IsError} Ms={Ms}", [turn.TurnId, name, isError, Stopwatch.GetElapsedTime(started).TotalMilliseconds]);
                 await events.PublishAsync("tool", new { turnId = turn.TurnId, id, name, input, state = "done", isError });
                 if (ui is not null) await events.PublishAsync("ui", new { turnId = turn.TurnId, command = ui });
@@ -177,6 +190,14 @@ public sealed class AssistantTurnProcessor(
             }
             history.Add(new JsonObject { ["role"] = "user", ["content"] = results.DeepClone() });
             Save(turn, ++seq, MessageKind.ToolResults, new JsonObject { ["results"] = results, ["proposals"] = proposals });
+            // Ending is the last thing Claude does: no round to answer the tool result. The divider follows the turn.
+            if (ended && uses.All(u => u["name"]!.GetValue<string>() == Conversations.EndTool))
+            {
+                Save(turn, ++seq, MessageKind.End, new JsonObject());
+                await db.SaveChangesAsync(CancellationToken.None);
+                Ended = true;
+                return (TurnStatus.Done, null);
+            }
             await db.SaveChangesAsync(CancellationToken.None);
         }
         return (TurnStatus.Stopped, $"Stopped after {options.MaxRounds} tool rounds.");
@@ -283,6 +304,12 @@ public sealed class AssistantTurnProcessor(
                 ["description"] = t.Description,
                 ["input_schema"] = t.InputSchema.DeepClone(),
                 ["eager_input_streaming"] = true,
+            })))
+            .Append(Tool.FromRawUnchecked(Conversations.ToRaw(new JsonObject
+            {
+                ["name"] = Conversations.EndTool,
+                ["description"] = Conversations.EndToolDescription,
+                ["input_schema"] = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
             })))
             .ToList();
     }

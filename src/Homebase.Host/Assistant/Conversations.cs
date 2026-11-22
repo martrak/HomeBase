@@ -34,6 +34,14 @@ public static class Conversations
 
     public static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Json.Web);
 
+    /// <summary>The assistant's tool for closing a finished matter; handled by the turn processor, not the calendar.</summary>
+    public const string EndTool = "end_conversation";
+    public const string EndToolDescription =
+        "End this conversation when the matter is finished: everything the user asked for is proposed or answered, nothing is waiting " +
+        "for review, no follow_up question is open, and the user has nothing more to add. The chat shows a divider and the user's next " +
+        "message starts a fresh conversation (you won't see this one). Call it on its own after your closing line; say nothing after it. " +
+        "The user can remove the divider to keep going.";
+
     /// <summary>
     /// The request's messages, oldest first. A failed turn is left out whole (a refusal or an error can't be
     /// continued); a stopped one keeps what completed, and an assistant message whose tool calls never got results
@@ -46,6 +54,8 @@ public static class Conversations
         foreach (var group in messages.OrderBy(m => m.Seq).GroupBy(m => m.TurnId))
         {
             var turnId = group.Key;
+            // The conversation was ended here: what follows is a fresh chat.
+            if (group.Any(m => m.Kind == MessageKind.End)) { history.Clear(); continue; }
             if (turnId is { } t && t != currentTurnId && turns.TryGetValue(t, out var status) && status == TurnStatus.Failed) continue;
             var part = new List<JsonObject>();
             foreach (var m in group)
@@ -229,6 +239,9 @@ public static class Conversations
                         break;
                     case MessageKind.Notice:
                         items.Add(new JsonObject { ["kind"] = "notice", ["text"] = JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!.Text });
+                        break;
+                    case MessageKind.End:
+                        items.Add(new JsonObject { ["kind"] = "end" });
                         break;
                     case MessageKind.Assistant:
                         foreach (var block in JsonNode.Parse(m.ContentJson)!["content"]!.AsArray())

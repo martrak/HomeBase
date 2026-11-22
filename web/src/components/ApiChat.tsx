@@ -1,7 +1,7 @@
-import { Check, LoaderCircle, Paperclip, TriangleAlert } from 'lucide-react';
+import { Check, LoaderCircle, Paperclip, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { Proposal } from '../api';
-import { useChat, type ChatItem } from '../assistant/apiChat';
+import { apiChat, useChat, type ChatItem } from '../assistant/apiChat';
 import { ProposalCard, statusLabel, useReview, type Review } from './ProposalCard';
 import './ApiChat.css';
 
@@ -36,8 +36,9 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const { items, busy } = useChat();
   const { busy: reviewing, review } = useReview();
   const byId = new Map(proposals.map((p) => [p.id, p]));
-  // Every proposal made in this conversation, oldest first; they're pinned above the messages.
-  const made = [...new Map(items.flatMap((it) => (it.kind === 'proposals' ? it.items : [])).map((m) => [m.id, m])).values()];
+  // Every proposal made since the conversation last ended, oldest first; they're pinned above the messages.
+  const lastEnd = items.map((it) => it.kind).lastIndexOf('end');
+  const made = [...new Map(items.slice(lastEnd + 1).flatMap((it) => (it.kind === 'proposals' ? it.items : [])).map((m) => [m.id, m])).values()];
   const box = useRef<HTMLDivElement>(null);
   /** Follow new text only while the reader is at the bottom, so scrolling up during a reply sticks. */
   const atBottom = useRef(true);
@@ -61,15 +62,26 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
             Anything Claude wants to change goes to Review first.
           </p>
         )}
-        {items.map((it, i) => <Item key={i} item={it} />)}
+        {items.map((it, i) => <Item key={i} item={it} last={i === items.length - 1} />)}
         {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
       </div>
     </div>
   );
 }
 
-function Item({ item }: { item: ChatItem }) {
+function Item({ item, last }: { item: ChatItem; last: boolean }) {
   switch (item.kind) {
+    case 'end':
+      return (
+        <div className="chat-end" role="separator" aria-label="End of conversation">
+          <span className="chat-end-label">{last ? 'End of conversation · your next message starts a new chat' : 'New chat'}</span>
+          {last && (
+            <button className="chat-end-x" title="Keep this conversation going" aria-label="Keep this conversation going" onClick={() => void apiChat.keepGoing()}>
+              <X aria-hidden />
+            </button>
+          )}
+        </div>
+      );
     case 'user':
       return (
         <div className="msg user">
@@ -82,6 +94,7 @@ function Item({ item }: { item: ChatItem }) {
     case 'assistant':
       return <div className="msg from-claude"><div className="msg-text">{item.text}</div></div>;
     case 'tool':
+      if (item.name === 'end_conversation') return null; // shown as the divider
       return (
         <div className={`tool-chip ${item.done ? '' : 'running'} ${item.isError ? 'bad' : ''}`} title={item.input}>
           {item.done ? (item.isError ? <TriangleAlert aria-hidden /> : <Check aria-hidden />) : <LoaderCircle className="spin" aria-hidden />} {toolLabel(item.name)}

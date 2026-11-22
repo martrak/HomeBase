@@ -275,4 +275,40 @@ public sealed class AssistantTests : IDisposable
         var items = (await CurrentAsync(user, home))["items"]!.AsArray();
         Assert.DoesNotContain(items, i => i!["text"]?.GetValue<string>()?.Contains("date has changed") == true);
     }
+    [Fact]
+    public async Task Ending_a_conversation_starts_a_fresh_chat_unless_the_user_keeps_going()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = _ => FakeClaude.Text("OK.");
+        await RunAsync(user, home, await SendAsync(user, home, "Add the dentist"));
+
+        // Claude closes the matter: no extra round to answer the tool, and the turn reports it.
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = _ => FakeClaude.Tools(("end_conversation", new JsonObject()));
+        var (ended, events) = await RunAsync(user, home, await SendAsync(user, home, "Thanks, that's all"));
+        Assert.Equal(TurnStatus.Done, ended.Status);
+        Assert.Single(_pg.Claude.Requests);
+        Assert.True(events.Single(e => e.Type == "done").Data["ended"]!.GetValue<bool>());
+        Assert.Equal("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
+
+        // A note from the app doesn't reopen it.
+        await using (var scope = _pg.As(user, home))
+            Assert.Null(await Assistant(scope).StartAsync(new TurnRequest("[Homebase] Accepted 1.", null, Notice: true), default));
+
+        // The × keeps it going: the next message carries the whole conversation.
+        await using (var scope = _pg.As(user, home)) await Assistant(scope).ContinueAsync(default);
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = _ => FakeClaude.Tools(("end_conversation", new JsonObject()));
+        await RunAsync(user, home, await SendAsync(user, home, "Oh, one more thing"));
+        Assert.True(_pg.Claude.Requests[0].Messages.Count > 1);
+
+        // Ended again and not kept going: the next message is a fresh chat, with the old one still in the pane.
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = _ => FakeClaude.Text("Hi.");
+        await RunAsync(user, home, await SendAsync(user, home, "New thing"));
+        Assert.Single(_pg.Claude.Requests[0].Messages);
+        var kinds = (await CurrentAsync(user, home))["items"]!.AsArray().Select(i => i!["kind"]!.GetValue<string>()).ToList();
+        Assert.Equal("end", kinds[^3]);
+        Assert.Equal(new[] { "user", "assistant" }, kinds[^2..]);
+    }
 }

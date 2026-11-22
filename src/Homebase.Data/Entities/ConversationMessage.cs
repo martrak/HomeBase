@@ -13,6 +13,11 @@ public enum MessageKind
     Assistant,
     /// <summary>The tool results answering the assistant message before it, plus each call's outcome for the pane.</summary>
     ToolResults,
+    /// <summary>
+    /// The assistant ended the conversation (end_conversation): the pane shows a divider, and the next message starts
+    /// a fresh chat for Claude (nothing before it is sent). <c>{}</c>. Removed if the user chooses to keep going.
+    /// </summary>
+    End,
 }
 
 /// <summary>One message of a conversation, in order (<see cref="Seq"/>).</summary>

@@ -173,6 +173,8 @@ export const api = {
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),
   newChat: () => request<void>('POST', '/api/assistant/conversations/new'),
+  /** Removes the end-of-conversation divider, so the next message carries on the same chat. */
+  continueConversation: () => request<void>('POST', '/api/assistant/conversations/current/continue'),
 
   /**
    * Uploads one attachment: asks for an upload URL, PUTs the file straight to it (the file store; S3 in the cloud),

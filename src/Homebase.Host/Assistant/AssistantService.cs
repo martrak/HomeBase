@@ -51,6 +51,8 @@ public sealed class AssistantService(
         var conversation = await db.Conversations.Where(c => c.UserId == userId && c.ClosedAtUtc == null)
             .OrderByDescending(c => c.ConversationId).FirstOrDefaultAsync(ct);
         if (request.Notice && conversation is null) return null;
+        // A note from the app doesn't reopen a conversation the assistant ended (it would start a new chat on its own).
+        if (request.Notice && await LastKindAsync(conversation!.ConversationId, ct) == MessageKind.End) return null;
 
         if (await db.AssistantTurns.AnyAsync(t => t.UserId == userId && (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running), ct))
             throw new ApiException(409, "The assistant is still answering your last message.");
@@ -150,6 +152,25 @@ public sealed class AssistantService(
             runningTurnId = running,
             configured = options.Configured,
         };
+    }
+
+    private Task<MessageKind?> LastKindAsync(long conversationId, CancellationToken ct) =>
+        db.ConversationMessages.Where(m => m.ConversationId == conversationId).OrderByDescending(m => m.Seq)
+            .Select(m => (MessageKind?)m.Kind).FirstOrDefaultAsync(ct);
+
+    /// <summary>The × on the end-of-conversation divider: removes it, so the next message carries on the same chat.
+    /// Only while it's still the last thing in the conversation.</summary>
+    public async Task ContinueAsync(CancellationToken ct)
+    {
+        var userId = UserId;
+        var conversation = await db.Conversations.Where(c => c.UserId == userId && c.ClosedAtUtc == null)
+            .OrderByDescending(c => c.ConversationId).FirstOrDefaultAsync(ct);
+        if (conversation is null) return;
+        var last = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId)
+            .OrderByDescending(m => m.Seq).FirstOrDefaultAsync(ct);
+        if (last?.Kind != MessageKind.End) return;
+        db.ConversationMessages.Remove(last);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>"New chat": closes the open conversation (stopping its turn, if one is running).</summary>
