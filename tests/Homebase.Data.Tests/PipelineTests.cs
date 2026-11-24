@@ -193,6 +193,40 @@ public sealed class PipelineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Saving_an_event_with_a_field_emptied_clears_it()
+    {
+        var token = TokenFor(await NewUserAsync());
+        async Task<JsonObject> SendAsync(HttpMethod method, string url, object body)
+        {
+            var req = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.Add("Origin", Origin);
+            var res = await _http.SendAsync(req);
+            Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+            return (await res.Content.ReadFromJsonAsync<JsonObject>())!;
+        }
+        var mia = (await SendAsync(HttpMethod.Post, "/api/members", new { name = "Mia", role = "child" }))["id"]!.GetValue<string>();
+        var created = await SendAsync(HttpMethod.Post, "/api/events", new
+        {
+            title = "Party", members = new[] { mia }, start = "2026-12-05T14:00:00", end = "2026-12-05T16:00:00",
+            notes = "Bring a gift", followUp = "What time does it end?", travelIn = 15,
+        });
+        var id = created["id"]!.GetValue<string>();
+
+        // What the event sheet sends after "Mark answered" and emptying the notes and travel: nulls.
+        await SendAsync(HttpMethod.Put, $"/api/occurrences/{id}", new
+        {
+            title = "Party", members = new[] { mia }, start = "2026-12-05T14:00:00", end = "2026-12-05T16:00:00",
+            notes = (string?)null, followUp = (string?)null, travelIn = (int?)null,
+        });
+        var saved = await (await _http.SendAsync(Get($"/api/events/{id}", token))).Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("Party", saved!["title"]!.GetValue<string>());
+        Assert.Null(saved["followUp"]);
+        Assert.Null(saved["notes"]);
+        Assert.Null(saved["travelIn"]);
+    }
+
+    [Fact]
     public async Task Free_time_searches_at_most_a_year_and_the_old_file_route_is_gone()
     {
         var token = TokenFor(await NewUserAsync());

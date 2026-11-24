@@ -303,8 +303,10 @@ public sealed partial class WebApi
         app.MapPost("/api/events", async (HttpContext ctx, CancellationToken _) => Ok(_store.CreateEvent(await ReadJson<CalendarEvent>(ctx), Actor.User)));
         app.MapPut("/api/occurrences/{id}", async (HttpContext ctx, string id, string? scope) =>
         {
-            var body = await ReadJson<CalendarEvent>(ctx);
-            var patch = JsonSerializer.SerializeToNode(body, Json.Web)!.AsObject();
+            // The body as sent, not re-serialized: Json.Web leaves out nulls, and a null here clears the field
+            // (notes, a driver, "Mark answered" on a follow-up). Deserializing it first checks its shape.
+            var patch = await ReadJson<JsonObject>(ctx);
+            _ = patch.Deserialize<CalendarEvent>(Json.Web) ?? throw new ApiException(400, "Empty body.");
             var (eventId, occStart) = Occurrence.ParseId(id);
             var current = _store.GetEvent(eventId) ?? throw new ApiException(404, "Unknown event.");
             scope ??= "occurrence";
