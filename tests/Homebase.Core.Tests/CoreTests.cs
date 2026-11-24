@@ -691,6 +691,55 @@ public class HolidayTests
     }
 
     [Fact]
+    public void A_couple_of_hours_of_pto_covers_the_kids_then()
+    {
+        using var h = new Household(); // Steve and Anna work 9-17
+        h.School();
+        Assert.Single(h.Day(Household.Monday).CareGaps()); // from when they're home from school
+        h.Add("Steve standup", ["steve"], Household.Monday.AddHours(15.5), Household.Monday.AddHours(16), e => { e.Recurrence = "FREQ=WEEKLY;BYDAY=MO"; e.Category = "work"; });
+        h.Add("Steve review", ["steve"], Household.Monday.AddHours(10), Household.Monday.AddHours(11), e => { e.Recurrence = "FREQ=WEEKLY;BYDAY=MO"; e.Category = "work"; });
+
+        h.Store.SaveHoliday(new Holiday { Name = "Steve PTO", Start = Mon, End = Mon, Off = ["steve"], StartTime = new(15, 0), EndTime = new(17, 0) }, Actor.User);
+        var planner = h.Day(Household.Monday);
+        Assert.Empty(planner.CareGaps());
+        // Work hours before the PTO still count; the meeting in the window is skipped, the morning one isn't.
+        Assert.Contains(planner.Busy("steve"), b => b.Start == Household.Monday.AddHours(9) && b.End == Household.Monday.AddHours(15));
+        Assert.DoesNotContain(planner.Busy("steve"), b => b.Overlaps(new Span(Household.Monday.AddHours(15), Household.Monday.AddHours(17))));
+        Assert.Contains(planner.Timeline("steve"), t => t.Occurrence.Event.Title == "Steve review");
+        Assert.DoesNotContain(planner.Timeline("steve"), t => t.Occurrence.Event.Title == "Steve standup");
+        // School isn't affected: Steve's off, not the kids.
+        Assert.Contains(planner.Timeline("mia"), t => t.Occurrence.Event.Title == "School");
+
+        // Too short a window leaves the rest of the gap.
+        h.Store.SaveHoliday(new Holiday { Id = h.Store.Holidays[0].Id, Name = "Steve PTO", Start = Mon, Off = ["steve"], StartTime = new(15, 0), EndTime = new(16, 0) }, Actor.User);
+        Assert.Equal(Household.Monday.AddHours(16), Assert.Single(h.Day(Household.Monday).CareGaps()).Start);
+
+        Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, End = Mon.AddDays(1), Off = ["steve"], StartTime = new(15, 0), EndTime = new(17, 0) }, Actor.User));
+        Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, Off = ["steve"], StartTime = new(17, 0), EndTime = new(15, 0) }, Actor.User));
+        Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, Off = ["steve"], StartTime = new(15, 0) }, Actor.User));
+    }
+
+    [Fact]
+    public void Assistant_proposes_a_few_hours_of_pto()
+    {
+        using var h = new Household();
+        h.School();
+        var p = h.Call("propose_holiday", """{"name":"Steve PTO","start":"2026-11-18","only_off":["Steve"],"start_time":"15:00","end_time":"17:00"}""")["proposals"]![0]!;
+        Assert.Equal("Holiday: Steve PTO, Wed 18 Nov 3–5pm (off: Steve)", p["summary"]!.ToString());
+        Assert.Contains(p["fixes"]!.AsArray(), x => x!["kind"]!.ToString() == "care_gap");
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        var pto = Assert.Single(h.Store.Holidays);
+        Assert.Equal(new TimeOnly(15, 0), pto.StartTime);
+        Assert.Equal("15:00", h.Call("list_holidays")["holidays"]![0]!["start_time"]!.ToString());
+
+        // A change that doesn't mention times keeps them; a range of days drops them.
+        var renamed = h.Call("propose_holiday", $$$"""{"holiday_id":"{{{pto.Id}}}","name":"Steve covering pickup","start":"2026-11-18"}""")["proposals"]![0]!;
+        Assert.Contains("3–5pm", renamed["summary"]!.ToString());
+        Assert.Throws<StoreException>(() => h.Call("propose_holiday", """{"name":"x","start":"2026-11-18","end":"2026-11-19","only_off":["Steve"],"start_time":"15:00","end_time":"17:00"}"""));
+        Assert.Throws<StoreException>(() => h.Call("propose_holiday", """{"name":"x","start":"2026-11-18","only_off":["Steve"],"start_time":"15:00"}"""));
+    }
+
+    [Fact]
     public void Holidays_can_be_undone()
     {
         using var h = new Household();

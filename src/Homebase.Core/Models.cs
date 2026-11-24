@@ -106,9 +106,9 @@ public sealed class AcceptedGap
 }
 
 /// <summary>
-/// A holiday or day off, over one or more whole days. Members in <see cref="Off"/> are off: their work hours
-/// don't apply, and children skip their repeating supervised events (school, clubs). Anyone not listed carries
-/// on as normal.
+/// A holiday or day off, over one or more whole days, or part of one day (<see cref="StartTime"/>–<see cref="EndTime"/>,
+/// e.g. two hours of PTO to cover childcare). Members in <see cref="Off"/> are off: their work hours don't apply
+/// then, and children skip their repeating supervised events (school, clubs). Anyone not listed carries on as normal.
 /// </summary>
 public sealed class Holiday
 {
@@ -118,8 +118,29 @@ public sealed class Holiday
     /// <summary>Last day off, inclusive.</summary>
     public DateOnly End { get; set; }
     public List<string> Off { get; set; } = [];
+    /// <summary>Part of a day off: from this time on the (single) day. Null with <see cref="EndTime"/> for whole days.</summary>
+    public TimeOnly? StartTime { get; set; }
+    public TimeOnly? EndTime { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsPartial => StartTime is not null && EndTime is not null;
 
     public bool Covers(DateTime day) => DateOnly.FromDateTime(day) >= Start && DateOnly.FromDateTime(day) <= End;
+
+    /// <summary>"Tue 17 Nov", "Tue 17 Nov-Wed 18 Nov" or, for part of a day, "Tue 17 Nov 3–5pm".</summary>
+    public string WhenText()
+    {
+        if (IsPartial) { var d = Start.ToDateTime(TimeOnly.MinValue); return TimeText.DayRange(d + StartTime!.Value.ToTimeSpan(), d + EndTime!.Value.ToTimeSpan()); }
+        return Start == End ? $"{Start:ddd d MMM}" : $"{Start:ddd d MMM}-{End:ddd d MMM}";
+    }
+
+    /// <summary>The time off on this day: the whole day, or the part-day window. Null when the day isn't covered.</summary>
+    public (DateTime Start, DateTime End)? WindowOn(DateTime day)
+    {
+        if (!Covers(day)) return null;
+        var d = day.Date;
+        return IsPartial ? (d + StartTime!.Value.ToTimeSpan(), d + EndTime!.Value.ToTimeSpan()) : (d, d.AddDays(1));
+    }
 }
 
 /// <summary>

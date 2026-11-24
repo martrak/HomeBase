@@ -207,7 +207,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             }, "changes"), ProposeSettings),
         new("list_holidays", "Holidays and days off in a range (default: the next year), with who is off.",
             Obj(Range()), ListHolidays),
-        new("propose_holiday", "Propose a holiday or day off (one day or a range), or change one (pass holiday_id). Every adult and child is off unless listed in not_off: adults who are off have no work hours and skip their repeating work-category events (standing meetings), children who are off skip their repeating supervised events (school, clubs). List in not_off only the people the user said carry on as normal (a parent who still works). For a personal day off (Steve's PTO, a sick day) use only_off instead: just those people are off. A new holiday needs exactly one of them (not_off: [] when everyone is off). When changing a holiday, omit both to keep who is off as it is. Comes back with the care and ride gaps it creates or fixes (e.g. kids off school while both parents work).",
+        new("propose_holiday", "Propose a holiday or day off (one day or a range), or change one (pass holiday_id). Every adult and child is off unless listed in not_off: adults who are off have no work hours and skip their repeating work-category events (standing meetings), children who are off skip their repeating supervised events (school, clubs). List in not_off only the people the user said carry on as normal (a parent who still works). For a personal day off (Steve's PTO, a sick day) use only_off instead: just those people are off. For part of one day (a couple of hours of PTO to cover childcare, leaving work early for pick-up) give start_time and end_time: the people off have no work hours and skip repeating work events only in that window. A new holiday needs exactly one of them (not_off: [] when everyone is off). When changing a holiday, omit both to keep who is off as it is. Comes back with the care and ride gaps it creates or fixes (e.g. kids off school while both parents work).",
             Obj(new JsonObject
             {
                 ["holiday_id"] = Str("To change an existing holiday"),
@@ -216,6 +216,8 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["end"] = Str("Last day off, YYYY-MM-DD (default: same as start)"),
                 ["not_off"] = StrArr("Exceptions: members who are NOT off and carry on as normal (IDs, names or aliases; groups listed out). [] when everyone is off."),
                 ["only_off"] = StrArr("A personal day off: only these members are off, everyone else carries on as normal (IDs, names or aliases)."),
+                ["start_time"] = Str("Part of a day off: when the time off starts, HH:MM (with end_time; start and end on the same day). Omit both for whole days."),
+                ["end_time"] = Str("Part of a day off: when the time off ends, HH:MM"),
             }, "name", "start"), ProposeHoliday),
         new("propose_delete_holiday", "Propose removing a holiday.",
             Obj(new JsonObject { ["holiday_id"] = Str("Holiday ID") }, "holiday_id"), a => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.DeleteHoliday, TargetId = S(a, "holiday_id") }]))),
@@ -840,6 +842,8 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         ["end"] = h.End.ToString("yyyy-MM-dd"),
         ["off"] = new JsonArray(h.Off.Select(id => (JsonNode)id).ToArray()),
         ["not_off"] = new JsonArray(store.Members.Where(m => m.Role is Role.Adult or Role.Child && !h.Off.Contains(m.Id)).Select(m => (JsonNode)m.Id).ToArray()),
+        ["start_time"] = h.StartTime?.ToString("HH:mm"),
+        ["end_time"] = h.EndTime?.ToString("HH:mm"),
     };
 
     private string ListHolidays(JsonObject a)
@@ -875,13 +879,24 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             var notOff = Reader.ResolveMembers(a["not_off"]);
             off = family.Where(m => !notOff.Contains(m)).ToList();
         }
+        // Times: given ones win; a change that gives neither keeps the existing ones (unless it now spans days).
+        TimeOnly? startTime = null, endTime = null;
+        if (a["start_time"] is not null || a["end_time"] is not null)
+        {
+            startTime = TimeOnly.Parse(Clock(a["start_time"], "start_time"), System.Globalization.CultureInfo.InvariantCulture);
+            endTime = TimeOnly.Parse(Clock(a["end_time"], "end_time"), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var end = S(a, "end") is { } e ? Day(e, "end") : start;
+        if (startTime is null && existing is { IsPartial: true } && end == start) (startTime, endTime) = (existing.StartTime, existing.EndTime);
         var h = new Holiday
         {
             Id = id ?? "",
             Name = S(a, "name") ?? "",
             Start = start,
-            End = S(a, "end") is { } e ? Day(e, "end") : start,
+            End = end,
             Off = off,
+            StartTime = startTime,
+            EndTime = endTime,
         };
         return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Holiday, Holiday = h }]));
     }

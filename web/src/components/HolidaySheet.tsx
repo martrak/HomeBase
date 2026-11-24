@@ -8,7 +8,8 @@ import './HolidaySheet.css';
 /**
  * Add or edit a holiday / day off. Everyone in the family starts ticked as off; untick anyone who isn't
  * (e.g. a parent who still works). Kids who are off skip school and other repeating supervised events;
- * adults who are off have no work hours and skip their repeating work meetings that day.
+ * adults who are off have no work hours and skip their repeating work meetings that day. "Part of the day" turns it
+ * into a few hours off (e.g. two hours of PTO to cover childcare): only that window is taken out of the day.
  */
 export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; onClose: () => void }) {
   const app = useApp();
@@ -19,6 +20,9 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
   const [start, setStart] = useState(holiday.start ?? '');
   const [end, setEnd] = useState(holiday.end ?? holiday.start ?? '');
   const [off, setOff] = useState<string[]>(holiday.off ?? family.map((m) => m.id));
+  const [partial, setPartial] = useState(!!(holiday.startTime && holiday.endTime));
+  const [startTime, setStartTime] = useState(holiday.startTime?.slice(0, 5) ?? '15:00');
+  const [endTime, setEndTime] = useState(holiday.endTime?.slice(0, 5) ?? '17:00');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -29,7 +33,8 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
     setBusy(true);
     setError(null);
     try {
-      await api.saveHoliday({ id: holiday.id ?? '', name, start, end: end || start, off });
+      const times = partial ? { startTime: `${startTime}:00`, endTime: `${endTime}:00` } : { startTime: null, endTime: null };
+      await api.saveHoliday({ id: holiday.id ?? '', name, start, end: partial ? start : end || start, off, ...times });
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -51,9 +56,10 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
   const offKids = kids.filter((k) => off.includes(k));
   const offAdults = adults.filter((a) => off.includes(a));
   const notOff = adults.filter((a) => !off.includes(a));
+  const then = partial ? ' then' : '';
   const summary = [
-    offKids.length ? `${names(app, offKids)} skip school and other repeating supervised events.` : 'No kids are off: school runs as normal.',
-    offAdults.length ? `${names(app, offAdults)} skip work hours and repeating work meetings.` : 'No adults are off.',
+    offKids.length ? `${names(app, offKids)} skip school and other repeating supervised events${then}.` : 'No kids are off: school runs as normal.',
+    offAdults.length ? `${names(app, offAdults)} skip work hours and repeating work meetings${then}.` : 'No adults are off.',
     ...(notOff.length ? [`Not off: ${names(app, notOff)}. Their day carries on as usual.`] : []),
   ];
 
@@ -67,8 +73,13 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
       <input className="title-input" autoFocus={isNew && !name} placeholder="Name, e.g. Thanksgiving or Teacher work day" value={name} onChange={(e) => setName(e.target.value)} required />
       <div className="row wrap">
         <label>First day<input type="date" value={start} onChange={(e) => { const d = e.target.value; setStart(d); if (!end || end < d) setEnd(d); }} required /></label>
-        <label>Last day<input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>
+        {!partial && <label>Last day<input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>}
+        {partial && <>
+          <label>From<input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} required /></label>
+          <label>To<input type="time" value={endTime} min={startTime} onChange={(e) => setEndTime(e.target.value)} required /></label>
+        </>}
       </div>
+      <label className="check"><input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); if (e.target.checked) setEnd(start); }} /> Part of the day only (a few hours off)</label>
 
       <label className="field-label">Who's off</label>
       <MemberPicker members={family} value={off} onChange={setOff} />

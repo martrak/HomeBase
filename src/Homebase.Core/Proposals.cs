@@ -253,7 +253,7 @@ public sealed class ProposalService(CalendarStore store)
                     if (p.Holiday is null) throw new StoreException("Missing holiday.");
                     store.ValidateHoliday(p.Holiday);
                     var existing = string.IsNullOrEmpty(p.Holiday.Id) ? null : store.GetHoliday(p.Holiday.Id) ?? throw new StoreException($"Unknown holiday '{p.Holiday.Id}'.");
-                    var when = p.Holiday.Start == p.Holiday.End ? $"{p.Holiday.Start:ddd d MMM}" : $"{p.Holiday.Start:ddd d MMM}-{p.Holiday.End:ddd d MMM}";
+                    var when = p.Holiday.WhenText();
                     var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
                     var off = p.Holiday.Off.Count == 0 ? "nobody off" : "off: " + string.Join(", ", p.Holiday.Off.Select(id => members.GetValueOrDefault(id, id)));
                     p.Summary = $"{(existing is null ? "Holiday" : "Change holiday")}: {p.Holiday.Name}, {when} ({off})";

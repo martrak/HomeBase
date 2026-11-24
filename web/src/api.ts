@@ -63,8 +63,8 @@ export interface Ghost { proposalId: string; change: 'add' | 'remove'; occurrenc
 
 export interface Agenda { from: string; to: string; occurrences: Occ[]; ghosts: Ghost[]; problems: Problem[]; important: ImportantDate[]; holidays: Holiday[] }
 
-/** A holiday or day off. start/end are YYYY-MM-DD, end inclusive. */
-export interface Holiday { id: string; name: string; start: string; end: string; off: string[] }
+/** A holiday or day off. start/end are YYYY-MM-DD, end inclusive; startTime/endTime (HH:mm:ss) for part of one day. */
+export interface Holiday { id: string; name: string; start: string; end: string; off: string[]; startTime?: string | null; endTime?: string | null }
 
 export interface Today { now: string; today: Occ[]; important: ImportantDate[]; problems: Problem[] }
 

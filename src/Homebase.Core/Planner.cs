@@ -158,8 +158,20 @@ public sealed class Planner
 
     // ------------------------------------------------------------------ holidays
 
-    /// <summary>The holiday that has this member off on this day, if any.</summary>
+    /// <summary>The holiday that has this member off on this day (all of it or part of it), if any.</summary>
     public Holiday? OffOn(string memberId, DateTime day) => _holidays.FirstOrDefault(h => h.Covers(day) && h.Off.Contains(memberId));
+
+    /// <summary>
+    /// The member is off for this occurrence: a whole day off on the day it starts, or a part-day off (a couple of
+    /// hours of PTO) that overlaps it.
+    /// </summary>
+    private bool OffDuring(string memberId, Occurrence o) => _holidays.Any(h => h.Off.Contains(memberId)
+        && (h.IsPartial ? h.WindowOn(o.Start) is { } w && w.Start < o.End && o.Start < w.End : h.Covers(o.Start)));
+
+    /// <summary>The member's time off on this day: whole days, or part-day windows.</summary>
+    private List<Span> OffSpans(string memberId, DateTime day) => _holidays
+        .Where(h => h.Off.Contains(memberId)).Select(h => h.WindowOn(day)).OfType<(DateTime Start, DateTime End)>()
+        .Select(w => new Span(w.Start, w.End)).ToList();
 
     /// <summary>
     /// A child who is off skips their repeating supervised events (school, after-school club) that day; an adult
@@ -172,10 +184,10 @@ public sealed class Planner
     private static bool Repeats(Occurrence o) => o.Event.Recurrence is not null || o.Event.ParentId is not null;
 
     private bool SupervisedSkip(Occurrence o, string childId) =>
-        o.Event.Supervised && Repeats(o) && OffOn(childId, o.Start) is not null;
+        o.Event.Supervised && Repeats(o) && OffDuring(childId, o);
 
     private bool WorkSkip(Occurrence o, string adultId) =>
-        o.Event.Category == "work" && Repeats(o) && OffOn(adultId, o.Start) is not null;
+        o.Event.Category == "work" && Repeats(o) && OffDuring(adultId, o);
 
     private readonly Dictionary<string, bool> _rideNotNeeded = [];
 
@@ -322,9 +334,12 @@ public sealed class Planner
         if (m.WorkHours.Count == 0) yield break;
         for (var day = From.Date.AddDays(-1); day <= To.Date.AddDays(1); day = day.AddDays(1))
         {
-            if (OffOn(m.Id, day) is not null) continue; // a day off: no work hours
-            foreach (var w in m.WorkHours.Where(w => w.Days.Contains(day.DayOfWeek) && !(skipFromHome && w.FromHome)))
-                yield return new Span(day + w.Start.ToTimeSpan(), day + w.End.ToTimeSpan());
+            var spans = m.WorkHours.Where(w => w.Days.Contains(day.DayOfWeek) && !(skipFromHome && w.FromHome))
+                .Select(w => new Span(day + w.Start.ToTimeSpan(), day + w.End.ToTimeSpan()));
+            // Time off (a whole day, or a couple of hours of PTO) takes those hours out of the work day.
+            var off = OffSpans(m.Id, day);
+            foreach (var s in off.Count == 0 ? spans : Spans.Subtract(spans, off))
+                yield return s;
         }
     }
 

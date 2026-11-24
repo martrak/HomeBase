@@ -583,6 +583,12 @@ public sealed class CalendarStore
             if (h.End == default) h.End = h.Start;
             if (h.End < h.Start) throw new StoreException("A holiday must end on or after its first day.");
             if (h.End.DayNumber - h.Start.DayNumber > 120) throw new StoreException("A holiday can be at most 120 days long.");
+            if ((h.StartTime is null) != (h.EndTime is null)) throw new StoreException("Part of a day off needs both a start and an end time.");
+            if (h.IsPartial)
+            {
+                if (h.End != h.Start) throw new StoreException("Part of a day off is on one day: give the same first and last day.");
+                if (h.EndTime <= h.StartTime) throw new StoreException("Time off must end after it starts.");
+            }
             h.Off = h.Off.Distinct().ToList();
             foreach (var id in h.Off)
                 if (!_members.ContainsKey(id)) throw new StoreException($"Unknown member '{id}'.");
@@ -601,7 +607,7 @@ public sealed class CalendarStore
             saved = Json.Clone(holiday);
             _holidays[saved.Id] = saved;
             Put("holiday", saved.Id, saved);
-            var when = saved.Start == saved.End ? $"{saved.Start:ddd d MMM}" : $"{saved.Start:ddd d MMM}-{saved.End:ddd d MMM}";
+            var when = saved.WhenText();
             Log(actor, "holiday", saved.Id, isNew ? "create" : "update", isNew ? $"Added holiday {saved.Name}, {when}" : $"Updated holiday {saved.Name}, {when}", before, saved);
         }
         Raise("holiday");
