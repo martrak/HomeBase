@@ -38,7 +38,6 @@ export function AssistantPane() {
           <>
             <span className="muted small" title="Estimated cost of this conversation, from list prices">{formatCost(chat.cost)}</span>
             {chat.busy && <button className="btn ghost small" title="Stop the reply" aria-label="Stop the reply" onClick={() => apiChat.stop()}><Square className="fill" aria-hidden /></button>}
-            <button className="btn ghost small" title="Start a new conversation" disabled={chat.items.length === 0} onClick={() => void apiChat.reset()}>New chat</button>
           </>
         )}
       </nav>

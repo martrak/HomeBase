@@ -131,14 +131,6 @@ export const apiChat = {
     queue.length = 0;
     if (running !== null) api.cancelTurn(running).catch(() => {});
   },
-  async reset() {
-    generation++;
-    queue.length = 0;
-    running = null;
-    starting = false;
-    set({ items: [], busy: false, cost: 0, reply: null });
-    try { await api.newChat(); } catch (e) { push({ kind: 'error', text: describe(e) }); }
-  },
 };
 
 async function load() {
