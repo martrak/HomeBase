@@ -1,8 +1,8 @@
 import { createContext, useContext } from 'react';
-import type { Bootstrap, CalendarEvent, Member, Occ, Problem } from './api';
+import type { Bootstrap, CalendarEvent, ImportantDate, Member, Occ, Problem } from './api';
 
-/** What a prompt in the composer is about: one event occurrence, or a day (yyyy-mm-dd). */
-export type AskTarget = { kind: 'event'; occ: Occ } | { kind: 'day'; date: string };
+/** What a prompt in the composer is about: one event occurrence, a day (yyyy-mm-dd), or an important date coming up. */
+export type AskTarget = { kind: 'event'; occ: Occ } | { kind: 'day'; date: string } | { kind: 'date'; item: ImportantDate };
 
 export type UiCommand =
   | { type: 'show_date'; payload: { date: string } }
@@ -27,6 +27,8 @@ export interface AppContextValue {
   askAbout: (occ: Occ) => void;
   /** Same, about a whole day (yyyy-mm-dd). */
   askAboutDay: (date: string) => void;
+  /** Same, about an important date coming up (a birthday, a flagged event). */
+  askAboutDate: (item: ImportantDate) => void;
   /** What a prompt is being started about (consumed by the composer), with a nonce so repeats re-trigger. */
   asking: { about: AskTarget; nonce: number } | null;
   clearAsking: () => void;

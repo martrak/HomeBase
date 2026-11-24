@@ -578,12 +578,12 @@ public sealed class CalendarStore
     {
         lock (_gate)
         {
-            h.Name = h.Name.Trim();
+            if ((h.StartTime is null) != (h.EndTime is null)) throw new StoreException("Part of a day off needs both a start and an end time.");
+            h.Name = h.IsPartial ? Holiday.OffName : h.Name.Trim();
             if (h.Name.Length == 0) throw new StoreException("A holiday needs a name.");
             if (h.End == default) h.End = h.Start;
             if (h.End < h.Start) throw new StoreException("A holiday must end on or after its first day.");
             if (h.End.DayNumber - h.Start.DayNumber > 120) throw new StoreException("A holiday can be at most 120 days long.");
-            if ((h.StartTime is null) != (h.EndTime is null)) throw new StoreException("Part of a day off needs both a start and an end time.");
             if (h.IsPartial)
             {
                 if (h.End != h.Start) throw new StoreException("Part of a day off is on one day: give the same first and last day.");
@@ -607,8 +607,8 @@ public sealed class CalendarStore
             saved = Json.Clone(holiday);
             _holidays[saved.Id] = saved;
             Put("holiday", saved.Id, saved);
-            var when = saved.WhenText();
-            Log(actor, "holiday", saved.Id, isNew ? "create" : "update", isNew ? $"Added holiday {saved.Name}, {when}" : $"Updated holiday {saved.Name}, {when}", before, saved);
+            var what = saved.IsPartial ? $"time off for {OffNames(saved)}, {saved.WhenText()}" : $"holiday {saved.Name}, {saved.WhenText()}";
+            Log(actor, "holiday", saved.Id, isNew ? "create" : "update", $"{(isNew ? "Added" : "Updated")} {what}", before, saved);
         }
         Raise("holiday");
         return Json.Clone(saved);
@@ -620,10 +620,13 @@ public sealed class CalendarStore
         {
             if (!_holidays.Remove(id, out var h)) throw new StoreException($"Unknown holiday '{id}'.");
             Remove("holiday", id);
-            Log(actor, "holiday", id, "delete", $"Removed holiday {h.Name}", h, null);
+            Log(actor, "holiday", id, "delete", h.IsPartial ? $"Removed time off for {OffNames(h)}, {h.WhenText()}" : $"Removed holiday {h.Name}", h, null);
         }
         Raise("holiday");
     }
+
+    private string OffNames(Holiday h) =>
+        h.Off.Count == 0 ? "nobody" : string.Join(", ", h.Off.Select(id => _members.TryGetValue(id, out var m) ? m.Name : id));
 
     // ------------------------------------------------------------------ proposals (no change log; their outcomes are logged)
 

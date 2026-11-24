@@ -215,6 +215,7 @@ public sealed partial class WebApi
             travelOut = travel?.TravelOut ?? 0,
             travelUnknown = travel?.TravelUnknown ?? false,
             holidayOff = planner.OffFor(o),
+            offPartDay = planner.OffIsPartDay(o),
         };
     }
 

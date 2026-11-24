@@ -702,6 +702,9 @@ public class HolidayTests
         h.Store.SaveHoliday(new Holiday { Name = "Steve PTO", Start = Mon, End = Mon, Off = ["steve"], StartTime = new(15, 0), EndTime = new(17, 0) }, Actor.User);
         var planner = h.Day(Household.Monday);
         Assert.Empty(planner.CareGaps());
+        // Labelled simply "Off", whatever name it was given.
+        Assert.Equal(Holiday.OffName, h.Store.Holidays[0].Name);
+        Assert.True(planner.OffIsPartDay(planner.Occurrences.First(o => o.Event.Title == "Steve standup")));
         // Work hours before the PTO still count; the meeting in the window is skipped, the morning one isn't.
         Assert.Contains(planner.Busy("steve"), b => b.Start == Household.Monday.AddHours(9) && b.End == Household.Monday.AddHours(15));
         Assert.DoesNotContain(planner.Busy("steve"), b => b.Overlaps(new Span(Household.Monday.AddHours(15), Household.Monday.AddHours(17))));
@@ -720,12 +723,27 @@ public class HolidayTests
     }
 
     [Fact]
+    public void Travel_typed_on_an_event_without_a_place_still_counts()
+    {
+        using var h = new Household();
+        h.Add("Dentist", ["steve"], Household.Monday.AddHours(18), Household.Monday.AddHours(19), e => { e.TravelIn = 20; e.TravelOut = 15; });
+        h.Add("Call", ["anna"], Household.Monday.AddHours(18), Household.Monday.AddHours(19));
+        var planner = h.Day(Household.Monday);
+        var dentist = Assert.Single(planner.Timeline("steve"), t => t.Occurrence.Event.Title == "Dentist");
+        Assert.Equal((20, 15), (dentist.TravelIn, dentist.TravelOut));
+        Assert.Equal(Household.Monday.AddHours(17).AddMinutes(40), dentist.BusyStart);
+        Assert.Equal(Household.Monday.AddHours(19).AddMinutes(15), dentist.BusyEnd);
+        var call = Assert.Single(planner.Timeline("anna"), t => t.Occurrence.Event.Title == "Call");
+        Assert.Equal((0, 0), (call.TravelIn, call.TravelOut));
+    }
+
+    [Fact]
     public void Assistant_proposes_a_few_hours_of_pto()
     {
         using var h = new Household();
         h.School();
         var p = h.Call("propose_holiday", """{"name":"Steve PTO","start":"2026-11-18","only_off":["Steve"],"start_time":"15:00","end_time":"17:00"}""")["proposals"]![0]!;
-        Assert.Equal("Holiday: Steve PTO, Wed 18 Nov 3–5pm (off: Steve)", p["summary"]!.ToString());
+        Assert.Equal("Off: Steve, Wed 18 Nov 3–5pm", p["summary"]!.ToString());
         Assert.Contains(p["fixes"]!.AsArray(), x => x!["kind"]!.ToString() == "care_gap");
         h.Proposals.Review([p["proposal_id"]!.ToString()], []);
         var pto = Assert.Single(h.Store.Holidays);

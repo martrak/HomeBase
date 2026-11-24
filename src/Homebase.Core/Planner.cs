@@ -165,8 +165,7 @@ public sealed class Planner
     /// The member is off for this occurrence: a whole day off on the day it starts, or a part-day off (a couple of
     /// hours of PTO) that overlaps it.
     /// </summary>
-    private bool OffDuring(string memberId, Occurrence o) => _holidays.Any(h => h.Off.Contains(memberId)
-        && (h.IsPartial ? h.WindowOn(o.Start) is { } w && w.Start < o.End && o.Start < w.End : h.Covers(o.Start)));
+    private bool OffDuring(string memberId, Occurrence o) => _holidays.Any(h => h.Off.Contains(memberId) && Overlaps(h, o));
 
     /// <summary>The member's time off on this day: whole days, or part-day windows.</summary>
     private List<Span> OffSpans(string memberId, DateTime day) => _holidays
@@ -207,6 +206,17 @@ public sealed class Planner
 
     /// <summary>Members of the occurrence who aren't doing it because of a holiday (children off, or a ride that isn't needed).</summary>
     public List<string> OffFor(Occurrence o) => o.Event.Members.Where(id => SkippedFor(o, id)).ToList();
+
+    /// <summary>True when what takes the occurrence's members off is only part-day time off (labelled "off", not a holiday).</summary>
+    public bool OffIsPartDay(Occurrence o)
+    {
+        var off = OffFor(o);
+        var reasons = _holidays.Where(h => h.Off.Intersect(off).Any() && Overlaps(h, o)).ToList();
+        return reasons.Count > 0 && reasons.All(h => h.IsPartial);
+    }
+
+    private static bool Overlaps(Holiday h, Occurrence o) =>
+        h.IsPartial ? h.WindowOn(o.Start) is { } w && w.Start < o.End && o.Start < w.End : h.Covers(o.Start);
 
     public Member? Member(string id) => _members.GetValueOrDefault(id);
 
@@ -282,6 +292,12 @@ public sealed class Planner
                         if (est.Minutes is int m) tout = m + (m > 0 ? buffer : 0); else unknown = true;
                     }
                 }
+            }
+            // No location, but travel typed in by hand ("20 min each way"): use it as given.
+            else if (!e.HasLocation && !e.AllDay)
+            {
+                tin = e.TravelIn ?? 0;
+                tout = e.TravelOut ?? 0;
             }
             list.Add(new TimelineEntry(o, o.Start.AddMinutes(-tin), o.End.AddMinutes(tout), tin, tout, unknown, fromPlace));
         }

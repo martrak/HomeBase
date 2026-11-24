@@ -125,6 +125,9 @@ public sealed class Holiday
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsPartial => StartTime is not null && EndTime is not null;
 
+    /// <summary>The name part-day time off always has: it's labelled simply "Off", not as a holiday.</summary>
+    public const string OffName = "Off";
+
     public bool Covers(DateTime day) => DateOnly.FromDateTime(day) >= Start && DateOnly.FromDateTime(day) <= End;
 
     /// <summary>"Tue 17 Nov", "Tue 17 Nov-Wed 18 Nov" or, for part of a day, "Tue 17 Nov 3–5pm".</summary>

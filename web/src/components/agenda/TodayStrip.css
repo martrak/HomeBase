@@ -4,6 +4,10 @@
 .ts-line { font-size: 0.9em; display: flex; gap: 6px; align-items: center; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
 .ts-line.bad { color: var(--gap); }
 .ts-line.warn { color: var(--warn); }
+/* Ask Claude about a date coming up: faint until the line is hovered or it has focus. */
+.ts-ask { border: 0; background: none; cursor: pointer; padding: 0 2px; line-height: 1; color: var(--muted); opacity: 0.45; flex: none; }
+.ts-line:hover .ts-ask, .ts-ask:focus-visible { opacity: 1; }
+.ts-ask:hover { color: var(--accent); }
 
 @media (max-width: 860px) {
   .today-strip { grid-template-columns: 1fr; gap: 6px; padding: 8px 10px; }

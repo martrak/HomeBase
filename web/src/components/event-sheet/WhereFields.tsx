@@ -1,8 +1,9 @@
 import type { Place } from '../../api';
 import { ADDRESS, hasLocation, type Form, type SetField } from './eventForm';
 
-/** A saved place or a typed address, and travel minutes when it's away from home. */
+/** A saved place or a typed address, and travel minutes unless it's at home. */
 export function WhereFields({ form, set, places }: { form: Form; set: SetField; places: Place[] }) {
+  const auto = hasLocation(form) ? 'auto' : 'none';
   return (
     <>
       <div className="row wrap">
@@ -15,10 +16,11 @@ export function WhereFields({ form, set, places }: { form: Form; set: SetField; 
         </label>
         {form.location === ADDRESS && <label className="grow">Address<input value={form.address} onChange={(e) => set('address', e.target.value)} /></label>}
       </div>
-      {hasLocation(form) && (
+      {/* Without a place there's nothing to estimate from, but travel typed here still counts. */}
+      {form.location !== 'home' && (
         <div className="row wrap">
-          <label>Travel there (min)<input type="number" min={0} placeholder="auto" value={form.travelIn} onChange={(e) => set('travelIn', e.target.value)} /></label>
-          <label>Travel back (min)<input type="number" min={0} placeholder="auto" value={form.travelOut} onChange={(e) => set('travelOut', e.target.value)} /></label>
+          <label>Travel there (min)<input type="number" min={0} placeholder={auto} value={form.travelIn} onChange={(e) => set('travelIn', e.target.value)} /></label>
+          <label>Travel back (min)<input type="number" min={0} placeholder={auto} value={form.travelOut} onChange={(e) => set('travelOut', e.target.value)} /></label>
         </div>
       )}
     </>

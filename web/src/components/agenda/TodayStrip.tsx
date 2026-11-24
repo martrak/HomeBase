@@ -1,4 +1,4 @@
-import { Cake, Check, Star, TriangleAlert } from 'lucide-react';
+import { Cake, Check, MessageCircle, Star, TriangleAlert } from 'lucide-react';
 import type { Today } from '../../api';
 import { isGap } from '../../problems';
 import { useApp } from '../../state';
@@ -30,6 +30,8 @@ export function TodayStrip({ info, onJump }: { info: Today | null; onJump: (date
         {info.important.length === 0 ? <div className="muted">No important dates soon</div> : info.important.slice(0, 4).map((d) => (
           <div key={d.title + d.date} className="ts-line" onClick={() => onJump(d.date.slice(0, 10))}>
             {d.kind === 'birthday' ? <Cake aria-hidden /> : <Star className="fill" aria-hidden />} {d.title} <span className="muted">{relativeDays(d.daysAway)}</span>
+            {!app.readOnly && <button className="ts-ask" title={`Ask Claude about ${d.title}`} aria-label={`Ask Claude about ${d.title}`}
+              onClick={(e) => { e.stopPropagation(); app.askAboutDate(d); }}><MessageCircle aria-hidden /></button>}
           </div>
         ))}
       </div>

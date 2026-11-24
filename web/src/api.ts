@@ -45,6 +45,8 @@ export interface Occ {
   leaveBy?: string | null; travelIn: number; travelOut: number; travelUnknown: boolean;
   /** Children in this event who are off for a holiday, so not going. */
   holidayOff?: string[];
+  /** The time off behind holidayOff is part of a day (PTO): labelled "off", not "holiday". */
+  offPartDay?: boolean;
 }
 
 export interface Problem {

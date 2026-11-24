@@ -1,8 +1,8 @@
 import { Camera, FileText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { api, type Occ } from '../api';
+import { api, type ImportantDate, type Occ } from '../api';
 import { errorText, useApp, type AskTarget } from '../state';
-import { dayLabel, longDayLabel, parse, range } from '../time';
+import { dayLabel, longDayLabel, parse, range, relativeDays } from '../time';
 import { apiChat, type ChatFile } from '../assistant/apiChat';
 import { messageProblem, prepare, type Prepared } from '../imports/prepare';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
@@ -40,10 +40,31 @@ const dayStarters: { label: string; text: string }[] = [
   { label: 'Day off…', text: 'Make this a day off for ' },
 ];
 
+/** Starters for a prompt about an important date coming up (a birthday, a flagged event). */
+const dateStarters: { label: string; text: string }[] = [
+  { label: 'Anything to prepare?', text: 'What do I need to sort out before this, and by when?' },
+  { label: 'Plan something…', text: 'Help me plan ' },
+  { label: 'Free time around it?', text: 'When is everyone free in the days around this?' },
+  { label: 'Remind me…', text: 'Remind me about this ' },
+];
+
 const dayDate = (date: string) => parse(`${date}T00:00:00`);
+
+/** "What about …?" target name for the chip label and placeholder. */
+function aboutName(a: AskTarget): string {
+  if (a.kind === 'event') return a.occ.title;
+  if (a.kind === 'date') return a.item.title;
+  return longDayLabel(dayDate(a.date));
+}
 
 function aboutLine(a: AskTarget, name: (id: string) => string): string {
   if (a.kind === 'day') return `[About ${longDayLabel(dayDate(a.date))} · date ${a.date}]`;
+  if (a.kind === 'date') {
+    const d = a.item, day = d.date.slice(0, 10);
+    const what = d.kind === 'birthday' ? d.title : `the important event "${d.title}"`;
+    return `[About ${what}, coming up ${relativeDays(d.daysAway)} · ${longDayLabel(dayDate(day))} · date ${day}`
+      + `${d.members.length ? ` · ${d.members.map(name).join(', ')}` : ''}${d.occurrenceId ? ` · occurrence_id ${d.occurrenceId}` : ''}]`;
+  }
   const o = a.occ;
   const when = `${dayLabel(parse(o.start))} ${o.allDay ? range(o.start, o.end, true) : range(o.start, o.end)}`;
   return `[About the event "${o.title}" · ${when} · ${o.members.map(name).join(', ')}${o.locationName ? ` · at ${o.locationName}` : ''}`
@@ -133,11 +154,12 @@ export function Composer() {
         <>
           <div className="about-chip">
             <span className="about-label">About</span>
-            {about.kind === 'day' ? <b>{longDayLabel(dayDate(about.date))}</b> : <AboutEvent occ={about.occ} />}
-            <button className="link" onClick={() => setAbout(null)} aria-label={about.kind === 'day' ? 'Not about this day' : 'Not about this event'}><X aria-hidden /></button>
+            {about.kind === 'day' ? <b>{longDayLabel(dayDate(about.date))}</b>
+              : about.kind === 'date' ? <AboutDate item={about.item} /> : <AboutEvent occ={about.occ} />}
+            <button className="link" onClick={() => setAbout(null)} aria-label={`Not about ${aboutName(about)}`}><X aria-hidden /></button>
           </div>
           <SlideAway hidden={keyboard}><div className="quick">
-            {(about.kind === 'day' ? dayStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
+            {(about.kind === 'day' ? dayStarters : about.kind === 'date' ? dateStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
           </div></SlideAway>
         </>
       ) : (
@@ -165,7 +187,7 @@ export function Composer() {
           ref={box}
           rows={2}
           placeholder={about?.kind === 'event' ? `What about ${about.occ.title}? e.g. "move it to 4pm" or "Kristen drives"`
-            : about ? `What about ${longDayLabel(dayDate(about.date))}?` : files.length ? 'Add a hint, e.g. "only the no-school days" (optional)' : 'Ask about free time, add events, or paste a screenshot…'}
+            : about ? `What about ${aboutName(about)}?` : files.length ? 'Add a hint, e.g. "only the no-school days" (optional)' : 'Ask about free time, add events, or paste a screenshot…'}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -182,6 +204,15 @@ export function Composer() {
       <input ref={picker} type="file" hidden multiple accept="image/*,.pdf,.ics,.txt,.csv,.eml,.docx,.xlsx,.xls" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
       <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ''; }} />
     </div>
+  );
+}
+
+function AboutDate({ item }: { item: ImportantDate }) {
+  return (
+    <>
+      <b>{item.title}</b>
+      <span className="muted">{relativeDays(item.daysAway)} · {dayLabel(dayDate(item.date.slice(0, 10)))}</span>
+    </>
   );
 }
 

@@ -34,7 +34,7 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
     setError(null);
     try {
       const times = partial ? { startTime: `${startTime}:00`, endTime: `${endTime}:00` } : { startTime: null, endTime: null };
-      await api.saveHoliday({ id: holiday.id ?? '', name, start, end: partial ? start : end || start, off, ...times });
+      await api.saveHoliday({ id: holiday.id ?? '', name: partial ? 'Off' : name, start, end: partial ? start : end || start, off, ...times });
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -64,13 +64,14 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
   ];
 
   return (
-    <Sheet title={isNew ? 'New holiday / day off' : 'Holiday / day off'} onClose={onClose} onSubmit={save} footer={<>
-      {!isNew && <ConfirmDelete confirming={confirmDelete} onConfirming={setConfirmDelete} question="Remove this holiday?" label="Remove" busy={busy} onDelete={() => void remove()} />}
+    <Sheet title={partial ? (isNew ? 'New time off' : 'Time off') : isNew ? 'New holiday / day off' : 'Holiday / day off'} onClose={onClose} onSubmit={save} footer={<>
+      {!isNew && <ConfirmDelete confirming={confirmDelete} onConfirming={setConfirmDelete} question={partial ? 'Remove this time off?' : 'Remove this holiday?'} label="Remove" busy={busy} onDelete={() => void remove()} />}
       <span className="spacer" />
       <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
       <button className="btn primary" disabled={busy}>Save</button>
     </>}>
-      <input className="title-input" autoFocus={isNew && !name} placeholder="Name, e.g. Thanksgiving or Teacher work day" value={name} onChange={(e) => setName(e.target.value)} required />
+      {/* Part of a day is labelled simply "Off": no name to give. */}
+      {!partial && <input className="title-input" autoFocus={isNew && !name} placeholder="Name, e.g. Thanksgiving or Teacher work day" value={name} onChange={(e) => setName(e.target.value)} required />}
       <div className="row wrap">
         <label>First day<input type="date" value={start} onChange={(e) => { const d = e.target.value; setStart(d); if (!end || end < d) setEnd(d); }} required /></label>
         {!partial && <label>Last day<input type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} /></label>}
@@ -79,7 +80,7 @@ export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; 
           <label>To<input type="time" value={endTime} min={startTime} onChange={(e) => setEndTime(e.target.value)} required /></label>
         </>}
       </div>
-      <label className="check"><input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); if (e.target.checked) setEnd(start); }} /> Part of the day only (a few hours off)</label>
+      <label className="check"><input type="checkbox" checked={partial} onChange={(e) => { setPartial(e.target.checked); if (e.target.checked) setEnd(start); else if (name === 'Off') setName(''); }} /> Part of the day only (a few hours off)</label>
 
       <label className="field-label">Who's off</label>
       <MemberPicker members={family} value={off} onChange={setOff} />

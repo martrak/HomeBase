@@ -256,14 +256,18 @@ public sealed class ProposalService(CalendarStore store)
                     var when = p.Holiday.WhenText();
                     var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
                     var off = p.Holiday.Off.Count == 0 ? "nobody off" : "off: " + string.Join(", ", p.Holiday.Off.Select(id => members.GetValueOrDefault(id, id)));
-                    p.Summary = $"{(existing is null ? "Holiday" : "Change holiday")}: {p.Holiday.Name}, {when} ({off})";
+                    p.Summary = p.Holiday.IsPartial
+                        ? $"{(existing is null ? "Off" : "Change time off")}: {OffNames(p.Holiday, members)}, {when}"
+                        : $"{(existing is null ? "Holiday" : "Change holiday")}: {p.Holiday.Name}, {when} ({off})";
                     p.TargetStart = p.Holiday.Start.ToDateTime(TimeOnly.MinValue);
                     break;
                 }
             case ProposalTypes.DeleteHoliday:
                 {
                     var h = (p.TargetId is null ? null : store.GetHoliday(p.TargetId)) ?? throw new StoreException($"Unknown holiday '{p.TargetId}'.");
-                    p.Summary = $"Remove holiday: {h.Name}, {h.Start:ddd d MMM}";
+                    p.Summary = h.IsPartial
+                        ? $"Remove time off: {OffNames(h, store.Members.ToDictionary(m => m.Id, m => m.Name))}, {h.WhenText()}"
+                        : $"Remove holiday: {h.Name}, {h.Start:ddd d MMM}";
                     break;
                 }
             default:
@@ -285,6 +289,9 @@ public sealed class ProposalService(CalendarStore store)
         try { return System.Text.Json.JsonSerializer.Deserialize<T>(node, Json.Web)!; }
         catch (System.Text.Json.JsonException ex) { throw new StoreException($"Can't apply the change: {ex.Message}"); }
     }
+
+    private static string OffNames(Holiday h, Dictionary<string, string> members) =>
+        h.Off.Count == 0 ? "nobody" : string.Join(", ", h.Off.Select(id => members.GetValueOrDefault(id, id)));
 
     private static JsonObject Pick<T>(T value, JsonObject changes)
     {

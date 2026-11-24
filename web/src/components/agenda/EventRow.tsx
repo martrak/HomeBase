@@ -12,6 +12,7 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
   const kidsGoing = occ.members.filter((m) => app.member(m)?.role === 'child' && !off.includes(m));
   // Everyone it was for is off: show it as not happening (it isn't deleted; it's back once the holiday ends).
   const skipped = off.length > 0 && kidsGoing.length === 0;
+  const offTag = occ.offPartDay ? 'off' : 'off for holiday';
   // Events take a light tint of their first member's colour, so whose day it is reads at a glance.
   const tint = !ghost && !removed ? occ.members.map((id) => app.member(id)?.color).find(Boolean) : undefined;
   const cls = ['event', ghost ? 'ghost' : '', removed ? 'removed' : '', skipped ? 'skipped' : '', highlighted ? 'hl' : '', occ.kind === 'care' ? 'care' : '', tint ? 'tinted' : ''].join(' ');
@@ -22,10 +23,10 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
   // Not happening because of a holiday: just the title, so the day isn't cluttered with what isn't on.
   if (skipped) {
     return (
-      <div className={cls} style={tint ? { ['--c' as string]: tint } : undefined} onClick={open} title="Off for a holiday. Edit">
+      <div className={cls} style={tint ? { ['--c' as string]: tint } : undefined} onClick={open} title={occ.offPartDay ? 'Off then. Edit' : 'Off for a holiday. Edit'}>
         <div className="ev-time" />
         <div className="ev-main">
-          <div className="ev-title"><span className="ev-title-text">{occ.title}</span><span className="tag off">off for holiday</span></div>
+          <div className="ev-title"><span className="ev-title-text">{occ.title}</span><span className="tag off">{offTag}</span></div>
         </div>
       </div>
     );
@@ -50,7 +51,7 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
           {occ.followUp && <span className="tag follow-up" title={`Still to find out: ${occ.followUp}`}><CircleHelp aria-hidden /> needs details</span>}
           {ghost && <span className="tag proposed">proposed</span>}
           {removed && <span className="tag proposed">proposed delete</span>}
-          {skipped && <span className="tag off">off for holiday</span>}
+          {skipped && <span className="tag off">{offTag}</span>}
           {!skipped && off.length > 0 && <span className="tag off">{off.map((id) => app.member(id)?.name ?? id).join(', ')} off</span>}
         </div>
         <div className="ev-meta">
