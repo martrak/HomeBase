@@ -48,17 +48,27 @@ const dateStarters: { label: string; text: string }[] = [
   { label: 'Remind me…', text: 'Remind me about this ' },
 ];
 
+/** Starters for a prompt about a public holiday coming up that isn't set up yet. */
+const holidayStarters: { label: string; text: string }[] = [
+  { label: "Who's off?", text: 'Set this up as a day off for ' },
+  { label: 'Kids off school?', text: 'Are the kids off school for this? If so, set it up and check who covers them.' },
+  { label: 'Childcare?', text: 'If the kids are off this day, who covers them? Propose a plan.' },
+  { label: 'Everyone off', text: "We're all off for this one: set it up." },
+];
+
 const dayDate = (date: string) => parse(`${date}T00:00:00`);
 
 /** "What about …?" target name for the chip label and placeholder. */
 function aboutName(a: AskTarget): string {
   if (a.kind === 'event') return a.occ.title;
   if (a.kind === 'date') return a.item.title;
+  if (a.kind === 'holiday') return a.name;
   return longDayLabel(dayDate(a.date));
 }
 
 function aboutLine(a: AskTarget, name: (id: string) => string): string {
   if (a.kind === 'day') return `[About ${longDayLabel(dayDate(a.date))} · date ${a.date}]`;
+  if (a.kind === 'holiday') return `[About the holiday "${a.name}" · ${longDayLabel(dayDate(a.date))} · date ${a.date} · not set up yet: nobody is marked off]`;
   if (a.kind === 'date') {
     const d = a.item, day = d.date.slice(0, 10);
     const what = d.kind === 'birthday' ? d.title : `the important event "${d.title}"`;
@@ -155,11 +165,13 @@ export function Composer() {
           <div className="about-chip">
             <span className="about-label">About</span>
             {about.kind === 'day' ? <b>{longDayLabel(dayDate(about.date))}</b>
-              : about.kind === 'date' ? <AboutDate item={about.item} /> : <AboutEvent occ={about.occ} />}
+              : about.kind === 'date' ? <AboutDate item={about.item} />
+              : about.kind === 'holiday' ? <><b>{about.name}</b><span className="muted">{dayLabel(dayDate(about.date))}</span></>
+              : <AboutEvent occ={about.occ} />}
             <button className="link" onClick={() => setAbout(null)} aria-label={`Not about ${aboutName(about)}`}><X aria-hidden /></button>
           </div>
           <SlideAway hidden={keyboard}><div className="quick">
-            {(about.kind === 'day' ? dayStarters : about.kind === 'date' ? dateStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
+            {(about.kind === 'day' ? dayStarters : about.kind === 'date' ? dateStarters : about.kind === 'holiday' ? holidayStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
           </div></SlideAway>
         </>
       ) : (

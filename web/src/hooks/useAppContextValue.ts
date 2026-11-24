@@ -44,6 +44,7 @@ export function useAppContextValue(o: {
       askAbout: (occ) => { openSheet(null); setAsking({ about: { kind: 'event', occ }, nonce: Date.now() }); showAssistant(); },
       askAboutDay: (date) => { openSheet(null); setAsking({ about: { kind: 'day', date }, nonce: Date.now() }); showAssistant(); },
       askAboutDate: (item) => { openSheet(null); setAsking({ about: { kind: 'date', item }, nonce: Date.now() }); showAssistant(); },
+      askAboutHoliday: (name, date) => { openSheet(null); setAsking({ about: { kind: 'holiday', name, date }, nonce: Date.now() }); showAssistant(); },
       clearAsking: () => setAsking(null),
       askClaude: async (text) => {
         apiChat.send(text);

@@ -1,4 +1,5 @@
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, MessageCircle } from 'lucide-react';
+import { useApp } from '../../state';
 import { dayLabel, parse, relativeDays } from '../../time';
 import type { Suggestion } from './useHolidaySuggestions';
 import './HolidayPrompt.css';
@@ -11,6 +12,7 @@ export function HolidayPrompt({ items, today, onJump, onSetUp, onDismiss }: {
   onSetUp: (s: Suggestion) => void;
   onDismiss: (date: string) => void;
 }) {
+  const app = useApp();
   if (items.length === 0) return null;
   return (
     <div className="holiday-prompt" role="status">
@@ -25,6 +27,8 @@ export function HolidayPrompt({ items, today, onJump, onSetUp, onDismiss }: {
             <span className="spacer" />
             <button className="btn small primary" onClick={() => onSetUp(s)}>Set up…</button>
             <button className="btn small ghost" onClick={() => onDismiss(s.date)}>Not off</button>
+            <button className="btn small ghost hp-ask" title={`Ask Claude about ${s.name}`} aria-label={`Ask Claude about ${s.name}`}
+              onClick={() => app.askAboutHoliday(s.name, s.date)}><MessageCircle aria-hidden /> Ask</button>
           </div>
         );
       })}
