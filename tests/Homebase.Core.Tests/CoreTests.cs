@@ -723,6 +723,57 @@ public class HolidayTests
     }
 
     [Fact]
+    public void Morning_summary_covers_me_and_the_kids_once_its_time()
+    {
+        using var h = new Household(); // Steve and Anna work 9-17
+        h.School();
+        h.Add("Dentist", ["steve"], Household.Monday.AddHours(18), Household.Monday.AddHours(19), e => e.TravelIn = 20);
+        h.Add("Anna call", ["anna"], Household.Monday.AddHours(12), Household.Monday.AddHours(13));
+        var seven = new TimeOnly(7, 0);
+
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(6.9), "steve", seven, null));
+        var morning = Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(7), "steve", seven, null));
+        Assert.Equal("morning:2026-11-16", morning.Key);
+        Assert.Equal("Today · Mon 16 Nov", morning.Title);
+        Assert.Contains("8:30am School · Mia, Leo", morning.Body);
+        Assert.Contains("6pm Dentist · you (leave 5:40pm)", morning.Body);
+        Assert.DoesNotContain("Anna call", morning.Body);
+        Assert.Contains("⚠", morning.Body); // nobody has the kids from 3 to 5
+        // Still sent a little late (the PC was asleep), not at lunchtime.
+        Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(9.5), "steve", seven, null));
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(10.5), "steve", seven, null));
+        // Not linked to a person: everyone's day.
+        Assert.Contains("Anna call", Notifications.Morning(h.Store, Household.Monday, null).Body);
+        // Nothing on: recorded, not sent.
+        Assert.True(Notifications.Morning(h.Store, Household.Monday.AddDays(-1), "steve").Silent);
+    }
+
+    [Fact]
+    public void Leave_reminder_comes_15_minutes_before_leave_time_for_my_events_and_drives()
+    {
+        using var h = new Household();
+        h.Add("Dentist", ["steve"], Household.Monday.AddHours(18), Household.Monday.AddHours(19), e => e.TravelIn = 20); // leave 5:40
+        h.Add("Swim", ["mia"], Household.Monday.AddHours(19.5), Household.Monday.AddHours(20.5), e => { e.TravelIn = 10; e.DriverOut = "anna"; }); // leave 7:20
+
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(17).AddMinutes(24), "steve", null, 15));
+        var leave = Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(17).AddMinutes(25), "steve", null, 15));
+        Assert.Equal("Leave in 15 min (5:40pm)", leave.Title);
+        Assert.StartsWith("Dentist at 6pm", leave.Body);
+        Assert.True(leave.Urgent);
+        Assert.Equal("Leave in 3 min (5:40pm)", Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(17).AddMinutes(37), "steve", null, 15)).Title);
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(17).AddMinutes(40), "steve", null, 15));
+        // Not Anna's event, and no reminders without a linked person.
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(17).AddMinutes(30), "anna", null, 15));
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(17).AddMinutes(30), null, null, 15));
+
+        // Anna drives Mia to swim.
+        var drive = Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(19).AddMinutes(10), "anna", null, 15));
+        Assert.Contains("you drive Mia", drive.Body);
+        // Keyed by the leave time, so a moved event reminds again.
+        Assert.EndsWith(":20261116T1740", leave.Key);
+    }
+
+    [Fact]
     public void Travel_typed_on_an_event_without_a_place_still_counts()
     {
         using var h = new Household();

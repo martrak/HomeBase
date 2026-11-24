@@ -10,6 +10,9 @@ import './styles/sheet.css';
 import App from './App';
 import { EnvBanner } from './components/EnvBanner';
 
+// The service worker shows push notifications (Settings > Account > Notifications).
+if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <EnvBanner />

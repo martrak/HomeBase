@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { api, type Invite } from '../../api';
 import { auth } from '../../auth';
 import { ConfirmDelete } from '../Sheet';
+import { NotificationSettings } from './NotificationSettings';
 import { errorText, useApp } from '../../state';
 import { shortDate } from '../../time';
 import './AccountSettings.css';
@@ -105,6 +106,8 @@ export function AccountSettings() {
           </label>
         )}
       </section>
+
+      <NotificationSettings linked={!!me?.memberId} />
 
       {!owner && (
         <section className="card-form">

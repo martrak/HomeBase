@@ -95,6 +95,7 @@ Reference: `Contactify/OAUTH_PLAN.md` (branch `oauth-plan`) covers the sign-in d
 | S3 imports bucket + presigned URLs | `IFileStore` | `LocalFileStore` under the data folder (`--data`). `upload-url` returns a short-lived signed URL to `/api/local/files/{key}` that accepts the PUT with the same 10 MB check, so the browser's upload code is the same |
 | PDFs sent to Claude as a presigned S3 link | `IFileStore.ClaudeSource` | Anthropic's servers can't reach localhost, so locally the worker reads the file from disk and sends it as base64. The phone still uploads it only once; the re-sending happens from the host |
 | EventBridge Scheduler + `ExpirySweepEntryPoint` | `ExpirySweep` | A hosted timer every 10 minutes calling the same class (today's `System.Threading.Timer`) |
+| EventBridge Scheduler (every minute) + a notifications Lambda | `NotificationWorker.RunAsync` | A hosted timer every minute (built already; see "Web push" in phase 4) |
 | SSM parameters | `IConfiguration` | Environment variables and `dotnet user-secrets` |
 | Google/Apple sign-in | — | Real Google and Apple sign-in work locally (see "Signing in locally"). A dev sign-in is there too for everyday work and tests |
 | Managed Postgres | — | Postgres in a local Docker container, from a `docker-compose.yml` in the repo (`postgres:16`, port 5432, a named volume so data survives restarts). The connection string is in `appsettings.Development.json`; the host applies pending migrations at startup |
@@ -420,7 +421,28 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
   - Show an offline page when there's no connection. Read-only offline viewing of the calendar can come later.
 - An install prompt, plus iOS instructions ("Share → Add to Home Screen").
 - **Test on a real device**: Google and Apple sign-in starting inside the installed iPhone and Android apps, and returning to the app signed in. Also check that an installed iOS app resubscribes and catches up immediately when it comes back from the background.
-- Later: web push (iOS 16.4+ for installed apps) for proposals awaiting review and important-date reminders. The expiry sweep Lambda is a natural place to send reminders from.
+- **Web push: built already in local mode; adjust it when converting.** Each person can turn on a morning summary
+  of today and a reminder before leave-by time (Settings > Account > Notifications). Where it lives:
+  `Homebase.Core/Notifications.cs` (what's due), `Homebase.Host/Notifications/` (`WebPushSender`: VAPID and
+  aes128gcm with no library; `PushService`; `NotificationWorker`; `PushEndpoints`), `web/public/sw.js`, and the
+  `PushSubscriptions` and `NotificationsSent` tables plus two columns on `HouseholdMemberships`. To change for the
+  cloud:
+  - **Scheduling:** `NotificationWorker` is a hosted timer. Run `RunAsync` from a Lambda on an EventBridge Scheduler
+    rule every minute instead. A `NotificationsSent` row is written before each send, so overlapping runs don't send
+    twice (the second insert fails on the key; catch that rather than logging a failed run).
+  - **VAPID keys:** locally they're generated into `<data folder>/push/vapid.json`. In the cloud, put them in SSM
+    (`Push:VapidPublicKey`, `Push:VapidPrivateKey`). Copy the existing keys across, or every device has to turn
+    notifications on again.
+  - **`Push:Subject`:** set it to the product's real contact (for example `mailto:support@<domain>`). Apple wants a
+    working one; the default is a placeholder.
+  - **Outbound access:** the notifications Lambda must reach the push services (`*.push.apple.com`,
+    `fcm.googleapis.com`, Mozilla, Windows), so it needs a NAT if it runs in the VPC.
+    `WebPushSender.IsPushEndpoint` only allows those hosts.
+  - **One service worker:** the app-shell caching worker above and `sw.js` must be the same file (one worker per
+    scope). Keep the `push` and `notificationclick` handlers.
+  - **Icons and name:** notifications use `/icon-192.png` (part of the icons above), and the test notification is
+    titled "Homebase". Rename it along with the rest.
+  - Still to add: proposals waiting for review, and important-date reminders.
 
 ### Phase 5: bring existing households across
 
@@ -440,6 +462,7 @@ Today `web/src/assistant/apiChat.ts` holds the key, calls Claude from the browse
 | HTTP API + API Lambda | `LambdaEntryPoint`; 1024–2048 MB; 30-second timeout |
 | Imports bucket | Private S3 bucket (all public access blocked), keys under `households/{id}/imports/…`, with CORS for presigned PUT/GET from the app's origin. Lifecycle rule: expire `households/*/imports/` objects after 90 days, and clean up unfinished multipart uploads. The API and sweep Lambdas may read, write and delete under `households/*` |
 | `ExpirySweepEntryPoint` Lambda | Run by an EventBridge Scheduler rule |
+| Notifications Lambda | `NotificationWorker.RunAsync`, run every minute by an EventBridge Scheduler rule; reads the VAPID keys from SSM; needs outbound HTTPS to the push services |
 | Assistant turn queue + `AssistantTurnEntryPoint` Lambda | SQS queue with a dead-letter queue and `maxReceiveCount` 1, so a failed turn isn't run twice and tools aren't applied twice. Lambda timeout 15 minutes, queue visibility timeout longer than that. Reserved concurrency caps the number of turns running at once. Only this Lambda can read the Claude key, and it may publish to AppSync |
 | AppSync Events API | A `households` channel namespace. Subscribing uses the JWT Lambda authorizer; publishing is IAM-only, and the API and sweep Lambdas get permission to publish. Optionally a custom domain such as `realtime.<domain>` |
 | Realtime authorizer Lambda | Checks the access JWT and limits subscriptions to the user's own household channel. A small handler built from the same package |

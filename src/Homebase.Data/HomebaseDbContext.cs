@@ -26,6 +26,8 @@ public sealed class HomebaseDbContext(DbContextOptions<HomebaseDbContext> option
     public DbSet<ConversationMessage> ConversationMessages => Set<ConversationMessage>();
     public DbSet<AssistantTurn> AssistantTurns => Set<AssistantTurn>();
     public DbSet<HouseholdUsage> HouseholdUsage => Set<HouseholdUsage>();
+    public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
+    public DbSet<NotificationSent> NotificationsSent => Set<NotificationSent>();
 
     /// <summary>The household every <see cref="IHouseholdEntity"/> query is limited to. Read per query, so it
     /// follows the current user (or the system job's household) of this context's scope.</summary>

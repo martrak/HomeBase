@@ -112,6 +112,13 @@ public static class HomebaseServices
 
         services.AddSingleton<FamilyPc.SqliteImporter>();
         services.AddSingleton<WebApi>();
+        // ---- notifications: Web Push to Home Screen apps and browsers (morning summary, leave reminders)
+        services.AddSingleton(sp => Notifications.VapidKeys.Load(config, options.DataDirectory));
+        services.AddHttpClient("push", c => c.Timeout = TimeSpan.FromSeconds(15));
+        services.AddSingleton<Notifications.WebPushSender>();
+        services.AddScoped<Notifications.PushService>();
+        services.AddHostedService<Notifications.NotificationWorker>();
+
         services.AddSingleton<ExpirySweepService>();
         services.AddHostedService(sp => sp.GetRequiredService<ExpirySweepService>());
         return services;

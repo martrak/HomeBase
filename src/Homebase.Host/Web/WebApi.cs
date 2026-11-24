@@ -67,6 +67,7 @@ public sealed partial class WebApi
         MapApi(app.MapGroup("").AddEndpointFilter<CommitFilter>());
         app.MapGet("/api/realtime", ServeRealtime);
         Auth.AuthEndpoints.Map(app);
+        Notifications.PushEndpoints.Map(app);
         if (app.Services.GetRequiredService<IFileStore>() is LocalFileStore files)
         {
             app.MapPut(LocalFileStore.RoutePrefix + "{**key}", (HttpContext ctx, string key) => files.HandlePutAsync(ctx, key));

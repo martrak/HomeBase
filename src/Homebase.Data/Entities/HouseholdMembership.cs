@@ -17,4 +17,8 @@ public sealed class HouseholdMembership : EntityBase
     public HouseholdRole Role { get; set; }
     /// <summary>Optionally the calendar member this account is (a <c>Member.Id</c> in the household's store).</summary>
     public string? MemberId { get; set; }
+    /// <summary>When this person's morning summary goes to their devices (household time); null: none.</summary>
+    public TimeOnly? MorningSummaryAt { get; set; }
+    /// <summary>How many minutes before leave-by time to remind them; null: no leave reminders.</summary>
+    public int? LeaveReminderMinutes { get; set; }
 }

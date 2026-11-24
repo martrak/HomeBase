@@ -205,6 +205,11 @@ export const api = {
   sessions: () => request<{ id: string; device?: string | null; signedInAtUtc: string; lastUsedAtUtc: string; current: boolean }[]>('GET', '/api/account/sessions'),
   endSession: (id: string) => request<void>('DELETE', `/api/account/sessions/${id}`),
   people: () => request<{ people: { userId: number; name: string; role: string; lastSignIn?: string | null; memberId?: string | null }[]; activeInvites: number }>('GET', '/api/household/people'),
+  pushSettings: () => request<PushSettings>('GET', '/api/push'),
+  pushSubscribe: (s: { endpoint: string; p256dh: string; auth: string }) => request<PushSettings>('POST', '/api/push/subscriptions', s),
+  pushUnsubscribe: (endpoint: string) => request<void>('POST', '/api/push/subscriptions/remove', { endpoint }),
+  pushPrefs: (p: { morningAt: string | null; leaveMinutes: number | null }) => request<PushSettings>('PUT', '/api/push/prefs', p),
+  pushTest: () => request<{ sent: number }>('POST', '/api/push/test'),
   linkMember: (memberId: string | null) => request<void>('PUT', '/api/account/member', { memberId }),
   createInvite: (role: 'adult' | 'viewer') => request<Invite>('POST', '/api/household/invites', { role }),
   households: () => request<HouseholdChoice[]>('GET', '/api/account/households'),
@@ -218,6 +223,9 @@ export const api = {
 
 /** A new invite: the code is what someone types; the link (and its QR code) carries the same code. */
 export interface Invite { url: string; code: string; role: 'adult' | 'viewer'; expiresAt: string }
+
+/** This person's notifications in this household: null times mean off. `devices` counts every device they turned on. */
+export interface PushSettings { publicKey: string; morningAt?: string | null; leaveMinutes?: number | null; memberId?: string | null; devices: number }
 
 /** One of the households this account is in. */
 export interface HouseholdChoice { householdId: number; name: string; role: 'owner' | 'adult' | 'viewer' }
