@@ -32,7 +32,11 @@ export interface CalendarEvent {
   important: boolean; remindMinutes: number[]; source: string; sourceRef?: string | null;
   /** What the assistant still asked about this event; marked on the calendar until cleared. */
   followUp?: string | null;
+  /** Things to bring or do: before leaving home ("out") and before leaving the place ("back"). */
+  checklist?: ChecklistItem[];
 }
+
+export interface ChecklistItem { id: string; text: string; leg: 'out' | 'back' }
 
 export interface Occ {
   id: string; eventId: string; title: string; start: string; end: string; allDay: boolean; members: string[];
@@ -47,6 +51,8 @@ export interface Occ {
   holidayOff?: string[];
   /** The time off behind holidayOff is part of a day (PTO): labelled "off", not "holiday". */
   offPartDay?: boolean;
+  /** The event's checklist, ticked for this occurrence. */
+  checklist?: (ChecklistItem & { done: boolean })[];
 }
 
 export interface Problem {
@@ -146,6 +152,8 @@ export const api = {
   createEvent: (e: Partial<CalendarEvent>) => request<CalendarEvent>('POST', '/api/events', e),
   updateOccurrence: (id: string, scope: string, e: Partial<CalendarEvent>) =>
     request<CalendarEvent>('PUT', `/api/occurrences/${encodeURIComponent(id)}?scope=${scope}`, e),
+  tickChecklist: (occurrenceId: string, itemId: string, done: boolean) =>
+    request<void>('POST', `/api/occurrences/${encodeURIComponent(occurrenceId)}/checklist/${encodeURIComponent(itemId)}`, { done }),
   deleteOccurrence: (id: string, scope: string) => request<void>('DELETE', `/api/occurrences/${encodeURIComponent(id)}?scope=${scope}`),
 
   acceptGap: (g: { children: string[]; start: string; end: string; note: string }) => request<unknown>('POST', '/api/gaps', g),

@@ -32,3 +32,6 @@
 @media (max-width: 860px) {
   .ev-time { width: 84px; font-size: 0.82em; }
 }
+.checklist-count { display: inline-flex; align-items: center; gap: 3px; }
+.checklist-count svg { width: 14px; height: 14px; }
+.checklist-count.all-done { color: var(--ok, var(--free)); }

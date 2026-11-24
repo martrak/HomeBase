@@ -6,6 +6,7 @@ import { addMinutes, dateKey, parse, stamp } from '../../time';
 import { MemberPicker } from '../Chips';
 import { SourceThumb } from '../ProposalCard';
 import { ConfirmDelete, Sheet } from '../Sheet';
+import { ChecklistFields } from './ChecklistFields';
 import { ChildcareFields } from './ChildcareFields';
 import { RepeatFields } from './RepeatFields';
 import { ScopeFields } from './ScopeFields';
@@ -119,6 +120,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
       {!(isRecurring && scope === 'occurrence') && <RepeatFields form={form} set={set} />}
       <WhereFields form={form} set={set} places={boot.places} />
       <ChildcareFields form={form} set={set} rides={rides} drivers={drivers} />
+      <ChecklistFields form={form} set={set} occ={request.mode === 'edit' ? request.occurrence : undefined} />
 
       <div className="row wrap">
         <label>Category<select value={form.category} onChange={(e) => set('category', e.target.value)}>{categories.map((c) => <option key={c} value={c}>{c || 'None'}</option>)}</select></label>

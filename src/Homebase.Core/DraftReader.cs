@@ -81,6 +81,7 @@ public sealed class DraftReader(CalendarStore store)
             SourceRef = Str(d, "source_ref"),
         };
         if (d["remind_minutes"] is JsonArray r) e.RemindMinutes = r.Select(n => n!.GetValue<int>()).ToList();
+        if (d["checklist"] is { } list) e.Checklist = ReadChecklist(list);
         e.Start = _time.Parse(d["start"], "start");
         if (d["end"] is not null) e.End = _time.Parse(d["end"], "end");
         else if (Int(d, "duration_minutes") is int mins) e.End = e.Start.AddMinutes(mins);
@@ -110,6 +111,18 @@ public sealed class DraftReader(CalendarStore store)
             if (e.PlaceId is null) e.Address = location;
         }
         if (address is not null) e.Address = address;
+    }
+
+    /// <summary>A checklist: [{ text, leg?, id? }], or plain strings (taken as "out" items).</summary>
+    private static List<ChecklistItem> ReadChecklist(JsonNode node)
+    {
+        if (node is not JsonArray items) throw new StoreException("checklist must be a list of { text, leg }.");
+        return items.Select(n => n switch
+        {
+            JsonValue v when v.TryGetValue<string>(out var text) => new ChecklistItem { Text = text },
+            JsonObject o => new ChecklistItem { Text = Str(o, "text") ?? "", Leg = Str(o, "leg") ?? ChecklistItem.Out, Id = Str(o, "id") ?? "" },
+            _ => throw new StoreException("checklist items are { text, leg }."),
+        }).ToList();
     }
 
     /// <summary>Reads a change set into a camelCase patch the store can apply.</summary>
@@ -142,6 +155,9 @@ public sealed class DraftReader(CalendarStore store)
                 case "driver_out":
                 case "driver_back":
                     patch[Json.ToCamel(key)] = value is null ? null : ResolveMember(value.GetValue<string>());
+                    break;
+                case "checklist":
+                    patch["checklist"] = JsonSerializer.SerializeToNode(value is null ? [] : ReadChecklist(value), Json.Web);
                     break;
                 case "kind":
                 case "transport":

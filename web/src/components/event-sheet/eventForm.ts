@@ -1,4 +1,4 @@
-import type { CalendarEvent, Kind, TransportMode } from '../../api';
+import type { CalendarEvent, ChecklistItem, Kind, TransportMode } from '../../api';
 import { addDays, dateKey, hhmm, parse, stamp } from '../../time';
 
 /** The event sheet's fields, as the inputs hold them. */
@@ -10,6 +10,7 @@ export interface Form {
   repeat: string; customRule: string; until: string; location: string; address: string; kind: Kind; supervised: boolean;
   kidsAlong: boolean; transport: TransportMode | ''; transportNote: string; driverOut: string; driverBack: string;
   category: string; important: boolean; notes: string; travelIn: string; travelOut: string;
+  checklist: ChecklistItem[];
   /** The assistant's open question about the event; empty once answered. */
   followUp: string;
 }
@@ -70,6 +71,7 @@ export function fromEvent(e: Partial<CalendarEvent>, start: string, end: string)
     transport: e.transport ?? '', transportNote: e.transportNote ?? '', driverOut: e.driverOut ?? '', driverBack: e.driverBack ?? '',
     category: e.category ?? '', important: e.important ?? false, notes: e.notes ?? '', followUp: e.followUp ?? '',
     travelIn: e.travelIn?.toString() ?? '', travelOut: e.travelOut?.toString() ?? '',
+    checklist: e.checklist ?? [],
   };
 }
 
@@ -154,5 +156,6 @@ export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string
     category: form.category || null, important: form.important, notes: form.notes || null, followUp: form.followUp.trim() || null,
     travelIn: form.travelIn === '' ? null : Number(form.travelIn), travelOut: form.travelOut === '' ? null : Number(form.travelOut),
     remindMinutes: opts.remindMinutes,
+    checklist: form.checklist.filter((i) => i.text.trim()),
   };
 }

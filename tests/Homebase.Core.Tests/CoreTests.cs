@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Homebase.Core;
 
@@ -720,6 +721,89 @@ public class HolidayTests
         Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, End = Mon.AddDays(1), Off = ["steve"], StartTime = new(15, 0), EndTime = new(17, 0) }, Actor.User));
         Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, Off = ["steve"], StartTime = new(17, 0), EndTime = new(15, 0) }, Actor.User));
         Assert.Throws<StoreException>(() => h.Store.SaveHoliday(new Holiday { Name = "Bad", Start = Mon, Off = ["steve"], StartTime = new(15, 0) }, Actor.User));
+    }
+
+    [Fact]
+    public void Checklist_items_are_ticked_per_occurrence_of_a_repeating_event()
+    {
+        using var h = new Household();
+        var swim = h.Add("Swim", ["mia"], Household.Monday.AddHours(16), Household.Monday.AddHours(17), e =>
+        {
+            e.Recurrence = "FREQ=WEEKLY;BYDAY=MO";
+            e.Checklist = [new() { Text = " Goggles " }, new() { Text = "Towel" }, new() { Text = "" }, new() { Text = "Wet kit bag", Leg = "BACK" }];
+        });
+        Assert.Equal(["Goggles", "Towel", "Wet kit bag"], swim.Checklist.Select(i => i.Text));
+        Assert.Equal(["out", "out", "back"], swim.Checklist.Select(i => i.Leg));
+        Assert.All(swim.Checklist, i => Assert.StartsWith("c_", i.Id));
+        var goggles = swim.Checklist[0].Id;
+
+        var thisWeek = $"{swim.Id}@20261116T1600";
+        h.Store.TickChecklist(thisWeek, goggles, true, Actor.User);
+        var planner = Planner.For(h.Store, Household.Monday, Household.Monday.AddDays(14));
+        var occs = planner.Occurrences.Where(o => o.Event.Title == "Swim").OrderBy(o => o.Start).ToList();
+        Assert.True(occs[0].Checklist().Single(c => c.Item.Id == goggles).Done);
+        Assert.False(occs[1].Checklist().Single(c => c.Item.Id == goggles).Done); // next week starts fresh
+
+        // Editing the list keeps ticks on items that stay; "checked" can't be overwritten by an edit.
+        var kept = h.Store.GetEvent(swim.Id)!.Checklist.Take(2).ToList();
+        h.Store.UpdateEvent(swim.Id, "series", new JsonObject { ["checklist"] = JsonSerializer.SerializeToNode(kept, Json.Web), ["checked"] = new JsonArray() }, Actor.User);
+        Assert.Contains(goggles, Assert.Single(h.Store.GetEvent(swim.Id)!.Checked));
+        h.Store.TickChecklist(thisWeek, goggles, false, Actor.User);
+        Assert.Empty(h.Store.GetEvent(swim.Id)!.Checked);
+        Assert.Throws<StoreException>(() => h.Store.TickChecklist(thisWeek, "c_gone", true, Actor.User));
+    }
+
+    [Fact]
+    public void Assistant_sets_and_changes_a_checklist()
+    {
+        using var h = new Household();
+        var p = h.Call("propose_events", """{"events":[{"title":"Swim","members":["Mia"],"start":"2026-11-23T16:00","duration_minutes":60,"checklist":[{"text":"Goggles"},"Towel",{"text":"Wet kit bag","leg":"back"}]}]}""")["proposals"]![0]!;
+        h.Proposals.Review([p["proposal_id"]!.ToString()], []);
+        var swim = h.Store.Events.Single(e => e.Title == "Swim");
+        Assert.Equal(["Goggles", "Towel", "Wet kit bag"], swim.Checklist.Select(i => i.Text));
+        h.Store.TickChecklist(swim.Id, swim.Checklist[0].Id, true, Actor.User);
+
+        var shown = h.Call("get_event", $$"""{"event_id":"{{swim.Id}}"}""")["checklist"]!.AsArray();
+        Assert.True(shown[0]!["done"]!.GetValue<bool>());
+
+        // Replacing the list, keeping Goggles by its id: its tick stays.
+        var u = h.Call("propose_update", $$$"""{"event_id":"{{{swim.Id}}}","changes":{"checklist":[{"id":"{{{swim.Checklist[0].Id}}}","text":"Goggles"},{"text":"Snack"}]}}""")["proposals"]![0]!;
+        h.Proposals.Review([u["proposal_id"]!.ToString()], []);
+        var after = h.Store.GetEvent(swim.Id)!;
+        Assert.Equal(["Goggles", "Snack"], after.Checklist.Select(i => i.Text));
+        Assert.Equal([swim.Checklist[0].Id], after.Checked);
+    }
+
+    [Fact]
+    public void Leave_reminders_count_whats_left_on_the_checklist()
+    {
+        using var h = new Household();
+        var swim = h.Add("Swim", ["mia", "anna"], Household.Monday.AddHours(16), Household.Monday.AddHours(17), e =>
+        {
+            e.TravelIn = 20; // leave 3:40
+            e.DriverBack = "steve";
+            e.Checklist = [new() { Text = "Goggles" }, new() { Text = "Towel" }, new() { Text = "Wet kit bag", Leg = "back" }];
+        });
+        var leave = Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(15).AddMinutes(30), "anna", null, 15));
+        Assert.Equal("Leave in 10 min (3:40pm) · 2 on the list", leave.Title);
+        Assert.EndsWith("\n☐ Goggles, Towel", leave.Body);
+
+        h.Store.TickChecklist(swim.Id, swim.Checklist[0].Id, true, Actor.User);
+        Assert.Equal("Leave in 10 min (3:40pm) · 1 on the list", Notifications.Due(h.Store, Household.Monday.AddHours(15).AddMinutes(30), "anna", null, 15).Single().Title);
+        Assert.Contains("1 on the list", Notifications.Morning(h.Store, Household.Monday, "anna").Body);
+
+        // Before leaving the place: for those there and whoever picks up, before the end.
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(16).AddMinutes(44), "anna", null, 15));
+        var back = Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(16).AddMinutes(45), "anna", null, 15));
+        Assert.Equal("Swim ends in 15 min · 1 on the list", back.Title);
+        Assert.Equal("Before leaving: Wet kit bag", back.Body);
+        Assert.Single(Notifications.Due(h.Store, Household.Monday.AddHours(16).AddMinutes(50), "steve", null, 15));
+        h.Store.TickChecklist(swim.Id, swim.Checklist[2].Id, true, Actor.User);
+        Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(16).AddMinutes(50), "anna", null, 15));
+
+        // No travel time: a list still gets a reminder before it starts.
+        h.Add("Bake sale", ["anna"], Household.Monday.AddHours(19), Household.Monday.AddHours(20), e => e.Checklist = [new() { Text = "Cookies" }]);
+        Assert.Equal("Bake sale in 15 min · 1 on the list", Notifications.Due(h.Store, Household.Monday.AddHours(18).AddMinutes(45), "anna", null, 15).Single().Title);
     }
 
     [Fact]

@@ -1,7 +1,7 @@
-import { ArrowRight, Check, CircleHelp, FileText, MapPin, Star, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, CircleHelp, FileText, ListChecks, MapPin, Star, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { api, type CalendarEvent, type ImportInfo, type Problem, type Proposal } from '../api';
+import { api, type CalendarEvent, type ChecklistItem, type ImportInfo, type Problem, type Proposal } from '../api';
 import { apiChat } from '../assistant/apiChat';
 import { errorText, useApp } from '../state';
 import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
@@ -60,6 +60,7 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
       </div>
       {d.notes && <div className="muted small">{d.notes}</div>}
       {d.followUp && <div className="follow-up-line small"><CircleHelp aria-hidden /> Still to find out: {d.followUp}</div>}
+      {(d.checklist?.length ?? 0) > 0 && <div className="muted small"><ListChecks aria-hidden /> {checklistText(d.checklist!)}</div>}
     </div>
   );
 }
@@ -70,6 +71,14 @@ function workHoursText(v: unknown): string {
   if (!Array.isArray(v) || v.length === 0) return 'none';
   return v.map((w: { days: string[]; start: string; end: string; fromHome?: boolean }) =>
     `${w.days.map((d) => dayAbbr.get(d) ?? d).join(', ')} ${clockLabel(w.start.slice(0, 5))}–${clockLabel(w.end.slice(0, 5))}${w.fromHome ? ' (from home)' : ''}`).join('; ');
+}
+
+/** "Goggles, Towel · before leaving there: Wet kit bag". */
+function checklistText(items: ChecklistItem[]): string {
+  if (items.length === 0) return 'none';
+  const out = items.filter((i) => i.leg !== 'back').map((i) => i.text);
+  const back = items.filter((i) => i.leg === 'back').map((i) => i.text);
+  return [out.join(', '), back.length ? `before leaving there: ${back.join(', ')}` : ''].filter(Boolean).join(' · ');
 }
 
 const fieldLabel = (k: string) => k.replace(/([A-Z])/g, ' $1').toLowerCase();
@@ -89,6 +98,7 @@ function ChangeDetails({ p }: { p: Proposal }) {
     if (k === 'recurrence' && typeof v === 'string') return describeRule(v);
     if (k === 'placeId') return app.boot.places.find((x) => x.id === v)?.name ?? String(v);
     if (k === 'driverOut' || k === 'driverBack') return app.member(String(v))?.name ?? String(v);
+    if (k === 'checklist' && Array.isArray(v)) return checklistText(v as ChecklistItem[]);
     return typeof v === 'object' ? JSON.stringify(v) : String(v);
   };
   return (

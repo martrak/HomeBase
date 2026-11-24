@@ -327,6 +327,44 @@ public sealed class CalendarStore
         if (e.PlaceId is not null && !_places.ContainsKey(e.PlaceId)) throw new StoreException($"Unknown place '{e.PlaceId}'.");
         if (e.TravelIn is < 0 || e.TravelOut is < 0) throw new StoreException("Travel time can't be negative.");
         e.Category = string.IsNullOrWhiteSpace(e.Category) ? null : e.Category.Trim().ToLowerInvariant();
+        e.Checklist = e.Checklist.Where(i => !string.IsNullOrWhiteSpace(i.Text)).ToList();
+        if (e.Checklist.Count > 40) throw new StoreException("A checklist can have at most 40 items.");
+        var ids = new HashSet<string>();
+        foreach (var i in e.Checklist)
+        {
+            i.Text = i.Text.Trim();
+            if (i.Text.Length > 120) throw new StoreException("A checklist item can be at most 120 characters.");
+            i.Leg = i.Leg?.Trim().ToLowerInvariant() is ChecklistItem.Back or "return" or "after" ? ChecklistItem.Back : ChecklistItem.Out;
+            if (string.IsNullOrWhiteSpace(i.Id) || !ids.Add(i.Id)) { i.Id = RandomId("c_"); ids.Add(i.Id); }
+        }
+        // Ticks for items that are gone go too.
+        e.Checked = e.Checked.Where(k => ids.Contains(k[(k.LastIndexOf('/') + 1)..])).Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Ticks or unticks a checklist item for one occurrence (a repeating event keeps ticks per occurrence; ticks
+    /// more than 30 days old are dropped).
+    /// </summary>
+    public CalendarEvent TickChecklist(string occurrenceId, string itemId, bool done, Actor actor)
+    {
+        CalendarEvent updated;
+        lock (_gate)
+        {
+            var (eventId, occStart) = Occurrence.ParseId(occurrenceId);
+            if (!_events.TryGetValue(eventId, out var current)) throw new StoreException($"Unknown event '{eventId}'.");
+            var item = current.Checklist.FirstOrDefault(i => i.Id == itemId) ?? throw new StoreException("That isn't on the checklist any more.");
+            var occ = new Occurrence(occurrenceId, current, occStart ?? current.Start, (occStart ?? current.Start) + current.Duration);
+            var key = occ.CheckKey(itemId);
+            updated = Json.Clone(current);
+            var cutoff = $"{Clock.Now.AddDays(-30):yyyyMMddTHHmm}";
+            updated.Checked = updated.Checked.Where(k => k != key && (!k.Contains('/') || string.CompareOrdinal(k, cutoff) >= 0)).ToList();
+            if (done) updated.Checked.Add(key);
+            _events[updated.Id] = updated;
+            Put("event", updated.Id, updated);
+            Log(actor, "event", updated.Id, "update", $"{(done ? "Ticked" : "Unticked")} '{item.Text}' for '{updated.Title}'", current, updated);
+        }
+        Raise("event");
+        return Json.Clone(updated);
     }
 
     public CalendarEvent CreateEvent(CalendarEvent draft, Actor actor)
@@ -350,7 +388,7 @@ public sealed class CalendarStore
     private string MemberNames(CalendarEvent e) =>
         " (" + string.Join(", ", e.Members.Select(id => _members.TryGetValue(id, out var m) ? m.Name : id)) + ")";
 
-    private static readonly HashSet<string> ProtectedFields = ["id", "createdAt", "updatedAt", "parentId", "originalStart", "exDates", "source"];
+    private static readonly HashSet<string> ProtectedFields = ["id", "createdAt", "updatedAt", "parentId", "originalStart", "exDates", "source", "checked"];
 
     /// <summary>Applies a JSON patch of event fields (camelCase or snake_case keys) to a copy of the event.</summary>
     public static CalendarEvent ApplyPatch(CalendarEvent e, JsonObject patch)

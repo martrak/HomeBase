@@ -6,7 +6,10 @@ namespace Homebase.Core;
 /// </summary>
 public sealed record Notice(string Key, string Title, string Body, string Tag, int TtlSeconds, bool Urgent = false, bool Silent = false);
 
-/// <summary>What a person's phone should be told now: the morning summary of today, and "leave in 15 minutes".</summary>
+/// <summary>
+/// What a person's phone should be told now: the morning summary of today, "leave in 15 minutes" (with what's left on
+/// the event's checklist) and, when the event has a "before leaving the place" list, a reminder before it ends.
+/// </summary>
 public static class Notifications
 {
     /// <summary>How long after its time a morning summary still goes out (the PC was asleep, the app restarting).</summary>
@@ -24,7 +27,10 @@ public static class Notifications
         if (morningAt is { } at && now.TimeOfDay >= at.ToTimeSpan() && now.TimeOfDay < at.ToTimeSpan() + MorningGrace)
             list.Add(Morning(store, now.Date, memberId));
         if (leaveMinutes is int lead && memberId is not null)
+        {
             list.AddRange(Leave(store, now, memberId, lead));
+            list.AddRange(Back(store, now, memberId, lead));
+        }
         return list;
     }
 
@@ -54,7 +60,7 @@ public static class Notifications
             if (o.Event.AllDay) { lines.Add($"All day: {o.Event.Title}{who}"); continue; }
             var travel = planner.TravelFor(o);
             var leave = travel is { TravelIn: > 0 } ? $" (leave {TimeText.Clock(travel.BusyStart)})" : "";
-            lines.Add($"{TimeText.Clock(o.Start)} {o.Event.Title}{who}{leave}{(driving ? " · you drive" : "")}");
+            lines.Add($"{TimeText.Clock(o.Start)} {o.Event.Title}{who}{leave}{(driving ? " · you drive" : "")}{Count(Remaining(o, ChecklistItem.Out))}");
         }
 
         var problems = planner.Problems().Where(p => !p.Resolved && p.Kind is "care_gap" or "ride_gap" && p.Start < day.AddDays(1) && p.End > day).ToList();
@@ -67,9 +73,10 @@ public static class Notifications
     }
 
     /// <summary>
-    /// "Leave in 15 min": for timed events this person is in (and not off for) or drives, that have a leave-by time
-    /// (travel), from <paramref name="lead"/> minutes before it until it passes. Keyed by the leave time, so a moved
-    /// event reminds again.
+    /// "Leave in 15 min": for timed events this person is in (and not off for) or drives, from <paramref name="lead"/>
+    /// minutes before leave-by (start minus travel) until then. Events without travel time only remind when their
+    /// checklist has something left to do. The count of what's left on the "before leaving home" list goes in the
+    /// title, the items in the body. Keyed by the leave time, so a moved event reminds again.
     /// </summary>
     public static IEnumerable<Notice> Leave(CalendarStore store, DateTime now, string memberId, int lead)
     {
@@ -82,8 +89,10 @@ public static class Notifications
             var going = o.Event.Members.Contains(memberId) && !off.Contains(memberId);
             var driving = o.Event.DriverOut == memberId && !o.Event.Members.All(off.Contains);
             if (!going && !driving) continue;
-            if (planner.TravelFor(o) is not { TravelIn: > 0 } travel) continue;
-            var leaveBy = travel.BusyStart;
+            var left = Remaining(o, ChecklistItem.Out);
+            var travel = planner.TravelFor(o) is { TravelIn: > 0 } t ? t : null;
+            if (travel is null && left.Count == 0) continue;
+            var leaveBy = travel?.BusyStart ?? o.Start;
             if (now < leaveBy.AddMinutes(-lead) || now >= leaveBy) continue;
             var minutes = (int)Math.Ceiling((leaveBy - now).TotalMinutes);
             var others = o.Event.Members.Where(id => id != memberId && !off.Contains(id)).Select(Name).ToList();
@@ -93,9 +102,38 @@ public static class Notifications
                 $"{o.Event.Title} at {TimeText.Clock(o.Start)}",
                 where,
                 driving && !going ? $"you drive {string.Join(", ", others)}" : others.Count > 0 ? $"with {string.Join(", ", others)}" : null,
-            }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            yield return new Notice($"leave:{o.OccurrenceId}:{leaveBy:yyyyMMddTHHmm}", $"Leave in {minutes} min ({TimeText.Clock(leaveBy)})", body,
+            }.Where(s => !string.IsNullOrWhiteSpace(s))) + ListLine(left);
+            var title = travel is not null ? $"Leave in {minutes} min ({TimeText.Clock(leaveBy)})" : $"{o.Event.Title} in {minutes} min";
+            yield return new Notice($"leave:{o.OccurrenceId}:{leaveBy:yyyyMMddTHHmm}", title + Count(left), body,
                 $"leave-{o.OccurrenceId}", TtlSeconds: Math.Max(60, (int)(leaveBy - now).TotalSeconds), Urgent: true);
         }
     }
+
+    /// <summary>
+    /// "Swim ends in 15 min · 2 on the list": the "before leaving the place" checklist, <paramref name="lead"/> minutes
+    /// before the end, for people at the event and whoever picks up. Only while something on it is left.
+    /// </summary>
+    public static IEnumerable<Notice> Back(CalendarStore store, DateTime now, string memberId, int lead)
+    {
+        var planner = Planner.For(store, now.Date.AddDays(-1), now.Date.AddDays(2));
+        foreach (var o in planner.Occurrences.Where(o => !o.Event.AllDay && o.End > now && o.End <= now.AddMinutes(lead)))
+        {
+            var off = planner.OffFor(o);
+            var there = o.Event.Members.Contains(memberId) && !off.Contains(memberId);
+            var pickingUp = o.Event.DriverBack == memberId && !o.Event.Members.All(off.Contains);
+            if (!there && !pickingUp) continue;
+            var left = Remaining(o, ChecklistItem.Back);
+            if (left.Count == 0) continue;
+            var minutes = (int)Math.Ceiling((o.End - now).TotalMinutes);
+            yield return new Notice($"back:{o.OccurrenceId}:{o.End:yyyyMMddTHHmm}", $"{o.Event.Title} ends in {minutes} min{Count(left)}",
+                "Before leaving: " + string.Join(", ", left), $"back-{o.OccurrenceId}", TtlSeconds: Math.Max(60, (int)(o.End - now).TotalSeconds), Urgent: true);
+        }
+    }
+
+    private static List<string> Remaining(Occurrence o, string leg) => o.Checklist(leg).Where(c => !c.Done).Select(c => c.Item.Text).ToList();
+
+    /// <summary>" · 3 on the list", or nothing.</summary>
+    private static string Count(List<string> left) => left.Count == 0 ? "" : $" · {left.Count} on the list";
+
+    private static string ListLine(List<string> left) => left.Count == 0 ? "" : "\n☐ " + string.Join(", ", left);
 }

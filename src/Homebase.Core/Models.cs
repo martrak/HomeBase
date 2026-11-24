@@ -83,6 +83,12 @@ public sealed class CalendarEvent
     /// answer is in, or by the user from the event sheet.
     /// </summary>
     public string? FollowUp { get; set; }
+    /// <summary>Things to bring or do before leaving home (<see cref="ChecklistItem.Out"/>) and before leaving the place
+    /// (<see cref="ChecklistItem.Back"/>), e.g. goggles and towel; the wet kit bag.</summary>
+    public List<ChecklistItem> Checklist { get; set; } = [];
+    /// <summary>Ticked items: the item ID, or for a repeating event "yyyyMMddTHHmm/itemId" (per occurrence), so
+    /// each week starts unticked. Changed only by <see cref="CalendarStore.TickChecklist"/>.</summary>
+    public List<string> Checked { get; set; } = [];
     public string? Category { get; set; }
     public bool Important { get; set; }
     public List<int> RemindMinutes { get; set; } = [];
@@ -93,6 +99,18 @@ public sealed class CalendarEvent
 
     public bool HasLocation => PlaceId is not null || !string.IsNullOrWhiteSpace(Address);
     public TimeSpan Duration => End - Start;
+}
+
+/// <summary>One thing on an event's checklist.</summary>
+public sealed class ChecklistItem
+{
+    public const string Out = "out";
+    public const string Back = "back";
+
+    public string Id { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary><see cref="Out"/>: before leaving home. <see cref="Back"/>: before leaving the place.</summary>
+    public string Leg { get; set; } = Out;
 }
 
 /// <summary>A care gap the user deliberately accepted, with a reason.</summary>
@@ -187,6 +205,13 @@ public sealed record Occurrence(string OccurrenceId, CalendarEvent Event, DateTi
 {
     public bool IsRecurring => Event.Recurrence is not null;
     public string EventId => Event.Id;
+
+    /// <summary>The key a ticked checklist item is kept under for this occurrence (see <see cref="CalendarEvent.Checked"/>).</summary>
+    public string CheckKey(string itemId) => Event.Recurrence is null ? itemId : $"{Start:yyyyMMddTHHmm}/{itemId}";
+
+    /// <summary>This occurrence's checklist (one leg, or both), each with whether it's ticked.</summary>
+    public List<(ChecklistItem Item, bool Done)> Checklist(string? leg = null) =>
+        Event.Checklist.Where(i => leg is null || i.Leg == leg).Select(i => (i, Event.Checked.Contains(CheckKey(i.Id)))).ToList();
 
     public static string MakeId(CalendarEvent e, DateTime start) =>
         e.Recurrence is null ? e.Id : $"{e.Id}@{start:yyyyMMddTHHmm}";

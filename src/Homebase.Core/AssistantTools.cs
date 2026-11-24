@@ -66,6 +66,12 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         ["travel_out"] = Int("Override travel minutes back"),
         ["notes"] = Str("Free text"),
         ["follow_up"] = Str("The question you're still asking about this event, in a few words (e.g. 'What time does it end?', 'Who drives?'). Set it whenever you propose with a detail missing or guessed and ask about it in your reply; the calendar marks the event until it's answered. Clear it (null) with propose_update once nothing is left to ask."),
+        ["checklist"] = Arr(Obj(new JsonObject
+        {
+            ["text"] = Str("What to bring or do, short (e.g. 'Goggles', 'Fill water bottle')"),
+            ["leg"] = Str("out (default): before leaving home. back: before leaving the place to come home (e.g. 'Wet kit bag', 'Collect coats')"),
+            ["id"] = Str("Existing item's ID, to keep it (and its ticks) when changing the list"),
+        }, "text"), "Checklist for the event. In propose_update it replaces the whole list: include the items that stay, with their ids. [] clears it."),
         ["category"] = Str("school, work, medical, sport, social, travel, other"),
         ["important"] = Bool("Mark as an important date"),
         ["remind_minutes"] = Arr(new JsonObject { ["type"] = "integer" }, "Reminder offsets in minutes before start"),
@@ -137,7 +143,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             Obj(new JsonObject
             {
                 ["event_id"] = Str("Event or occurrence ID"),
-                ["changes"] = Any("Fields to change, same names as in event drafts (title, members, start, end, location, notes, follow_up, important, kids_along, driver_out, ...)"),
+                ["changes"] = Any("Fields to change, same names as in event drafts (title, members, start, end, location, notes, follow_up, checklist, important, kids_along, driver_out, ...)"),
                 ["scope"] = Str("occurrence (default), following, series"),
             }, "event_id", "changes"), ProposeUpdate),
         new("propose_delete", "Propose deleting events. For a repeating event, an occurrence ID with scope occurrence cancels just that day (e.g. a no-school day).",
@@ -274,6 +280,8 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         if (e.DriverBack is not null) j["driver_back"] = e.DriverBack;
         if (!string.IsNullOrEmpty(e.Notes)) j["notes"] = e.Notes;
         if (!string.IsNullOrEmpty(e.FollowUp)) j["follow_up"] = e.FollowUp;
+        if (e.Checklist.Count > 0)
+            j["checklist"] = new JsonArray(o.Checklist().Select(c => (JsonNode)new JsonObject { ["id"] = c.Item.Id, ["text"] = c.Item.Text, ["leg"] = c.Item.Leg, ["done"] = c.Done }).ToArray());
         if (planner?.OffFor(o) is { Count: > 0 } off) j["skipped_for_holiday"] = new JsonArray(off.Select(id => (JsonNode)id).ToArray());
         if (planner?.TravelFor(o) is { } travel && (travel.TravelIn > 0 || travel.TravelUnknown))
         {

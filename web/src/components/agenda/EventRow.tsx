@@ -1,4 +1,4 @@
-import { Car, CircleHelp, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
+import { Car, CircleHelp, ListChecks, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
 import type { Occ } from '../../api';
 import { useApp } from '../../state';
 import { parse, range, timeStr } from '../../time';
@@ -58,6 +58,15 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
           <MemberChips ids={occ.members} />
           {occ.locationName && <span className="loc"><MapPin aria-hidden /> {occ.locationName}</span>}
           {occ.travelUnknown && <span className="muted">travel time unknown</span>}
+          {(occ.checklist?.length ?? 0) > 0 && (() => {
+            const left = occ.checklist!.filter((c) => !c.done);
+            return (
+              <span className={`muted checklist-count ${left.length === 0 ? 'all-done' : ''}`}
+                title={left.length ? `Still to do: ${left.map((c) => c.text).join(', ')}` : 'Checklist done'}>
+                <ListChecks aria-hidden /> {occ.checklist!.length - left.length}/{occ.checklist!.length}
+              </span>
+            );
+          })()}
           {(occ.driverOut || occ.driverBack) && (
             <span className="muted"><Car aria-hidden /> {[occ.driverOut, occ.driverBack].filter(Boolean).map((d) => app.member(d!)?.name).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</span>
           )}

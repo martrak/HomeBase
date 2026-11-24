@@ -206,6 +206,7 @@ public sealed partial class WebApi
             category = e.Category,
             notes = e.Notes,
             followUp = e.FollowUp,
+            checklist = o.Checklist().Select(c => new { id = c.Item.Id, text = c.Item.Text, leg = c.Item.Leg, done = c.Done }).ToList(),
             recurring = e.Recurrence is not null || e.ParentId is not null,
             transport = e.Transport,
             driverOut = e.DriverOut,
@@ -312,6 +313,14 @@ public sealed partial class WebApi
             scope ??= "occurrence";
             if (current.Recurrence is not null && occStart is not null && scope == "occurrence") patch.Remove("recurrence");
             return Ok(_store.UpdateEvent(id, scope, patch, Actor.User));
+        });
+        // Ticking a checklist item for this occurrence only (body { done }).
+        app.MapPost("/api/occurrences/{id}/checklist/{itemId}", async (HttpContext ctx, string id, string itemId) =>
+        {
+            var body = await ReadJson<JsonObject>(ctx);
+            var done = body["done"] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : throw new ApiException(400, "done must be true or false.");
+            _store.TickChecklist(id, itemId, done, Actor.User);
+            return Results.NoContent();
         });
         app.MapDelete("/api/occurrences/{id}", (string id, string? scope) => { _store.DeleteEvent(id, scope ?? "occurrence", Actor.User); return Results.NoContent(); });
 
