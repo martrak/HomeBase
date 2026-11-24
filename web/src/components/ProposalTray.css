@@ -1,0 +1,22 @@
+/* Pending proposals above the conversation, newest on top (ProposalTray.tsx). Its own scroller, so a long list
+   never pushes the chat off the pane. */
+.proposal-tray { flex: none; max-height: 55%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--panel-2); border-bottom: 1px solid var(--line); box-shadow: 0 4px 10px rgb(0 0 0 / 0.06); position: relative; z-index: 3; }
+/* Moved down to the top of what's visible while the keyboard is open (useKeepInView): it floats over the chat. */
+.proposal-tray.floating { box-shadow: 0 6px 18px rgb(0 0 0 / 0.18); }
+.proposal-tray .pending-bar { position: sticky; top: -8px; z-index: 2; display: flex; align-items: center; gap: 8px; margin: -8px -12px 0; padding: 6px 12px; font-size: 0.8em; font-weight: 600; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
+.tray-card { position: relative; flex: none; }
+.tray-card .proposal.in-chat { margin: 0; }
+/* A follow-up replacing a card: the old one sits over the top while it fades out. */
+.tray-card-old { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
+/* Rejected by a reply, waiting on what Claude proposes next. */
+.tray-card.held .tray-card-body { opacity: 0.55; pointer-events: none; transition: opacity 0.2s; }
+.tray-card.out, .tray-card.morph { pointer-events: none; }
+.tray-held-note, .tray-card-old .tray-held-note { font-size: 0.78em; color: var(--muted); padding: 3px 4px 0; }
+/* Just arrived: a brief glow once it has slid in. */
+.tray-card.in .proposal { animation: tray-glow 2.6s ease-out 0.3s backwards; }
+@keyframes tray-glow {
+  0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ghost) 70%, transparent), 0 0 16px 2px color-mix(in srgb, var(--ghost) 35%, transparent); }
+  100% { box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) { .tray-card.in .proposal { animation: none; } }
+.tray-card-old > .proposal { opacity: 0.55; }

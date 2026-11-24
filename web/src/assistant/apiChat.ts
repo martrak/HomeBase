@@ -23,8 +23,16 @@ export type ChatItem =
   /** The assistant ended the conversation here: what comes after is a fresh chat for Claude. */
   | { kind: 'end' };
 
+/**
+ * The user's latest message, while its reply settles which proposal cards stay. Replying instead of accepting
+ * rejects this chat's waiting proposals (the server does it as the turn starts): `held` are their IDs, kept on screen
+ * until the reply shows whether a follow-up takes each one's place. `arrived` are the proposals the reply made, in
+ * order; `done` is set once it finished.
+ */
+export interface Reply { held: string[]; arrived: string[]; done: boolean }
+
 /** `cost` is the estimated US$ spent on this conversation; `configured` is false when the server has no Claude key. */
-export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; configured: boolean }
+export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; configured: boolean; reply: Reply | null }
 
 /** A file the user attached, prepared (prepare.ts) and uploaded; `path` is its source_ref, "import:<id>". */
 export interface ChatFile { blob: Blob; name: string; path: string; importId: number; kind: AttachmentKind; text?: string; unreadable?: boolean }
@@ -46,7 +54,7 @@ const EVENT_TYPES = ['turn', 'text', 'tool', 'proposals', 'ui', 'done'];
 
 // ------------------------------------------------------------------ store
 
-let state: ChatState = { items: [], busy: false, cost: 0, configured: true };
+let state: ChatState = { items: [], busy: false, cost: 0, configured: true, reply: null };
 const queue: Queued[] = [];
 const listeners = new Set<() => void>();
 /** The turn running now (this tab's or another of this user's tabs). */
@@ -128,7 +136,7 @@ export const apiChat = {
     queue.length = 0;
     running = null;
     starting = false;
-    set({ items: [], busy: false, cost: 0 });
+    set({ items: [], busy: false, cost: 0, reply: null });
     try { await api.newChat(); } catch (e) { push({ kind: 'error', text: describe(e) }); }
   },
 };
@@ -154,6 +162,8 @@ async function drain() {
   if (state.busy || queue.length === 0) return;
   const gen = generation;
   const next = queue.shift()!;
+  // A message (not an app note) answers this chat's waiting proposals: the server rejects them as the turn starts.
+  if (!next.notice) set({ reply: { held: currentChatProposals(state.items), arrived: [], done: false } });
   push(next.display);
   set({ busy: true });
   starting = true;
@@ -176,7 +186,7 @@ async function drain() {
     if (gen !== generation) return;
     queue.length = 0;
     push({ kind: 'error', text: describe(e) });
-    set({ busy: false });
+    set({ busy: false, reply: state.reply && { ...state.reply, done: true } });
   } finally {
     starting = false;
   }
@@ -204,6 +214,7 @@ function onEvent(e: TurnEvent) {
     case 'proposals':
       for (const p of e.items) arrivedProposals.add(p.id);
       push({ kind: 'proposals', items: e.items });
+      if (state.reply && !state.reply.done) set({ reply: { ...state.reply, arrived: [...state.reply.arrived, ...e.items.map((p) => p.id)] } });
       break;
     case 'ui':
       if (mine.has(e.turnId)) uiBus.emit(e.command);
@@ -214,11 +225,21 @@ function onEvent(e: TurnEvent) {
       if (e.ended) items.push({ kind: 'end' });
       running = null;
       mine.delete(e.turnId);
-      set({ items, busy: false, cost: e.conversationCost });
+      set({ items, busy: false, cost: e.conversationCost, reply: state.reply && { ...state.reply, done: true } });
       void drain();
       break;
     }
   }
+}
+
+/** Proposals made since the latest end-of-conversation divider: the ones a reply now answers (as the server sees it). */
+function currentChatProposals(items: ChatItem[]): string[] {
+  const ids: string[] = [];
+  for (const it of items) {
+    if (it.kind === 'end') ids.length = 0;
+    else if (it.kind === 'proposals') for (const m of it.items) if (!ids.includes(m.id)) ids.push(m.id);
+  }
+  return ids;
 }
 
 function describe(err: unknown): string {

@@ -11,7 +11,11 @@ public sealed class AssistantOptions
     public int MaxTokens { get; init; } = 16000;
     /// <summary>Tool rounds per message before giving up, so a confused loop can't run forever.</summary>
     public int MaxRounds { get; init; } = 25;
-    public int TurnsPerHour { get; init; } = 30;
+    /// <summary>
+    /// Messages a person can send in an hour (<c>Assistant:TurnsPerHour</c>). Notes from the app (review results) don't
+    /// count. The monthly ceiling is what limits spend; this only stops a runaway client.
+    /// </summary>
+    public int TurnsPerHour { get; init; } = 100;
     /// <summary>The hidden monthly ceiling per household, unless the household's own setting overrides it.</summary>
     public decimal DefaultCeilingUsd { get; init; } = 25m;
     /// <summary>Above this a household's month is logged for the operator (a CloudWatch alarm in the cloud).</summary>
@@ -30,6 +34,7 @@ public sealed class AssistantOptions
     public static AssistantOptions From(IConfiguration config) => new()
     {
         ApiKey = config["ANTHROPIC_API_KEY"],
+        TurnsPerHour = int.TryParse(config["Assistant:TurnsPerHour"], out var perHour) && perHour > 0 ? perHour : 100,
         IdleEndAfter = IdleEndOverride(config) ?? TimeSpan.FromHours(2),
     };
 

@@ -5,6 +5,8 @@ import { errorText, useApp, type AskTarget } from '../state';
 import { dayLabel, longDayLabel, parse, range } from '../time';
 import { apiChat, type ChatFile } from '../assistant/apiChat';
 import { messageProblem, prepare, type Prepared } from '../imports/prepare';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
+import { SlideAway } from './SlideAway';
 import './Composer.css';
 
 /** An attached file: prepared (shrunk, converted, checked) as soon as it's added, uploaded on Send. */
@@ -62,6 +64,8 @@ export function Composer() {
   const camera = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const [about, setAbout] = useState<AskTarget | null>(null);
+  // While typing on a phone, the suggestions only take room from the conversation.
+  const keyboard = useKeyboardOpen();
 
   // "Ask" on an event or a day: show what this is about and put the cursor in the box.
   useEffect(() => {
@@ -132,15 +136,15 @@ export function Composer() {
             {about.kind === 'day' ? <b>{longDayLabel(dayDate(about.date))}</b> : <AboutEvent occ={about.occ} />}
             <button className="link" onClick={() => setAbout(null)} aria-label={about.kind === 'day' ? 'Not about this day' : 'Not about this event'}><X aria-hidden /></button>
           </div>
-          <div className="quick">
+          <SlideAway hidden={keyboard}><div className="quick">
             {(about.kind === 'day' ? dayStarters : eventStarters).map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => start(q.text)}>{q.label}</button>)}
-          </div>
+          </div></SlideAway>
         </>
       ) : (
-        <div className="quick">
+        <SlideAway hidden={keyboard}><div className="quick">
           {quick.map((q) => <button key={q.label} className="qbtn" disabled={busy} onClick={() => void send(q.text)}>{q.label}</button>)}
           <button className="qbtn" onClick={() => picker.current?.click()}>Import…</button>
-        </div>
+        </div></SlideAway>
       )}
       {files.length > 0 && (
         <div className="attachments">

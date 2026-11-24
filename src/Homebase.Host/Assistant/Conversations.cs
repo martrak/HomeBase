@@ -13,8 +13,10 @@ public sealed record AttachedFile(long ImportId, string Name, string Kind, strin
 
 /// <summary>The stored shapes of <see cref="ConversationMessage.ContentJson"/>, per <see cref="MessageKind"/>.</summary>
 /// <remarks><c>DateNote</c>: set when the household's date had moved on since the conversation's previous turn; Claude
-/// sees it ahead of the message, the chat pane doesn't. Saved, so every later request sends the same history.</remarks>
-public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null);
+/// sees it ahead of the message, the chat pane doesn't. Saved, so every later request sends the same history.
+/// <c>RejectedNote</c>: the proposals this conversation had waiting, rejected because the user replied instead of
+/// accepting them (<see cref="RejectedByReplyNote"/>); Claude sees it ahead of the message too.</remarks>
+public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null, string? RejectedNote = null);
 public sealed record NoticeContent(string Text, string? DateNote = null);
 
 /// <summary>A file's bytes and type, for sending an image or PDF to Claude in the turn it was attached.</summary>
@@ -64,7 +66,7 @@ public static class Conversations
                 {
                     case MessageKind.User:
                         var user = JsonSerializer.Deserialize<UserContent>(m.ContentJson, Json.Web)!;
-                        part.Add(Message("user", WithNote(turnId == currentTurnId ? await UserBlocksAsync(user, readFile) : EarlierUserBlocks(user), user.DateNote)));
+                        part.Add(Message("user", WithNote(WithNote(turnId == currentTurnId ? await UserBlocksAsync(user, readFile) : EarlierUserBlocks(user), user.RejectedNote), user.DateNote)));
                         break;
                     case MessageKind.Notice:
                         var notice = JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!;
@@ -112,6 +114,33 @@ public static class Conversations
             $"It is now {Day(nowLocal)}, {nowLocal.ToString("HH:mm", CultureInfo.InvariantCulture)} ({timeZone}). Earlier mentions of \"today\", " +
             "\"tomorrow\" and the like meant the old date, and what get_context returned then is out of date: resolve dates from today, " +
             "and call get_context again before relying on upcoming events.";
+    }
+
+    /// <summary>
+    /// Told to Claude ahead of a message the user sent while proposals from this conversation were waiting: replying
+    /// instead of accepting rejects them, and a follow-up proposal takes the old card's place in the pane.
+    /// </summary>
+    public static string RejectedByReplyNote(IEnumerable<string> summaries) =>
+        "[Homebase] The user replied instead of accepting, so these waiting proposals were rejected: " +
+        string.Join(", ", summaries.Select(s => $"'{s}'")) + ". If their message changes one or still wants it, propose it again " +
+        "(with the change) in this reply: the new card takes the old one's place. Don't withdraw them; they're already gone.";
+
+    /// <summary>
+    /// The proposals made in the conversation since its latest end-of-conversation divider (the chat Claude can still
+    /// see), from the turns before <paramref name="beforeTurnId"/>.
+    /// </summary>
+    public static List<string> CurrentChatProposals(IReadOnlyList<ConversationMessage> messages, long beforeTurnId)
+    {
+        var ids = new List<string>();
+        foreach (var m in messages.OrderBy(m => m.Seq))
+        {
+            if (m.TurnId == beforeTurnId) break;
+            if (m.Kind == MessageKind.End) { ids.Clear(); continue; }
+            if (m.Kind != MessageKind.ToolResults || JsonNode.Parse(m.ContentJson)?["proposals"] is not JsonArray list) continue;
+            foreach (var p in list)
+                if (p?["id"]?.GetValue<string>() is { } id && !ids.Contains(id)) ids.Add(id);
+        }
+        return ids;
     }
 
     private static JsonObject Message(string role, JsonNode content) => new() { ["role"] = role, ["content"] = content };

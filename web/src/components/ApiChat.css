@@ -18,39 +18,12 @@
 .chat-end-label { white-space: nowrap; }
 .chat-end-reopen { order: 3; flex: none; }
 
-/* Proposals in the conversation. A pending one sticks at the top (its offset set inline, so several stack). */
-.chat-proposal { align-self: stretch; box-sizing: border-box; }
-.api-chat .chat-proposal.closing { overflow: hidden; pointer-events: none; padding-bottom: 0; margin-bottom: 0; }
-.api-chat .chat-proposal.closing:not(.pending) { position: relative; } /* a sticky one is already positioned, for the line */
-/* The outcome line, faded in over the closing card at exactly where the real one will be. */
-.closing-line { position: absolute; top: 0; left: 0; right: 0; opacity: 0; }
-/* The strip of chat background under each card keeps scrolling messages from showing between stacked cards. */
-.chat-proposal.pending { position: sticky; z-index: 2; padding-bottom: 6px; margin-bottom: -6px; background: var(--panel-2); }
-.chat-proposal.pending .proposal { box-shadow: 0 4px 14px rgb(0 0 0 / 0.1); }
-.chat-proposal .proposal.in-chat { margin: 0; }
-.pending-bar { position: sticky; top: 0; z-index: 3; align-self: stretch; display: flex; align-items: center; gap: 8px; margin: -10px -12px 0; padding: 6px 12px; font-size: 0.8em; font-weight: 600; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
-.chat-decided { align-self: stretch; font-size: 0.82em; color: var(--muted); padding: 3px 10px; border-left: 3px solid var(--line); }
-.chat-decided-status { font-weight: 600; }
-.chat-decided.accepted, .chat-decided.auto_accepted { border-left-color: var(--ok); }
-.chat-decided.accepted .chat-decided-status, .chat-decided.auto_accepted .chat-decided-status { color: var(--ok); }
-.chat-decided.rejected .chat-decided-status, .chat-decided.failed .chat-decided-status { color: var(--gap); }
-.chat-decided.rejected, .chat-decided.failed { border-left-color: var(--gap); }
-
-/* A proposal arriving live: the card opens from a horizontal line across its middle, up and down at once, then glows briefly. */
-.chat-proposal.arriving { animation: card-open 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; } /* its height grows alongside (ApiChat.tsx) */
-@keyframes card-open { from { clip-path: inset(50% 0 50% 0 round var(--radius)); } to { clip-path: inset(0 0 0 0 round var(--radius)); } }
-.chat-proposal.arriving .proposal { animation: card-glow 2.6s ease-out 0.3s backwards; }
-@keyframes card-glow {
-  0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ghost) 70%, transparent), 0 0 16px 2px color-mix(in srgb, var(--ghost) 35%, transparent); }
-  100% { box-shadow: 0 4px 14px rgb(0 0 0 / 0.1); }
-}
-@media (prefers-reduced-motion: reduce) { .chat-proposal.arriving { animation: none; } }
-
 /* What Claude did last in this reply: one line under the conversation, above the composer, replacing a chip per tool call. */
-/* Under the conversation: the activity line on the left, End conversation on the right. */
+/* Under the conversation: what Claude did last. Hidden while the keyboard is open. */
 .chat-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 8px 2px 12px; background: var(--panel); border-top: 1px solid var(--line); min-height: 28px; }
 .chat-activity { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 0.8em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-end-btn { flex: none; font-size: 0.8em; color: var(--muted); }
+/* End conversation: the last thing in the conversation, on the right. */
+.chat-end-btn { align-self: flex-end; flex: none; font-size: 0.8em; color: var(--muted); margin-top: 2px; }
 .chat-end-btn:hover { color: var(--ink); }
 .chat-activity svg { width: 14px; height: 14px; flex: none; }
 .chat-activity.running { color: var(--accent); }

@@ -109,6 +109,7 @@ public sealed class AssistantTurnProcessor(
     {
         var stored = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId).OrderBy(m => m.Seq).ToListAsync(ct);
         await NoteDateChangeAsync(turn, stored, ct);
+        await RejectRepliedToAsync(turn, stored, ct);
         var statuses = await db.AssistantTurns.Where(t => t.ConversationId == conversation.ConversationId).ToDictionaryAsync(t => t.TurnId, t => t.Status, ct);
         var history = await Conversations.BuildHistoryAsync(stored, statuses, turn.TurnId, ReadFileAsync);
         var seq = stored.Count == 0 ? 0 : stored.Max(m => m.Seq);
@@ -250,6 +251,35 @@ public sealed class AssistantTurnProcessor(
         }
         await db.SaveChangesAsync(ct);
         log.LogInformation("Date changed since the last turn; noted: TurnId={TurnId}", [turn.TurnId]);
+    }
+
+    /// <summary>
+    /// The user wrote back instead of accepting: the proposals this chat still has waiting are rejected, and the note
+    /// on the message tells Claude which (see <see cref="Conversations.RejectedByReplyNote"/>). App notes (a review
+    /// result) don't count as a reply. Once per turn: a message already noted keeps its note.
+    /// </summary>
+    private async Task RejectRepliedToAsync(AssistantTurn turn, List<ConversationMessage> stored, CancellationToken ct)
+    {
+        var message = stored.FirstOrDefault(m => m.TurnId == turn.TurnId && m.Kind == MessageKind.User);
+        if (message is null) return;
+        var content = JsonSerializer.Deserialize<UserContent>(message.ContentJson, Json.Web)!;
+        if (content.RejectedNote is not null) return;
+        var ids = Conversations.CurrentChatProposals(stored, turn.TurnId);
+        if (ids.Count == 0) return;
+
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ScopedCurrentUser>().Set(user.UserId, user.HouseholdId);
+        var calendar = scope.ServiceProvider.GetRequiredService<CalendarContext>();
+        calendar.Open(write: true);
+        var waiting = ids.Where(id => calendar.Proposals.Store.GetProposal(id)?.Status == ProposalStatus.Pending).ToList();
+        if (waiting.Count == 0) return;
+        var outcome = calendar.Proposals.Review([], waiting);
+        await calendar.CommitAsync(CancellationToken.None);
+        if (outcome.Rejected.Count == 0) return;
+
+        message.ContentJson = Conversations.Serialize(content with { RejectedNote = Conversations.RejectedByReplyNote(outcome.Rejected.Select(p => p.Summary)) });
+        await db.SaveChangesAsync(ct);
+        log.LogInformation("Replied to instead of accepted; rejected: TurnId={TurnId} Rejected={Rejected}", [turn.TurnId, outcome.Rejected.Count]);
     }
 
     private async Task<string> WhoIsWritingAsync(CancellationToken ct)

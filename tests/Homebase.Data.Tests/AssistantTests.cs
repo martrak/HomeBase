@@ -112,6 +112,82 @@ public sealed class AssistantTests : IDisposable
     }
 
     [Fact]
+    public async Task Replying_instead_of_accepting_rejects_the_chats_waiting_proposals()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        _pg.Claude.Reply = n => n == 0 ? FakeClaude.Tools(("propose_note", new JsonObject { ["text"] = "Soccer is at the north field." })) : FakeClaude.Text("Proposed.");
+        await RunAsync(user, home, await SendAsync(user, home, "Remember soccer is at the north field"));
+
+        // An app note (a review result) isn't a reply: the proposal still waits.
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = _ => FakeClaude.Text("Noted.");
+        await RunAsync(user, home, await SendAsync(user, home, "[Homebase] Something", notice: true));
+        static string LastUserText(Anthropic.Models.Messages.MessageCreateParams r) => r.Messages[^1].ToString();
+        Assert.DoesNotContain("replied instead of accepting", LastUserText(_pg.Claude.Requests[^1]));
+        await using (var scope = _pg.As(user, home))
+        {
+            var calendar = Calendar(scope);
+            calendar.Open(write: false);
+            Assert.Equal("pending", Assert.Single(calendar.Store.Proposals).Status);
+        }
+
+        // Writing back does: it's rejected, and Claude is told which, ahead of the message.
+        _pg.Claude.Reset();
+        await RunAsync(user, home, await SendAsync(user, home, "Actually it's the south field"));
+        var sent = LastUserText(_pg.Claude.Requests[^1]);
+        Assert.Contains("replied instead of accepting, so these waiting proposals were rejected", sent);
+        Assert.Contains("Note: Soccer is at the north field.", sent);
+        Assert.True(sent.IndexOf("replied instead", StringComparison.Ordinal) < sent.IndexOf("south field", StringComparison.Ordinal));
+        await using (var scope = _pg.As(user, home))
+        {
+            var calendar = Calendar(scope);
+            calendar.Open(write: false);
+            Assert.Equal("rejected", Assert.Single(calendar.Store.Proposals).Status);
+        }
+        // The chat pane doesn't show the note.
+        var items = (await CurrentAsync(user, home))["items"]!.AsArray();
+        Assert.DoesNotContain(items, i => i!["text"]?.GetValue<string>()?.Contains("replied instead") == true);
+
+        // Nothing left waiting: the next message carries no note.
+        _pg.Claude.Reset();
+        await RunAsync(user, home, await SendAsync(user, home, "Thanks"));
+        Assert.DoesNotContain("replied instead", LastUserText(_pg.Claude.Requests[^1]));
+    }
+
+    [Fact]
+    public async Task The_hourly_limit_counts_what_the_person_sent_not_app_notes()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        await RunAsync(user, home, await SendAsync(user, home, "Hello"));
+        // Fill the hour: 99 earlier review notes, then 99 more typed messages (with the first, 100).
+        async Task FillAsync(MessageKind kind)
+        {
+            await using var scope = _pg.As(user, home);
+            var db = Db(scope);
+            var conversation = await db.Conversations.SingleAsync();
+            var seq = await db.ConversationMessages.MaxAsync(m => m.Seq);
+            for (var i = 0; i < 99; i++)
+            {
+                var turn = new AssistantTurn { UserId = user, ConversationId = conversation.ConversationId, Status = TurnStatus.Done };
+                db.AssistantTurns.Add(turn);
+                await db.SaveChangesAsync();
+                db.ConversationMessages.Add(new ConversationMessage
+                {
+                    ConversationId = conversation.ConversationId, Seq = ++seq, TurnId = turn.TurnId, Kind = kind,
+                    ContentJson = kind == MessageKind.Notice ? Conversations.Serialize(new NoticeContent("[Homebase] x")) : Conversations.Serialize(new UserContent("x", [])),
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        await FillAsync(MessageKind.Notice);
+        await RunAsync(user, home, await SendAsync(user, home, "Still fine")); // notes don't count
+        await FillAsync(MessageKind.User);
+        var limited = await Assert.ThrowsAsync<ApiException>(() => SendAsync(user, home, "One too many"));
+        Assert.Equal(429, limited.Status);
+    }
+
+    [Fact]
     public async Task A_refusal_fails_the_turn_and_is_left_out_of_the_next_one()
     {
         var (user, home) = await _pg.NewHouseholdAsync();
@@ -187,7 +263,7 @@ public sealed class AssistantTests : IDisposable
             var conversation = new Conversation { UserId = other, LastActivityUtc = DateTime.UtcNow };
             db.Conversations.Add(conversation);
             await db.SaveChangesAsync();
-            for (var i = 0; i < 30; i++) db.AssistantTurns.Add(new AssistantTurn { UserId = other, ConversationId = conversation.ConversationId, Status = TurnStatus.Done });
+            for (var i = 0; i < 100; i++) db.AssistantTurns.Add(new AssistantTurn { UserId = other, ConversationId = conversation.ConversationId, Status = TurnStatus.Done });
             await db.SaveChangesAsync();
         }
         var limited = await Assert.ThrowsAsync<ApiException>(() => SendAsync(other, otherHome));

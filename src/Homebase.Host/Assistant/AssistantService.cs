@@ -61,7 +61,11 @@ public sealed class AssistantService(
         if (await db.AssistantTurns.AnyAsync(t => t.UserId == userId && (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running), ct))
             throw new ApiException(409, "The assistant is still answering your last message.");
         var hourAgo = clock.GetUtcNow().UtcDateTime.AddHours(-1);
-        if (await db.AssistantTurns.CountAsync(t => t.UserId == userId && t.CreatedAtUtc > hourAgo, ct) >= options.TurnsPerHour)
+        // App notes (review results) aren't the person writing, so they don't count. A turn whose messages were deleted
+        // (Reopen) still does.
+        var sentLastHour = await db.AssistantTurns.CountAsync(t => t.UserId == userId && t.CreatedAtUtc > hourAgo
+            && !db.ConversationMessages.Any(m => m.TurnId == t.TurnId && m.Kind == MessageKind.Notice), ct);
+        if (!request.Notice && sentLastHour >= options.TurnsPerHour)
         {
             log.LogWarning("Turn rate limit reached: UserId={UserId}", [userId]);
             throw new ApiException(429, "You've sent a lot of messages in the last hour. Try again in a little while.");
