@@ -1,11 +1,13 @@
-import { ArrowRight, Check, CircleHelp, FileText, ListChecks, MapPin, Star, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Bell, Check, CircleHelp, FileText, ListChecks, MapPin, MessageCircleQuestionMark, Sparkles, Star, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type CalendarEvent, type ChecklistItem, type ImportInfo, type Problem, type Proposal } from '../api';
-import { apiChat } from '../assistant/apiChat';
+import { apiChat, useChat } from '../assistant/apiChat';
+import { runPrompt } from '../assistant/draftBus';
 import { errorText, useApp } from '../state';
 import { clockLabel, dayNames, parse, range, shortDate, timeStr } from '../time';
 import { describeRule } from '../recurrence';
+import { remindersText, startMinutes } from '../reminders';
 import { MemberChips } from './Chips';
 import { Sheet } from './Sheet';
 import './ProposalCard.css';
@@ -20,7 +22,11 @@ export function useReview(): { busy: boolean; review: Review } {
     setBusy(true);
     try {
       const r = await api.review(accept, reject, edits);
-      if (r.notice) apiChat.notify(r.notice);
+      // All accepted: the card turns into follow-up suggestions, and Claude hears about it with the next message.
+      if (r.notice) {
+        if (r.rejected === 0 && r.failed.length === 0) apiChat.holdReview(r.notice);
+        else apiChat.notify(r.notice);
+      }
       if (r.failed.length) app.toast(`Couldn't apply: ${r.failed.map((f) => `${f.summary} (${f.reason})`).join('; ')}`, 'error');
       else if (r.accepted) app.toast(`${r.accepted} accepted${r.rejected ? `, ${r.rejected} rejected` : ''}`);
       else if (r.rejected) app.toast(`${r.rejected} rejected`);
@@ -61,6 +67,7 @@ function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] 
       {d.notes && <div className="muted small">{d.notes}</div>}
       {d.followUp && <div className="follow-up-line small"><CircleHelp aria-hidden /> Still to find out: {d.followUp}</div>}
       {(d.checklist?.length ?? 0) > 0 && <div className="muted small"><ListChecks aria-hidden /> {checklistText(d.checklist!)}</div>}
+      {(d.remindMinutes?.length ?? 0) > 0 && <div className="muted small"><Bell aria-hidden /> Reminder: {remindersText(d.remindMinutes, startMinutes(d.start, d.allDay), d.allDay)}</div>}
     </div>
   );
 }
@@ -81,7 +88,8 @@ function checklistText(items: ChecklistItem[]): string {
   return [out.join(', '), back.length ? `before leaving there: ${back.join(', ')}` : ''].filter(Boolean).join(' · ');
 }
 
-const fieldLabel = (k: string) => k.replace(/([A-Z])/g, ' $1').toLowerCase();
+const fieldNames: Record<string, string> = { remindMinutes: 'reminders', followUp: 'still to find out', placeId: 'place' };
+const fieldLabel = (k: string) => fieldNames[k] ?? k.replace(/([A-Z])/g, ' $1').toLowerCase();
 
 function ChangeDetails({ p }: { p: Proposal }) {
   const app = useApp();
@@ -99,6 +107,11 @@ function ChangeDetails({ p }: { p: Proposal }) {
     if (k === 'placeId') return app.boot.places.find((x) => x.id === v)?.name ?? String(v);
     if (k === 'driverOut' || k === 'driverBack') return app.member(String(v))?.name ?? String(v);
     if (k === 'checklist' && Array.isArray(v)) return checklistText(v as ChecklistItem[]);
+    if (k === 'remindMinutes' && Array.isArray(v)) {
+      const start = (p.changes?.start as string | undefined) ?? p.before?.start;
+      const allDay = (p.changes?.allDay as boolean | undefined) ?? p.before?.allDay ?? false;
+      return v.length ? remindersText(v as number[], start ? startMinutes(start, allDay) : 0, allDay) : 'none';
+    }
     return typeof v === 'object' ? JSON.stringify(v) : String(v);
   };
   return (
@@ -219,11 +232,77 @@ export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal;
       <SourceThumb path={p.draft?.sourceRef} />
       {p.confidence && <div className="confidence">ⓘ {p.confidence}</div>}
       <ProblemsSummary p={p} />
+      <PromptChips prompts={p.pointers} label="Tell Claude more to fill this in:" icon={<MessageCircleQuestionMark aria-hidden />} />
       <footer>
         <button className="btn small primary" disabled={busy} onClick={() => void review([p.id], [])}>Accept</button>
         {p.type === 'create_event' && <button className="btn small" disabled={busy} onClick={edit}>Edit…</button>}
         <button className="btn small ghost" disabled={busy} onClick={() => void review([], [p.id])}>Reject</button>
       </footer>
     </article>
+  );
+}
+
+/**
+ * An accepted proposal's follow-ups: what Claude could do next. Tapping one sends it as the user's message (so a
+ * proposal it leads to takes this card's place).
+ */
+/**
+ * An accepted proposal, in the conversation: "Added: Dentist, Tue 3 Dec 4pm". The latest ones (`prompts`) carry chips
+ * for adding more detail, from Claude's afterAccept or worked out from what the event is missing.
+ */
+export function AcceptedNote({ summary, type, proposal, prompts }: { summary: string; type: string; proposal?: Proposal; prompts: boolean }) {
+  const app = useApp();
+  const done = type === 'delete_event' || type === 'delete_holiday' ? 'Removed' : type.startsWith('update') ? 'Changed' : type === 'accept_gap' ? 'Marked fine' : 'Added';
+  const list = !prompts || !proposal ? [] : proposal.afterAccept?.length ? proposal.afterAccept : detailPrompts(proposal, (id) => app.member(id));
+  return (
+    <div className="accepted-note" role="status">
+      <div className="accepted-line">
+        <span className="accepted-tick"><Check aria-hidden /></span>
+        <span className="accepted-text"><span className="accepted-what">{done}</span>{summary}</span>
+      </div>
+      <PromptChips prompts={list} label="Add more detail:" icon={<Sparkles aria-hidden />} />
+    </div>
+  );
+}
+
+/**
+ * Prompts for filling in an accepted event when Claude didn't suggest any: what it's missing that helps on the day
+ * (where it is, who drives a child there, what to bring, a reminder). At most three.
+ */
+function detailPrompts(p: Proposal, member: (id: string) => { role: string } | undefined): string[] {
+  const d = p.type === 'create_event' ? p.draft : null;
+  if (!d) return [];
+  const kids = d.members.some((id) => member(id)?.role === 'child');
+  const out: string[] = [];
+  if (!d.placeId && !d.address && !d.allDay) out.push("It's at…");
+  if (kids && (d.placeId || d.address) && !d.driverOut && d.transport !== 'self' && d.transport !== 'arranged') out.push('The driver is…');
+  if (kids && !d.checklist?.length && !d.allDay) out.push('Add a packing list');
+  if (!d.remindMinutes?.length) out.push(d.allDay ? 'Remind me the evening before' : 'Remind me an hour before');
+  return out.slice(0, 3);
+}
+
+/**
+ * Prompts Claude suggests on a card, as chips that read as things to say to it. One ending in "…" goes in the message
+ * box to finish ("It ends at…"); a whole one is sent as it is. Sending one with proposals waiting refines them.
+ */
+function PromptChips({ prompts, label, icon }: { prompts?: string[]; label: string; icon: React.ReactNode }) {
+  const { busy } = useChat();
+  if (!prompts?.length) return null;
+  return (
+    <div className="prompt-chips">
+      <div className="prompt-chips-label">{icon} {label}</div>
+      <div className="prompt-chips-list">
+        {prompts.map((s, i) => {
+          const open = /(…|\.\.\.)\s*$/.test(s);
+          return (
+            <button key={i} type="button" className="prompt-chip" disabled={busy && !open}
+              title={open ? 'Finish this in the message box' : 'Send this to Claude'}
+              onClick={() => runPrompt(s, (t) => apiChat.send(t))}>
+              <span className="prompt-chip-quote">“</span>{s}<span className="prompt-chip-quote">”</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }

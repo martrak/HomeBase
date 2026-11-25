@@ -15,9 +15,17 @@ public sealed record AttachedFile(long ImportId, string Name, string Kind, strin
 /// <remarks><c>DateNote</c>: set when the household's date had moved on since the conversation's previous turn; Claude
 /// sees it ahead of the message, the chat pane doesn't. Saved, so every later request sends the same history.
 /// <c>RejectedNote</c>: the proposals this conversation had waiting, rejected because the user replied instead of
-/// accepting them (<see cref="RejectedByReplyNote"/>); Claude sees it ahead of the message too.</remarks>
-public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null, string? RejectedNote = null);
-public sealed record NoticeContent(string Text, string? DateNote = null);
+/// accepting them (<see cref="RejectedByReplyNote"/>); Claude sees it ahead of the message too.
+/// <c>ReviewNote</c>: a proposal review in which everything was accepted. The app doesn't start a turn for it (the card
+/// turns into follow-up suggestions instead of Claude replying), so it comes ahead of the user's next message.</remarks>
+public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null, string? RejectedNote = null, string? ReviewNote = null, List<AcceptedNote>? Accepted = null);
+public sealed record NoticeContent(string Text, string? DateNote = null, List<AcceptedNote>? Accepted = null);
+
+/// <summary>
+/// A proposal the user accepted since the previous message, shown in the chat as an "Added" note ahead of the message it
+/// was saved with (the browser shows it as soon as it's accepted; this keeps it there after a reload).
+/// </summary>
+public sealed record AcceptedNote(string Summary, string Type);
 
 /// <summary>A file's bytes and type, for sending an image or PDF to Claude in the turn it was attached.</summary>
 public sealed record FileBytes(byte[] Bytes, string ContentType);
@@ -66,7 +74,7 @@ public static class Conversations
                 {
                     case MessageKind.User:
                         var user = JsonSerializer.Deserialize<UserContent>(m.ContentJson, Json.Web)!;
-                        part.Add(Message("user", WithNote(WithNote(turnId == currentTurnId ? await UserBlocksAsync(user, readFile) : EarlierUserBlocks(user), user.RejectedNote), user.DateNote)));
+                        part.Add(Message("user", WithNote(WithNote(WithNote(turnId == currentTurnId ? await UserBlocksAsync(user, readFile) : EarlierUserBlocks(user), user.RejectedNote), user.ReviewNote), user.DateNote)));
                         break;
                     case MessageKind.Notice:
                         var notice = JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!;
@@ -251,6 +259,11 @@ public static class Conversations
     /// What the chat pane shows for a conversation, in the same shape the browser builds from live turn events:
     /// user messages, notes from the app, Claude's text, tool status lines, proposal cards and errors.
     /// </summary>
+    private static void AddAccepted(List<JsonObject> items, List<AcceptedNote>? accepted)
+    {
+        foreach (var a in accepted ?? []) items.Add(new JsonObject { ["kind"] = "accepted", ["summary"] = a.Summary, ["type"] = a.Type });
+    }
+
     public static List<JsonObject> PaneItems(IReadOnlyList<ConversationMessage> messages, IReadOnlyList<AssistantTurn> turns)
     {
         var items = new List<JsonObject>();
@@ -264,10 +277,13 @@ public static class Conversations
                 {
                     case MessageKind.User:
                         var user = JsonSerializer.Deserialize<UserContent>(m.ContentJson, Json.Web)!;
+                        AddAccepted(items, user.Accepted);
                         items.Add(new JsonObject { ["kind"] = "user", ["text"] = user.Text, ["files"] = new JsonArray(user.Files.Select(f => (JsonNode)JsonValue.Create(f.Name)!).ToArray()) });
                         break;
                     case MessageKind.Notice:
-                        items.Add(new JsonObject { ["kind"] = "notice", ["text"] = JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!.Text });
+                        var notice = JsonSerializer.Deserialize<NoticeContent>(m.ContentJson, Json.Web)!;
+                        AddAccepted(items, notice.Accepted);
+                        items.Add(new JsonObject { ["kind"] = "notice", ["text"] = notice.Text });
                         break;
                     case MessageKind.End:
                         items.Add(new JsonObject { ["kind"] = "end" });

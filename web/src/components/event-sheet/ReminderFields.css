@@ -1,0 +1,9 @@
+.reminders { margin-top: 10px; }
+.reminders .field-label { display: flex; align-items: center; gap: 6px; }
+.reminders .field-label svg, .reminders-open svg { width: 16px; height: 16px; }
+.reminders-open { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 0; }
+.reminder-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px; }
+.reminder-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px 3px 10px; border-radius: var(--pill); border: 1px solid var(--line); background: var(--panel-2); font-size: 0.9em; }
+.reminder-chip .link { display: inline-flex; padding: 2px; }
+.reminder-chip .link svg { width: 14px; height: 14px; }
+.reminder-add { width: auto; font-size: 0.9em; }

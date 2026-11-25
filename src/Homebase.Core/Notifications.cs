@@ -8,7 +8,8 @@ public sealed record Notice(string Key, string Title, string Body, string Tag, i
 
 /// <summary>
 /// What a person's phone should be told now: the morning summary of today, "leave in 15 minutes" (with what's left on
-/// the event's checklist) and, when the event has a "before leaving the place" list, a reminder before it ends.
+/// the event's checklist), when the event has a "before leaving the place" list a reminder before it ends, and the
+/// reminders set on events ("Remind me 1 hour before").
 /// </summary>
 public static class Notifications
 {
@@ -16,6 +17,9 @@ public static class Notifications
     public static readonly TimeSpan MorningGrace = TimeSpan.FromHours(3);
 
     private const int MaxLines = 8;
+
+    /// <summary>How long after its time an event reminder still goes out (the PC was asleep, the app restarting).</summary>
+    public static readonly TimeSpan ReminderGrace = TimeSpan.FromMinutes(30);
 
     /// <summary>
     /// The notices due at <paramref name="now"/> (household wall-clock time) for the account linked to
@@ -31,6 +35,7 @@ public static class Notifications
             list.AddRange(Leave(store, now, memberId, lead));
             list.AddRange(Back(store, now, memberId, lead));
         }
+        list.AddRange(Reminders(store, now, memberId));
         return list;
     }
 
@@ -128,6 +133,67 @@ public static class Notifications
             yield return new Notice($"back:{o.OccurrenceId}:{o.End:yyyyMMddTHHmm}", $"{o.Event.Title} ends in {minutes} min{Count(left)}",
                 "Before leaving: " + string.Join(", ", left), $"back-{o.OccurrenceId}", TtlSeconds: Math.Max(60, (int)(o.End - now).TotalSeconds), Urgent: true);
         }
+    }
+
+    /// <summary>
+    /// The reminders set on events, at their time (up to <see cref="ReminderGrace"/> late, and never once the event has
+    /// started; an all-day one set for during the day, until the day is over). They go to the people in the event and
+    /// whoever drives it; an event with only children in it goes to every adult, since the kids have no phones of their
+    /// own here. An account not linked to a member gets them all. Keyed by the reminder and the start, so moving the
+    /// event reminds again.
+    /// </summary>
+    public static IEnumerable<Notice> Reminders(CalendarStore store, DateTime now, string? memberId)
+    {
+        var members = store.Members.ToDictionary(m => m.Id);
+        string Name(string id) => members.TryGetValue(id, out var m) ? m.Name : id;
+        bool IsChild(string id) => members.TryGetValue(id, out var m) && m.Role == Role.Child;
+        var adult = memberId is not null && members.TryGetValue(memberId, out var me) && me.Role == Role.Adult;
+        var planner = Planner.For(store, now.Date.AddDays(-1), now.Date.AddMinutes(CalendarStore.MaxRemindMinutes).AddDays(2));
+        foreach (var o in planner.Occurrences.Where(o => o.Event.RemindMinutes.Count > 0 && o.End > now))
+        {
+            var e = o.Event;
+            var off = planner.OffFor(o);
+            if (e.Members.All(off.Contains)) continue;
+            var forMe = memberId is null
+                || (e.Members.Contains(memberId) && !off.Contains(memberId))
+                || e.DriverOut == memberId || e.DriverBack == memberId
+                || (adult && e.Members.All(IsChild));
+            if (!forMe) continue;
+            foreach (var r in e.RemindMinutes)
+            {
+                var at = o.Start.AddMinutes(-r);
+                var until = r < 0 ? o.End : o.Start;
+                if (now < at || now >= at + ReminderGrace || now >= until) continue;
+                var who = e.Members.Where(id => !off.Contains(id)).Select(id => id == memberId ? "you" : Name(id)).ToList();
+                var where = e.PlaceId is { } pid ? store.GetPlace(pid)?.Name : e.Address;
+                var leave = !e.AllDay && planner.TravelFor(o) is { TravelIn: > 0 } t ? $"leave {TimeText.Clock(t.BusyStart)}" : null;
+                var left = Remaining(o, ChecklistItem.Out);
+                var body = string.Join(" · ", new[]
+                {
+                    e.AllDay ? $"All day {TimeText.Day(o.Start)}" : TimeText.DayRange(o.Start, o.End),
+                    where,
+                    string.Join(", ", who),
+                    leave,
+                }.Where(s => !string.IsNullOrWhiteSpace(s))) + ListLine(left);
+                yield return new Notice($"remind:{o.OccurrenceId}:{r}:{o.Start:yyyyMMddTHHmm}", $"{e.Title} {When(o, now)}{Count(left)}", body,
+                    $"remind-{o.OccurrenceId}", TtlSeconds: Math.Max(60, (int)(until - now).TotalSeconds), Urgent: (o.Start - now).TotalHours <= 2);
+            }
+        }
+    }
+
+    /// <summary>"in 45 min", "in 1 hr 30 min", "today at 4pm", "tomorrow at 9am", "Mon 16 Nov at 4pm"; all-day: "today", "tomorrow", "on Mon 16 Nov".</summary>
+    public static string When(Occurrence o, DateTime now)
+    {
+        var day = o.Start.Date == now.Date ? "today" : o.Start.Date == now.Date.AddDays(1) ? "tomorrow" : null;
+        if (o.Event.AllDay) return day ?? $"on {TimeText.Day(o.Start)}";
+        var until = o.Start - now;
+        if (until <= TimeSpan.FromHours(3))
+        {
+            var mins = (int)Math.Ceiling(until.TotalMinutes);
+            if (mins < 60) return $"in {mins} min";
+            return mins % 60 == 0 ? $"in {mins / 60} hr" : $"in {mins / 60} hr {mins % 60} min";
+        }
+        return $"{day ?? TimeText.Day(o.Start)} at {TimeText.Clock(o.Start)}";
     }
 
     private static List<string> Remaining(Occurrence o, string leg) => o.Checklist(leg).Where(c => !c.Done).Select(c => c.Item.Text).ToList();

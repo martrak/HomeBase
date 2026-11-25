@@ -8,6 +8,7 @@ import { SourceThumb } from '../ProposalCard';
 import { ConfirmDelete, Sheet } from '../Sheet';
 import { ChecklistFields } from './ChecklistFields';
 import { ChildcareFields } from './ChildcareFields';
+import { ReminderFields } from './ReminderFields';
 import { RepeatFields } from './RepeatFields';
 import { ScopeFields } from './ScopeFields';
 import { WhenFields } from './WhenFields';
@@ -64,7 +65,6 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
       const body = toEvent(form, {
         rides,
         seriesStart: isRecurring && scope === 'series' ? series?.start : undefined,
-        remindMinutes: series?.remindMinutes ?? [],
       });
       if (request.mode === 'new') await api.createEvent(body);
       else if (request.mode === 'proposal') request.onSave({ ...request.draft, ...body } as CalendarEvent);
@@ -121,6 +121,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
       <WhereFields form={form} set={set} places={boot.places} />
       <ChildcareFields form={form} set={set} rides={rides} drivers={drivers} />
       <ChecklistFields form={form} set={set} occ={request.mode === 'edit' ? request.occurrence : undefined} />
+      <ReminderFields form={form} set={set} />
 
       <div className="row wrap">
         <label>Category<select value={form.category} onChange={(e) => set('category', e.target.value)}>{categories.map((c) => <option key={c} value={c}>{c || 'None'}</option>)}</select></label>

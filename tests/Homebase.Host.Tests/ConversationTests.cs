@@ -117,6 +117,22 @@ public sealed class ConversationTests
     }
 
     [Fact]
+    public void Accepted_notes_show_ahead_of_the_message_they_were_saved_with()
+    {
+        var messages = new List<ConversationMessage>
+        {
+            Msg(1, 1, MessageKind.User, new UserContent("Dentist Thursday 4", [])),
+            Msg(2, 1, MessageKind.Assistant, Text("")),
+            Msg(3, 2, MessageKind.User, new UserContent("Remind me the evening before", [], ReviewNote: "[Homebase] Proposal review: 1 of 1 accepted.",
+                Accepted: [new AcceptedNote("Dentist, Thu 3 Dec 4pm", "create_event")])),
+        };
+        var items = Conversations.PaneItems(messages, [new() { TurnId = 1, Status = TurnStatus.Done }, new() { TurnId = 2, Status = TurnStatus.Done }]);
+        var kinds = items.Select(i => i["kind"]!.GetValue<string>()).ToList();
+        Assert.Equal(kinds.IndexOf("user", 1) - 1, kinds.IndexOf("accepted"));
+        Assert.Equal("Dentist, Thu 3 Dec 4pm", items[kinds.IndexOf("accepted")]["summary"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void A_user_may_follow_only_their_own_turn_channel()
     {
         var me = new ScopedCurrentUser();

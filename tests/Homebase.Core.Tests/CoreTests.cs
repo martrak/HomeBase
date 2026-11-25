@@ -978,11 +978,71 @@ public class ProposalTests
 
         var outcome = h.Proposals.Review([p["proposal_id"]!.ToString()], []);
         Assert.Single(outcome.Accepted);
-        Assert.Equal("[Homebase] Proposal review: 1 of 1 accepted.", outcome.Notice());
+        Assert.StartsWith("[Homebase] Proposal review: 1 of 1 accepted: 'Gala, ", outcome.Notice());
+        Assert.Contains($"(event_id {outcome.Accepted[0].ResultId})", outcome.Notice());
         var e = Assert.Single(h.Store.Events);
         Assert.Equal(["anna", "steve"], e.Members.Order());
         Assert.Equal("assistant", e.Source);
         Assert.Equal(Actor.Assistant, h.Store.Changes().First().Actor);
+    }
+
+    [Fact]
+    public void Event_reminders_go_to_the_people_in_it_at_their_time()
+    {
+        using var h = new Household(work: false);
+        // Leo's dentist Tue 4pm, reminded the evening before at 7pm (21 hours) and an hour before.
+        h.Add("Dentist", ["leo"], Household.Monday.AddDays(1).AddHours(16), Household.Monday.AddDays(1).AddHours(17), e => e.RemindMinutes = [60, 1260]);
+        h.Add("Haircut", ["anna"], Household.Monday.AddDays(1).AddHours(10), Household.Monday.AddDays(1).AddHours(11), e => e.RemindMinutes = [30]);
+
+        var evening = Household.Monday.AddHours(19).AddMinutes(5);
+        var due = Notifications.Reminders(h.Store, evening, "steve").ToList();
+        var n = Assert.Single(due); // a kids-only event reminds every adult; Anna's haircut isn't Steve's
+        Assert.Equal("Dentist tomorrow at 4pm", n.Title);
+        Assert.Contains("Leo", n.Body);
+        Assert.Empty(Notifications.Reminders(h.Store, Household.Monday.AddHours(19).AddMinutes(40), "steve")); // past the grace
+
+        Assert.Equal("Dentist in 1 hr", Notifications.Reminders(h.Store, Household.Monday.AddDays(1).AddHours(15), "anna").Single().Title);
+        Assert.Equal("Haircut in 30 min", Notifications.Reminders(h.Store, Household.Monday.AddDays(1).AddHours(9).AddMinutes(30), "anna").Single().Title);
+        Assert.Empty(Notifications.Reminders(h.Store, Household.Monday.AddDays(1).AddHours(9).AddMinutes(30), "steve"));
+        // Not linked to a member: every reminder.
+        Assert.Single(Notifications.Reminders(h.Store, Household.Monday.AddDays(1).AddHours(9).AddMinutes(30), null));
+        // Sent with the rest, whatever the morning and leave settings.
+        Assert.Single(Notifications.Due(h.Store, evening, "steve", null, null));
+    }
+
+    [Fact]
+    public void All_day_reminders_can_be_on_the_day_and_bad_ones_are_refused()
+    {
+        using var h = new Household(work: false);
+        h.Add("Spirit day", ["mia"], Household.Monday.AddDays(2), Household.Monday.AddDays(3), e => { e.AllDay = true; e.Busy = false; e.RemindMinutes = [-480, 300]; });
+        Assert.Equal("Spirit day tomorrow", Notifications.Reminders(h.Store, Household.Monday.AddDays(1).AddHours(19), "anna").Single().Title);
+        Assert.Equal("Spirit day today", Notifications.Reminders(h.Store, Household.Monday.AddDays(2).AddHours(8), "anna").Single().Title);
+
+        Assert.Throws<StoreException>(() => h.Add("Late", ["anna"], Household.Monday.AddHours(10), Household.Monday.AddHours(11), e => e.RemindMinutes = [-5]));
+        Assert.Throws<StoreException>(() => h.Add("Far", ["anna"], Household.Monday.AddHours(10), Household.Monday.AddHours(11), e => e.RemindMinutes = [30000]));
+        Assert.Contains("BEGIN:VALARM", IcsWriter.Write(h.Store));
+        Assert.Contains("TRIGGER:PT480M", IcsWriter.Write(h.Store));
+    }
+
+    [Fact]
+    public void Proposals_carry_card_pointers_and_follow_ups()
+    {
+        using var h = new Household(work: false);
+        var ids = h.Call("propose_events", """
+            {"events":[
+              {"title":"Dentist","members":["leo"],"start":"2026-12-03T16:00","pointers":["End time? Guessed 1 hour"]},
+              {"title":"Swim","members":["leo"],"start":"2026-12-04T16:00"}],
+             "pointers":["Who drives?"," ",""],"after_accept":["Make it weekly","Add a reminder","Add a packing list","One too many"]}
+            """)["proposals"]!.AsArray().Select(p => p!["proposal_id"]!.ToString()).ToList();
+        var dentist = h.Store.GetProposal(ids[0])!;
+        var swim = h.Store.GetProposal(ids[1])!;
+        Assert.Equal(["End time? Guessed 1 hour"], dentist.Pointers); // its own beat the call's
+        Assert.Equal(["Who drives?"], swim.Pointers);
+        Assert.Equal(["Make it weekly", "Add a reminder", "Add a packing list"], swim.AfterAccept);
+
+        // Every propose_* tool takes them.
+        var note = h.Call("propose_note", """{"text":"Soccer is at the north field","after_accept":["Add the season"]}""")["proposals"]![0]!;
+        Assert.Equal(["Add the season"], h.Store.GetProposal(note["proposal_id"]!.ToString())!.AfterAccept);
     }
 
     [Fact]

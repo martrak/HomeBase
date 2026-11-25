@@ -53,6 +53,8 @@ export interface Occ {
   offPartDay?: boolean;
   /** The event's checklist, ticked for this occurrence. */
   checklist?: (ChecklistItem & { done: boolean })[];
+  /** Reminders: minutes before the start (reminders.ts reads them out). */
+  remindMinutes?: number[];
 }
 
 export interface Problem {
@@ -88,6 +90,10 @@ export interface Proposal {
   before?: CalendarEvent | null; targetStart?: string | null; gap?: { children: string[]; start: string; end: string; note: string } | null;
   place?: Place | null; note?: string | null; member?: Member | null; problems: Problem[]; fixes: Problem[];
   uncertainMembers: string[]; beforeValues?: Record<string, unknown> | null; holiday?: Holiday | null; confidence?: string | null; sourceSnippet?: string | null; reason?: string | null; resultId?: string | null;
+  /** What could still be added or refined, shown on the card (the assistant's questions about it). */
+  pointers?: string[];
+  /** Follow-up suggestions the card turns into once accepted; tapping one sends it to the assistant. */
+  afterAccept?: string[];
 }
 
 export interface ChangeEntry { seq: number; at: string; actor: 'user' | 'assistant'; entity: string; entityId: string; action: string; summary: string; undone: boolean }
@@ -178,7 +184,7 @@ export const api = {
   saveNotes: (text: string) => request<void>('PUT', '/api/notes', { text }),
 
   /** The assistant, which runs on the server: queue a turn (null for an app note with no conversation to go to). */
-  startTurn: (t: { text: string; notice: boolean; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
+  startTurn: (t: { text: string; notice: boolean; reviewNote?: string | null; accepted?: { summary: string; type: string }[]; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
     request<{ turnId: number; conversationId: number; ended?: boolean } | undefined>('POST', '/api/assistant/turns', t).then((r) => r ?? null),
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean }>('GET', '/api/assistant/conversations/current'),

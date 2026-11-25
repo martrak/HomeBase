@@ -35,3 +35,5 @@
 .checklist-count { display: inline-flex; align-items: center; gap: 3px; }
 .checklist-count svg { width: 14px; height: 14px; }
 .checklist-count.all-done { color: var(--ok, var(--free)); }
+.reminder-icon { display: inline-flex; align-items: center; }
+.reminder-icon svg { width: 14px; height: 14px; }

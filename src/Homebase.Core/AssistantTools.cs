@@ -65,7 +65,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         ["travel_in"] = Int("Override travel minutes there"),
         ["travel_out"] = Int("Override travel minutes back"),
         ["notes"] = Str("Free text"),
-        ["follow_up"] = Str("The question you're still asking about this event, in a few words (e.g. 'What time does it end?', 'Who drives?'). Set it whenever you propose with a detail missing or guessed and ask about it in your reply; the calendar marks the event until it's answered. Clear it (null) with propose_update once nothing is left to ask."),
+        ["follow_up"] = Str("The question you're still asking about this event, in a few words (e.g. 'What time does it end?', 'Who drives?'). Set it whenever you propose with a detail missing or guessed and ask about it in the card's pointers; the calendar marks the event until it's answered. Clear it (null) with propose_update once nothing is left to ask."),
         ["checklist"] = Arr(Obj(new JsonObject
         {
             ["text"] = Str("What to bring or do, short (e.g. 'Goggles', 'Fill water bottle')"),
@@ -74,15 +74,69 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         }, "text"), "Checklist for the event. In propose_update it replaces the whole list: include the items that stay, with their ids. [] clears it."),
         ["category"] = Str("school, work, medical, sport, social, travel, other"),
         ["important"] = Bool("Mark as an important date"),
-        ["remind_minutes"] = Arr(new JsonObject { ["type"] = "integer" }, "Reminder offsets in minutes before start"),
+        ["remind_minutes"] = Arr(new JsonObject { ["type"] = "integer" }, "Reminders: minutes before the start when a notification goes to the phones of the people in the event (every adult for a kids-only event). At most 5, up to two weeks (20160) before. E.g. 60 = an hour before, 1440 = a day before; 'the evening before at 7pm' for a 4pm event = 21 hours = 1260. All-day events start at midnight: 300 = the evening before at 7pm, -480 = 8am on the day. In propose_update it replaces the list; [] clears it."),
         ["source"] = Str("import_image, import_text, import_ics, or omit for chat"),
         ["source_ref"] = Str("Import file path or other reference"),
         ["source_snippet"] = Str("The text this was extracted from, shown to the user in review"),
         ["confidence"] = Str("Short note on anything uncertain (e.g. 'year guessed', 'time missing')"),
         ["uncertain_members"] = StrArr("Members you guessed, so the review highlights them"),
+        ["pointers"] = StrArr("propose_events: this event's own card pointers (see the tool's pointers)"),
+        ["after_accept"] = StrArr("propose_events: this event's own follow-up suggestions (see the tool's after_accept)"),
     }, "title", "members", "start");
 
-    public IReadOnlyList<ToolDef> All => _all ??= Build();
+    private const string PointersHelp =
+        "Prompts on the proposal card the user can tap to clarify or refine it, written as the user talking to you, a few words " +
+        "each, most useful first, at most 4. End one with '…' when the user has to finish it ('It ends at…', 'The address is…'): " +
+        "tapping puts it in their message box. A whole one ('Steve is driving', 'Add a packing list', 'Make it weekly') is sent as " +
+        "it is. The user sees no chat text when you propose, so these are how you ask about what's missing or guessed.";
+    private const string AfterAcceptHelp =
+        "Once accepted, the card collapses to an 'Added' line with these prompts for adding more detail to it, phrased as the user " +
+        "talking to you, a few words each, most useful first, at most 3. Aim at what's still missing and would help on the day: the " +
+        "place ('It's at…'), who drives ('Steve is driving'), what to bring ('Add a packing list'), a reminder ('Remind me the evening " +
+        "before'), notes ('Add the room number…'). End with '…' when the user must finish it. Tapping one sends it to you (or puts it " +
+        "in the message box to finish). Only suggest what Homebase can do. Omit when the event is complete.";
+
+    /// <summary>The card notes of the propose_* call under way, for proposals that don't carry their own.</summary>
+    private (List<string> Pointers, List<string> AfterAccept) _card = ([], []);
+
+    /// <summary>Every propose_* tool takes pointers and after_accept for the cards it makes.</summary>
+    private ToolDef WithCardNotes(ToolDef t)
+    {
+        if (!t.Name.StartsWith("propose_", StringComparison.Ordinal)) return t;
+        var schema = (JsonObject)t.InputSchema.DeepClone();
+        var props = (JsonObject)schema["properties"]!;
+        props["pointers"] = StrArr(PointersHelp);
+        props["after_accept"] = StrArr(AfterAcceptHelp);
+        return t with
+        {
+            InputSchema = schema,
+            Handler = a =>
+            {
+                _card = (Strings(a, "pointers"), Strings(a, "after_accept", 3));
+                try { return t.Handler(a); }
+                finally { _card = ([], []); }
+            },
+        };
+    }
+
+    private static List<string> Strings(JsonObject a, string key, int max = 4) =>
+        a[key] is JsonArray arr
+            ? arr.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s.Trim() : null)
+                .Where(s => !string.IsNullOrEmpty(s)).Select(s => s!.Length > 120 ? s[..120] : s!).Take(max).ToList()
+            : [];
+
+    /// <summary>Saves proposals with the call's card notes on those that have none of their own.</summary>
+    private List<Proposal> Propose(List<Proposal> list)
+    {
+        foreach (var p in list)
+        {
+            if (p.Pointers.Count == 0) p.Pointers = [.. _card.Pointers];
+            if (p.AfterAccept.Count == 0) p.AfterAccept = [.. _card.AfterAccept];
+        }
+        return proposals.Propose(list);
+    }
+
+    public IReadOnlyList<ToolDef> All => _all ??= Build().Select(WithCardNotes).ToList();
     private IReadOnlyList<ToolDef>? _all;
 
     private List<ToolDef> Build() =>
@@ -226,7 +280,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["end_time"] = Str("Part of a day off: when the time off ends, HH:MM"),
             }, "name", "start"), ProposeHoliday),
         new("propose_delete_holiday", "Propose removing a holiday.",
-            Obj(new JsonObject { ["holiday_id"] = Str("Holiday ID") }, "holiday_id"), a => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.DeleteHoliday, TargetId = S(a, "holiday_id") }]))),
+            Obj(new JsonObject { ["holiday_id"] = Str("Holiday ID") }, "holiday_id"), a => Proposed(Propose([new Proposal { Type = ProposalTypes.DeleteHoliday, TargetId = S(a, "holiday_id") }]))),
         new("list_proposals", "Proposals and their status: pending, accepted, rejected, auto_accepted, expired, withdrawn, failed. Default: the last 50.",
             Obj(new JsonObject { ["status"] = Str("Only this status") }), ListProposals),
         new("withdraw_proposal", "Cancel one of your own pending proposals.",
@@ -280,6 +334,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         if (e.DriverBack is not null) j["driver_back"] = e.DriverBack;
         if (!string.IsNullOrEmpty(e.Notes)) j["notes"] = e.Notes;
         if (!string.IsNullOrEmpty(e.FollowUp)) j["follow_up"] = e.FollowUp;
+        if (e.RemindMinutes.Count > 0) j["remind_minutes"] = new JsonArray(e.RemindMinutes.Select(m => (JsonNode)m).ToArray());
         if (e.Checklist.Count > 0)
             j["checklist"] = new JsonArray(o.Checklist().Select(c => (JsonNode)new JsonObject { ["id"] = c.Item.Id, ["text"] = c.Item.Text, ["leg"] = c.Item.Leg, ["done"] = c.Done }).ToArray());
         if (planner?.OffFor(o) is { Count: > 0 } off) j["skipped_for_holiday"] = new JsonArray(off.Select(id => (JsonNode)id).ToArray());
@@ -295,7 +350,6 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             if (e.ParentId is not null) j["exception_of"] = e.ParentId;
             if (e.ExDates.Count > 0) j["cancelled_occurrences"] = new JsonArray(e.ExDates.Select(d => (JsonNode)t.Format(d)).ToArray());
             if (e.TransportNote is not null) j["transport_note"] = e.TransportNote;
-            if (e.RemindMinutes.Count > 0) j["remind_minutes"] = new JsonArray(e.RemindMinutes.Select(m => (JsonNode)m).ToArray());
             j["created_at"] = t.Format(e.CreatedAt);
             j["updated_at"] = t.Format(e.UpdatedAt);
         }
@@ -694,6 +748,8 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         p.SourceSnippet = S(d, "source_snippet");
         p.Confidence = S(d, "confidence");
         if (d["uncertain_members"] is JsonArray u) p.UncertainMembers = u.Select(n => n!.GetValue<string>()).ToList();
+        p.Pointers = Strings(d, "pointers");
+        p.AfterAccept = Strings(d, "after_accept", 3);
         return p;
     }
 
@@ -707,7 +763,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             p.UncertainMembers = p.UncertainMembers.Select(reader.ResolveMember).ToList();
             return p;
         }).ToList();
-        return Proposed(proposals.Propose(list));
+        return Proposed(Propose(list));
     }
 
     private string ProposeUpdate(JsonObject a)
@@ -719,7 +775,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             Scope = S(a, "scope") ?? "occurrence",
             Changes = Reader.ReadChanges(a["changes"] as JsonObject ?? throw new StoreException("changes is required.")),
         };
-        return Proposed(proposals.Propose([p]));
+        return Proposed(Propose([p]));
     }
 
     private string ProposeDelete(JsonObject a)
@@ -728,7 +784,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         var scope = S(a, "scope") ?? "occurrence";
         var list = ids.Select(n => new Proposal { Type = ProposalTypes.DeleteEvent, TargetId = n!.GetValue<string>(), Scope = scope }).ToList();
         if (list.Count > 10 && list.Count > 0) list.ForEach(p => p.Confidence = $"Part of a bulk delete of {list.Count} events");
-        return Proposed(proposals.Propose(list));
+        return Proposed(Propose(list));
     }
 
     private string ProposeCarePlan(JsonObject a)
@@ -777,18 +833,18 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 throw new StoreException("plan.type must be care_event, update_event or accept_gap.");
         }
         p.CarePlan = true;
-        return Proposed(proposals.Propose([p]));
+        return Proposed(Propose([p]));
     }
 
-    private string ProposePlace(JsonObject a) => Proposed(proposals.Propose([new Proposal
+    private string ProposePlace(JsonObject a) => Proposed(Propose([new Proposal
     {
         Type = ProposalTypes.Place,
         Place = new Place { Name = S(a, "name") ?? "", Address = S(a, "address"), TravelFromHome = a["travel_from_home"]?.GetValue<int>() },
     }]));
 
-    private string ProposeNote(JsonObject a) => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Note, Note = S(a, "text") }]));
+    private string ProposeNote(JsonObject a) => Proposed(Propose([new Proposal { Type = ProposalTypes.Note, Note = S(a, "text") }]));
 
-    private string ProposeMember(JsonObject a) => Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Member, Member = Reader.ReadMember(a) }]));
+    private string ProposeMember(JsonObject a) => Proposed(Propose([new Proposal { Type = ProposalTypes.Member, Member = Reader.ReadMember(a) }]));
 
     private string ProposeMemberUpdate(JsonObject a)
     {
@@ -805,7 +861,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 _ => value?.DeepClone(),
             };
         }
-        return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.UpdateMember, TargetId = id, Changes = changes }]));
+        return Proposed(Propose([new Proposal { Type = ProposalTypes.UpdateMember, TargetId = id, Changes = changes }]));
     }
 
     private static readonly Dictionary<string, string> DayNames = Enum.GetValues<DayOfWeek>()
@@ -839,7 +895,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             var camel = Json.ToCamel(key);
             changes[camel] = camel is "wakingStart" or "wakingEnd" ? Clock(value, key) : value?.DeepClone();
         }
-        return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.UpdateSettings, Changes = changes }]));
+        return Proposed(Propose([new Proposal { Type = ProposalTypes.UpdateSettings, Changes = changes }]));
     }
 
     private JsonObject HolidayJson(Holiday h) => new()
@@ -906,7 +962,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             StartTime = startTime,
             EndTime = endTime,
         };
-        return Proposed(proposals.Propose([new Proposal { Type = ProposalTypes.Holiday, Holiday = h }]));
+        return Proposed(Propose([new Proposal { Type = ProposalTypes.Holiday, Holiday = h }]));
     }
 
     private string ListProposals(JsonObject a)

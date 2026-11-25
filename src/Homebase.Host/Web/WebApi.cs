@@ -206,6 +206,7 @@ public sealed partial class WebApi
             category = e.Category,
             notes = e.Notes,
             followUp = e.FollowUp,
+            remindMinutes = e.RemindMinutes,
             checklist = o.Checklist().Select(c => new { id = c.Item.Id, text = c.Item.Text, leg = c.Item.Leg, done = c.Done }).ToList(),
             recurring = e.Recurrence is not null || e.ParentId is not null,
             transport = e.Transport,

@@ -4,6 +4,7 @@ import { api, type ImportantDate, type Occ } from '../api';
 import { errorText, useApp, type AskTarget } from '../state';
 import { dayLabel, longDayLabel, parse, range, relativeDays } from '../time';
 import { apiChat, type ChatFile } from '../assistant/apiChat';
+import { draftBus } from '../assistant/draftBus';
 import { messageProblem, prepare, type Prepared } from '../imports/prepare';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { SlideAway } from './SlideAway';
@@ -113,6 +114,9 @@ export function Composer() {
       if (el) { el.focus(); el.setSelectionRange(t.length, t.length); }
     }, 0);
   };
+
+  // A card's "It ends at…" prompt: in the box, for the person to finish.
+  useEffect(() => draftBus.on(start), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => files.forEach((f) => f.url && URL.revokeObjectURL(f.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { api, ApiError } from '../api';
+import { api, ApiError, type Proposal } from '../api';
 import { subscribe, type RealtimeStatus, type Subscription } from '../realtime';
 import type { UiCommand } from '../state';
 import type { AttachmentKind } from '../imports/prepare';
@@ -21,7 +21,12 @@ export type ChatItem =
   | { kind: 'proposals'; items: { id: string; summary: string }[] }
   | { kind: 'error'; text: string }
   /** The assistant ended the conversation here: what comes after is a fresh chat for Claude. */
-  | { kind: 'end' };
+  | { kind: 'end' }
+  /**
+   * A proposal the user accepted: an "Added" note. `proposal` is there while it's live in this page (it carries the
+   * prompts for adding more detail); a reloaded one has only its summary.
+   */
+  | { kind: 'accepted'; summary: string; type: string; proposal?: Proposal };
 
 /**
  * The user's latest message, while its reply settles which proposal cards stay. Replying instead of accepting
@@ -41,6 +46,14 @@ export interface ChatFile { blob: Blob; name: string; path: string; importId: nu
 export const arrivedProposals = new Set<string>();
 
 interface Queued { text: string; files: ChatFile[]; notice: boolean; display: ChatItem }
+
+/**
+ * Reviews where everything was accepted. They don't start a turn of their own (the card turns into follow-up
+ * suggestions instead of Claude replying): they go to Claude ahead of the user's next message.
+ */
+let heldReviews: string[] = [];
+/** "Added" notes shown since the last message: saved with the next one, so they stay in the chat after a reload. */
+let unsaved: Extract<ChatItem, { kind: 'accepted' }>[] = [];
 
 type TurnEvent =
   | { type: 'turn'; turnId: number; status: string }
@@ -98,16 +111,28 @@ export const apiChat = {
   },
   /** A [Homebase] note from the app, e.g. a review result. Only sent when a conversation is under way. */
   notify(text: string) {
-    if (state.items.length === 0 && queue.length === 0) return;
-    if (state.items[state.items.length - 1]?.kind === 'end' && queue.length === 0) return; // the conversation was ended
-    queue.push({ text, files: [], notice: true, display: { kind: 'notice', text } });
+    if (!underWay()) return;
+    const earlier = takeHeldReviews();
+    queue.push({ text: earlier ? `${earlier}\n${text}` : text, files: [], notice: true, display: { kind: 'notice', text } });
     void drain();
+  },
+  /** A review where everything was accepted: Claude hears about it with the next message, not in a turn of its own. */
+  holdReview(text: string) {
+    if (underWay()) heldReviews.push(text);
+  },
+  /** A proposal was accepted: its "Added" note goes at the bottom of the conversation. */
+  accepted(p: Proposal) {
+    const item: ChatItem = { kind: 'accepted', summary: p.summary, type: p.type, proposal: p };
+    unsaved.push(item);
+    push(item);
   },
   /** The End conversation button: the divider goes in now, and the next message starts a fresh chat. */
   async end() {
     const items = state.items;
     if (state.busy || items.length === 0 || items[items.length - 1]?.kind === 'end') return;
     set({ items: [...items, { kind: 'end' }] });
+    heldReviews = [];
+    unsaved = [];
     try { await api.endConversation(); } catch (e) { set({ items }); push({ kind: 'error', text: describe(e) }); }
   },
   /**
@@ -139,7 +164,8 @@ async function load() {
     const c = await api.currentConversation();
     if (gen !== generation || starting) return;
     running = c.runningTurnId ?? null;
-    set({ items: c.items, cost: c.cost, configured: c.configured, busy: running !== null });
+    // Notes accepted since the last message aren't saved yet: they stay at the bottom.
+    set({ items: [...c.items, ...unsaved], cost: c.cost, configured: c.configured, busy: running !== null });
   } catch {
     /* the chat starts empty; the next message works anyway */
   }
@@ -159,10 +185,15 @@ async function drain() {
   push(next.display);
   set({ busy: true });
   starting = true;
+  const reviewNote = next.notice ? null : takeHeldReviews();
+  const accepted = unsaved;
+  unsaved = [];
   try {
     const r = await api.startTurn({
       text: next.text,
       notice: next.notice,
+      reviewNote,
+      accepted: accepted.map((a) => ({ summary: a.summary, type: a.type })),
       files: next.files.map((f) => ({ importId: f.importId, text: f.text ?? null, unreadable: f.unreadable ?? false })),
     });
     if (gen !== generation) return;
@@ -175,6 +206,8 @@ async function drain() {
     mine.add(r.turnId);
     running = r.turnId;
   } catch (e) {
+    if (reviewNote) heldReviews.unshift(reviewNote); // still owed to Claude
+    unsaved = [...accepted, ...unsaved];
     if (gen !== generation) return;
     queue.length = 0;
     push({ kind: 'error', text: describe(e) });
@@ -222,6 +255,18 @@ function onEvent(e: TurnEvent) {
       break;
     }
   }
+}
+
+/** A conversation is under way: something in it, and not ended (app notes don't start one). */
+function underWay() {
+  if (state.items.length === 0 && queue.length === 0) return false;
+  return !(state.items[state.items.length - 1]?.kind === 'end' && queue.length === 0);
+}
+
+function takeHeldReviews(): string | null {
+  const text = heldReviews.join('\n');
+  heldReviews = [];
+  return text || null;
 }
 
 /** Proposals made since the latest end-of-conversation divider: the ones a reply now answers (as the server sees it). */

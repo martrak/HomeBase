@@ -63,6 +63,10 @@ public sealed class Proposal
     public List<string> UncertainMembers { get; set; } = [];
     public string? Confidence { get; set; }
     public string? SourceSnippet { get; set; }
+    /// <summary>Short pointers on the card about what could still be added or refined (the assistant's questions live here, not in the chat).</summary>
+    public List<string> Pointers { get; set; } = [];
+    /// <summary>Follow-up suggestions the card shows once it's accepted; tapping one sends it to the assistant.</summary>
+    public List<string> AfterAccept { get; set; } = [];
     public string? Reason { get; set; }
     public string? ResultId { get; set; }
 }
@@ -77,6 +81,9 @@ public sealed record ReviewOutcome(List<Proposal> Accepted, List<Proposal> Rejec
     {
         var total = Accepted.Count + Rejected.Count + Failed.Count;
         var parts = new List<string> { $"{Accepted.Count} of {total} accepted" };
+        if (Accepted.Count > 0)
+            parts[0] += ": " + string.Join(", ", Accepted.Select(p => p.ResultId is { } id && p.Type is ProposalTypes.CreateEvent or ProposalTypes.UpdateEvent
+                ? $"'{p.Summary}' (event_id {id})" : $"'{p.Summary}'"));
         if (Rejected.Count > 0) parts.Add("rejected: " + string.Join(", ", Rejected.Select(p => $"'{p.Summary}'")));
         if (Failed.Count > 0) parts.Add("failed: " + string.Join(", ", Failed.Select(p => $"'{p.Summary}' ({p.Reason})")));
         return "[Homebase] Proposal review: " + string.Join("; ", parts) + ".";

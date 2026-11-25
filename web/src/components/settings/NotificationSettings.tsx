@@ -23,7 +23,7 @@ const b64url = (buf: ArrayBuffer | null) => {
 
 /**
  * Push notifications for this person: turned on per device (on iPhone only from the Home Screen app), then a
- * morning summary of today and a reminder before leave-by time, sent by the server.
+ * morning summary of today, a reminder before leave-by time and the reminders set on events, sent by the server.
  */
 export function NotificationSettings({ linked }: { linked: boolean }) {
   const app = useApp();
@@ -130,6 +130,7 @@ export function NotificationSettings({ linked }: { linked: boolean }) {
             {linked
               ? 'The summary covers your day and the kids\'. Leave reminders are for events you\'re in or driving that have travel time.'
               : 'Set "This is me" above for leave reminders. Until then the summary covers everyone.'}
+            {' '}Reminders set on an event ("Remind me" in the event) come as well, for events you're in or drive, and for the kids' events.
             {' '}They come from this PC, so they're late or skipped while it's asleep.
           </p>
         </>

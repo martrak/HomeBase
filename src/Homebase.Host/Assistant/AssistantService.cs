@@ -8,8 +8,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Homebase.Host.Assistant;
 
-/// <summary>A message for the assistant: text, attached files (already uploaded), and whether it's a note from the app.</summary>
-public sealed record TurnRequest(string? Text, List<TurnFileRequest>? Files, bool Notice = false);
+/// <summary>
+/// A message for the assistant: text, attached files (already uploaded), and whether it's a note from the app.
+/// <c>ReviewNote</c>: a proposal review the app held back (everything accepted, so no reply was needed), told to Claude
+/// ahead of this message instead.
+/// </summary>
+/// <c>Accepted</c>: the proposals accepted since the previous message, kept with this one so their "Added" notes stay in the chat.
+public sealed record TurnRequest(string? Text, List<TurnFileRequest>? Files, bool Notice = false, string? ReviewNote = null, List<AcceptedNote>? Accepted = null);
 /// <summary>Reopen: <c>Discard</c> confirms deleting the messages after the latest divider.</summary>
 public sealed record ContinueRequest(bool Discard = false);
 
@@ -34,6 +39,8 @@ public sealed class AssistantService(
     public const int MaxMessageChars = 200_000;
     public const long MaxMessageBytes = 10L * 1024 * 1024;
 
+    private static string Clip(string? s, int max) => (s ?? "").Length > max ? s![..max] : s ?? "";
+
     private long UserId => user.UserId ?? throw new ApiException(401, "Not signed in.");
     private long HouseholdId => user.HouseholdId ?? throw new ApiException(403, "No household.");
 
@@ -45,6 +52,11 @@ public sealed class AssistantService(
         if (text.Length == 0 && fileRequests.Count == 0) throw new ApiException(400, "Write a message or attach a file.");
         if (!options.Configured) throw new ApiException(503, AssistantOptions.NotConfigured);
         if (request.Notice && fileRequests.Count > 0) throw new ApiException(400, "Notes from the app can't carry files.");
+        var reviewNote = request.ReviewNote?.Trim();
+        if (string.IsNullOrEmpty(reviewNote) || request.Notice) reviewNote = null;
+        else if (!reviewNote.StartsWith("[Homebase] ", StringComparison.Ordinal) || reviewNote.Length > 4000) throw new ApiException(400, "Invalid review note.");
+        var accepted = request.Accepted?.Take(20).Select(a => new AcceptedNote(Clip(a.Summary, 300), Clip(a.Type, 40))).ToList();
+        if (accepted is { Count: 0 }) accepted = null;
         if (fileRequests.Count > MaxFiles) throw new ApiException(400, $"Attach at most {MaxFiles} files to one message.");
         if (text.Length + fileRequests.Sum(f => f.Text?.Length ?? 0) > MaxMessageChars)
             throw new ApiException(400, $"The attached text is over {MaxMessageChars:N0} characters. Send the files separately.");
@@ -103,7 +115,7 @@ public sealed class AssistantService(
             Seq = seq + 1,
             TurnId = turn.TurnId,
             Kind = request.Notice ? MessageKind.Notice : MessageKind.User,
-            ContentJson = request.Notice ? Conversations.Serialize(new NoticeContent(text)) : Conversations.Serialize(new UserContent(text, files)),
+            ContentJson = request.Notice ? Conversations.Serialize(new NoticeContent(text, Accepted: accepted)) : Conversations.Serialize(new UserContent(text, files, ReviewNote: reviewNote, Accepted: accepted)),
         });
         await db.SaveChangesAsync(ct);
 

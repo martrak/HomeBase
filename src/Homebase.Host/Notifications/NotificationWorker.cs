@@ -40,7 +40,8 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, ICallSiteLog
         {
             var db = scope.ServiceProvider.GetRequiredService<HomebaseDbContext>();
             people = await db.HouseholdMemberships.AsNoTracking()
-                .Where(m => (m.MorningSummaryAt != null || m.LeaveReminderMinutes != null) && db.PushSubscriptions.Any(s => s.UserId == m.UserId))
+                // Everyone with a device: event reminders go out whatever the morning and leave settings are.
+                .Where(m => db.PushSubscriptions.Any(s => s.UserId == m.UserId))
                 .ToListAsync(ct);
             var cutoff = DateTime.UtcNow.AddDays(-3);
             await db.NotificationsSent.IgnoreQueryFilters().Where(n => n.SentAtUtc < cutoff).ExecuteDeleteAsync(ct);

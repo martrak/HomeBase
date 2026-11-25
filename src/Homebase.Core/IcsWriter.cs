@@ -49,7 +49,8 @@ public static class IcsWriter
                 Line(sb, "BEGIN:VALARM");
                 Line(sb, "ACTION:DISPLAY");
                 Line(sb, $"DESCRIPTION:{Escape(e.Title)}");
-                Line(sb, $"TRIGGER:-PT{r}M");
+                // Negative: an all-day event's reminder during the day itself, after its midnight start.
+                Line(sb, r >= 0 ? $"TRIGGER:-PT{r}M" : $"TRIGGER:PT{-r}M");
                 Line(sb, "END:VALARM");
             }
             Line(sb, "END:VEVENT");

@@ -286,6 +286,10 @@ public sealed class CalendarStore
     }
 
     /// <summary>Normalizes and checks an event against the data-model rules. Throws <see cref="StoreException"/>.</summary>
+    public const int MaxReminders = 5;
+    /// <summary>The earliest a reminder can be: two weeks before.</summary>
+    public const int MaxRemindMinutes = 14 * 24 * 60;
+
     public void ValidateEvent(CalendarEvent e)
     {
         lock (_gate) ValidateEventLocked(e);
@@ -305,6 +309,12 @@ public sealed class CalendarStore
             e.End = e.End.Date <= e.Start ? e.Start.AddDays(1) : e.End.Date;
         }
         if (e.End <= e.Start) throw new StoreException("invalid range: the event must end after it starts.");
+        e.RemindMinutes = e.RemindMinutes.Distinct().OrderByDescending(m => m).ToList();
+        if (e.RemindMinutes.Count > MaxReminders) throw new StoreException($"An event can have at most {MaxReminders} reminders.");
+        // Minutes before the start; an all-day event can also remind on the day itself (negative: after midnight).
+        foreach (var m in e.RemindMinutes)
+            if (m > MaxRemindMinutes || m < (e.AllDay ? -(24 * 60 - 1) : 0))
+                throw new StoreException("A reminder must be between the start and two weeks before it (an all-day event can also remind during the day).");
         if (e.Recurrence is not null)
         {
             e.Recurrence = e.Recurrence.Trim();

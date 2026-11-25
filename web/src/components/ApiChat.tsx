@@ -4,6 +4,7 @@ import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { createPortal } from 'react-dom';
 import type { Proposal } from '../api';
 import { apiChat, useChat, type ChatItem } from '../assistant/apiChat';
+import { AcceptedNote } from './ProposalCard';
 import { ProposalTray } from './ProposalTray';
 import { SlideAway } from './SlideAway';
 import { Sheet } from './Sheet';
@@ -43,8 +44,8 @@ function toolLabel(name: string) {
 }
 
 /**
- * The assistant's conversation, with the proposals waiting for review in a tray above it (ProposalTray), not in the
- * conversation itself.
+ * The assistant's conversation, with the proposals waiting for review in a tray under it, just above the message box
+ * (ProposalTray), not in the conversation itself.
  */
 export function ApiChat({ proposals }: { proposals: Proposal[] }) {
   const { items, busy } = useChat();
@@ -61,22 +62,26 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
 
   // What Claude did last in the reply under way (or just finished): one line under the chat instead of a chip per tool.
   const lastUser = items.map((it) => it.kind).lastIndexOf('user');
+  const hidden = proposalTurnText(items);
+  // Only the "Added" notes since the last message keep their prompts.
+  const lastSent = items.map((it) => it.kind).findLastIndex((k) => k === 'user' || k === 'notice' || k === 'end');
+  const shownLast = items.filter((_, i) => !hidden.has(i)).at(-1);
+
   const activity = items.slice(lastUser + 1).filter((it): it is Extract<ChatItem, { kind: 'tool' }> => it.kind === 'tool' && it.name !== 'end_conversation').at(-1);
 
   return (
     <div className="api-chat-wrap">
-      <ProposalTray proposals={proposals} />
       <div className="api-chat" ref={box}>
         <div className="api-chat-content" ref={content}>
           {items.length === 0 && (
             <p className="empty-note">
               Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
-              Anything Claude wants to change shows up above as a proposal; nothing changes until you accept.
+              Anything Claude wants to change shows up below as a proposal; nothing changes until you accept.
               Replying instead of accepting rejects it, and Claude proposes again.
             </p>
           )}
-          {items.map((it, i) => <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} />)}
-          {busy && last?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
+          {items.map((it, i) => !hidden.has(i) && <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} fresh={i > lastSent} />)}
+          {busy && shownLast?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
           {canEnd && (
             <button className="btn ghost small chat-end-btn" title="End this conversation: your next message starts a new chat" onClick={() => void apiChat.end()}>
               End conversation
@@ -84,6 +89,7 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
           )}
         </div>
       </div>
+      <ProposalTray proposals={proposals} />
       {/* With the keyboard open there's little room: the conversation matters more than the last tool. */}
       {activity && (
         <SlideAway hidden={keyboard}><div className="chat-foot">
@@ -94,6 +100,24 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
       )}
     </div>
   );
+}
+
+/**
+ * Claude's text in replies that made a proposal: not shown, since the card says it all (its pointers carry what
+ * Claude would have asked). A reply runs from a message (the user's or the app's) to the next one.
+ */
+function proposalTurnText(items: ChatItem[]): Set<number> {
+  const hidden = new Set<number>();
+  let text: number[] = [];
+  let proposed = false;
+  const close = () => { if (proposed) text.forEach((i) => hidden.add(i)); text = []; proposed = false; };
+  items.forEach((it, i) => {
+    if (it.kind === 'user' || it.kind === 'notice' || it.kind === 'end') close();
+    else if (it.kind === 'assistant') text.push(i);
+    else if (it.kind === 'proposals') proposed = true;
+  });
+  close();
+  return hidden;
 }
 
 /**
@@ -202,8 +226,10 @@ function useBottomPin() {
   return { box, content };
 }
 
-function Item({ item, last, latestEnd, later }: { item: ChatItem; last: boolean; latestEnd: boolean; later: number }) {
+function Item({ item, last, latestEnd, later, fresh }: { item: ChatItem; last: boolean; latestEnd: boolean; later: number; fresh: boolean }) {
   switch (item.kind) {
+    case 'accepted':
+      return <AcceptedNote summary={item.summary} type={item.type} proposal={item.proposal} prompts={fresh} />;
     case 'end':
       return <EndDivider reopen={latestEnd} last={last} later={later} />;
     case 'user':

@@ -11,6 +11,8 @@ export interface Form {
   kidsAlong: boolean; transport: TransportMode | ''; transportNote: string; driverOut: string; driverBack: string;
   category: string; important: boolean; notes: string; travelIn: string; travelOut: string;
   checklist: ChecklistItem[];
+  /** Reminders, minutes before the start. */
+  remindMinutes: number[];
   /** The assistant's open question about the event; empty once answered. */
   followUp: string;
 }
@@ -72,6 +74,7 @@ export function fromEvent(e: Partial<CalendarEvent>, start: string, end: string)
     category: e.category ?? '', important: e.important ?? false, notes: e.notes ?? '', followUp: e.followUp ?? '',
     travelIn: e.travelIn?.toString() ?? '', travelOut: e.travelOut?.toString() ?? '',
     checklist: e.checklist ?? [],
+    remindMinutes: e.remindMinutes ?? [],
   };
 }
 
@@ -128,7 +131,7 @@ export const endCountsFromStart = (f: Form) => f.endDate === f.date || f.endDate
  * The event to save. `seriesStart` is set when a change applies to a whole repeating series:
  * it keeps the series' first date and applies the new times and length.
  */
-export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string; remindMinutes: number[] }): Partial<CalendarEvent> {
+export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string }): Partial<CalendarEvent> {
   const { rides } = opts;
   let start = form.allDay ? `${form.date}T00:00:00` : `${form.date}T${form.startTime}:00`;
   let end = form.allDay ? `${nextDay(form.endDate || form.date)}T00:00:00` : `${form.endDate || form.date}T${form.endTime}:00`;
@@ -155,7 +158,7 @@ export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string
     driverBack: rides && form.driverBack ? form.driverBack : null,
     category: form.category || null, important: form.important, notes: form.notes || null, followUp: form.followUp.trim() || null,
     travelIn: form.travelIn === '' ? null : Number(form.travelIn), travelOut: form.travelOut === '' ? null : Number(form.travelOut),
-    remindMinutes: opts.remindMinutes,
+    remindMinutes: form.remindMinutes,
     checklist: form.checklist.filter((i) => i.text.trim()),
   };
 }

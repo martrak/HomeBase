@@ -1,4 +1,5 @@
-import { Car, CircleHelp, ListChecks, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
+import { Bell, Car, CircleHelp, ListChecks, MapPin, Repeat, Sparkles, Star, TriangleAlert } from 'lucide-react';
+import { remindersText, startMinutes } from '../../reminders';
 import type { Occ } from '../../api';
 import { useApp } from '../../state';
 import { parse, range, timeStr } from '../../time';
@@ -67,6 +68,10 @@ export function EventRow({ occ, ghost, removed, conflict, highlighted }: { occ: 
               </span>
             );
           })()}
+          {(occ.remindMinutes?.length ?? 0) > 0 && (
+            <span className="muted reminder-icon" title={`Reminder: ${remindersText(occ.remindMinutes!, startMinutes(occ.start, occ.allDay), occ.allDay)}`}
+              aria-label={`Reminder: ${remindersText(occ.remindMinutes!, startMinutes(occ.start, occ.allDay), occ.allDay)}`}><Bell aria-hidden /></span>
+          )}
           {(occ.driverOut || occ.driverBack) && (
             <span className="muted"><Car aria-hidden /> {[occ.driverOut, occ.driverBack].filter(Boolean).map((d) => app.member(d!)?.name).filter((v, i, a) => a.indexOf(v) === i).join(' / ')}</span>
           )}
