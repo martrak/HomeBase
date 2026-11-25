@@ -267,16 +267,18 @@ export function AcceptedNote({ summary, type, proposal, prompts }: { summary: st
 
 /**
  * Prompts for filling in an accepted event when Claude didn't suggest any: what it's missing that helps on the day
- * (where it is, who drives a child there, what to bring, a reminder). At most three.
+ * (what to bring first, then where it is, who drives a child there, a reminder). At most three.
  */
 function detailPrompts(p: Proposal, member: (id: string) => { role: string } | undefined): string[] {
   const d = p.type === 'create_event' ? p.draft : null;
   if (!d) return [];
   const kids = d.members.some((id) => member(id)?.role === 'child');
   const out: string[] = [];
+  // Anything people go out to (a place, kids, or a sort of event you pack for) gets a checklist first.
+  const goesOut = !!(d.placeId || d.address) || kids || ['sport', 'medical', 'travel', 'school', 'social'].includes(d.category ?? '');
+  if (!d.allDay && goesOut) out.push(d.checklist?.length ? 'Add to the list: …' : 'Add a packing list');
   if (!d.placeId && !d.address && !d.allDay) out.push("It's at…");
   if (kids && (d.placeId || d.address) && !d.driverOut && d.transport !== 'self' && d.transport !== 'arranged') out.push('The driver is…');
-  if (kids && !d.checklist?.length && !d.allDay) out.push('Add a packing list');
   if (!d.remindMinutes?.length) out.push(d.allDay ? 'Remind me the evening before' : 'Remind me an hour before');
   return out.slice(0, 3);
 }

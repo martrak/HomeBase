@@ -91,8 +91,8 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         "it is. The user sees no chat text when you propose, so these are how you ask about what's missing or guessed.";
     private const string AfterAcceptHelp =
         "Once accepted, the card collapses to an 'Added' line with these prompts for adding more detail to it, phrased as the user " +
-        "talking to you, a few words each, most useful first, at most 3. Aim at what's still missing and would help on the day: the " +
-        "place ('It's at…'), who drives ('Steve is driving'), what to bring ('Add a packing list'), a reminder ('Remind me the evening " +
+        "talking to you, a few words each, most useful first, at most 3. Aim at what's still missing and would help on the day, a checklist " +
+        "first when it has none ('Add a packing list', 'Add to the list: …'), then the place ('It's at…'), who drives ('Steve is driving'), a reminder ('Remind me the evening " +
         "before'), notes ('Add the room number…'). End with '…' when the user must finish it. Tapping one sends it to you (or puts it " +
         "in the message box to finish). Only suggest what Homebase can do. Omit when the event is complete.";
 
