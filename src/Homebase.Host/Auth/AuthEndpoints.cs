@@ -57,6 +57,14 @@ public static class AuthEndpoints
         // Public endpoints are rate limited per device (see AddPublicRateLimit); the API behind a token isn't.
         var auth = app.MapGroup("/api/auth").RequireRateLimiting(PublicRateLimit);
 
+        // The cloud's warm ping (every 15 minutes, infra/): a cheap query, so the database connection, EF Core's model
+        // and the query pipeline are ready for the next real request. Reveals nothing.
+        auth.MapGet("/warm", async (Homebase.Data.HomebaseDbContext db, CancellationToken ct) =>
+        {
+            await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(db.Users, ct);
+            return Results.NoContent();
+        });
+
         auth.MapGet("/config", (ExternalSignIn external, IHostEnvironment env, IConfiguration config, AuthOptions options, HttpContext ctx) => Results.Json(new
         {
             google = external.Configured(Providers.Google),

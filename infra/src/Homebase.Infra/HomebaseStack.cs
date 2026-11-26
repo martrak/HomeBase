@@ -186,7 +186,8 @@ public sealed class HomebaseStack : Stack
             ["Cloud__AppSyncRealtimeDomain"] = realtime.RealtimeDns,
         };
 
-        var apiFn = NewFunction("api", 1536, Duration.Seconds(29), new Dictionary<string, string>(realtimeEnv)
+        // 3008 MB for the CPU that comes with it (about two vCPUs): a cold start runs faster. It uses ~250 MB.
+        var apiFn = NewFunction("api", 3008, Duration.Seconds(29), new Dictionary<string, string>(realtimeEnv)
         {
             ["Cloud__OriginSecret"] = originSecret,
         });
@@ -215,6 +216,33 @@ public sealed class HomebaseStack : Stack
         var sweepFn = NewFunction("sweep", 1024, Duration.Minutes(5), realtimeEnv);
         sweepFn.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps { Actions = ["s3:DeleteObject"], Resources = [importObjects] }));
         realtime.GrantPublish(sweepFn);
+        // Warm ping: an HTTP API event for GET /api/auth/warm straight to the API function, every 15 minutes, so a
+        // quiet spell doesn't leave the next page load on a cold start. It carries the origin secret, as CloudFront does.
+        new Rule(this, "WarmSchedule", new RuleProps
+        {
+            Schedule = Schedule.Rate(Duration.Minutes(15)),
+            Targets = [new LambdaFunction(apiFn, new LambdaFunctionProps
+            {
+                RetryAttempts = 0,
+                Event = RuleTargetInput.FromObject(new Dictionary<string, object>
+                {
+                    ["version"] = "2.0",
+                    ["routeKey"] = "$default",
+                    ["rawPath"] = "/api/auth/warm",
+                    ["rawQueryString"] = "",
+                    ["headers"] = new Dictionary<string, object> { ["x-origin-verify"] = originSecret, ["user-agent"] = "homebase-warm" },
+                    ["requestContext"] = new Dictionary<string, object>
+                    {
+                        ["http"] = new Dictionary<string, object> { ["method"] = "GET", ["path"] = "/api/auth/warm", ["protocol"] = "HTTP/1.1", ["sourceIp"] = "127.0.0.1", ["userAgent"] = "homebase-warm" },
+                        ["requestId"] = "warm",
+                        ["routeKey"] = "$default",
+                        ["stage"] = "$default",
+                    },
+                    ["isBase64Encoded"] = false,
+                }),
+            })],
+        });
+
         new Rule(this, "SweepSchedule", new RuleProps
         {
             Schedule = Schedule.Rate(Duration.Minutes(10)),

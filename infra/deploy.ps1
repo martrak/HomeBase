@@ -31,7 +31,8 @@ Write-Host "== Lambda package" -ForegroundColor Cyan
 $out = "$repo\artifacts\lambda"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 # Framework-dependent for the managed dotnet10 runtime, on ARM (Graviton). The web app isn't part of it: S3 serves that.
-dotnet publish "$repo\src\Homebase.Host" -c Release -r linux-arm64 --self-contained false -o $out --nologo -p:GenerateDocumentationFile=false
+# ReadyToRun: compiled ahead of time, so a cold start doesn't spend seconds JIT-compiling its first request.
+dotnet publish "$repo\src\Homebase.Host" -c Release -r linux-arm64 --self-contained false -o $out --nologo -p:GenerateDocumentationFile=false -p:PublishReadyToRun=true
 if ($LASTEXITCODE) { throw "dotnet publish failed" }
 if (Test-Path "$out\wwwroot") { Remove-Item -Recurse -Force "$out\wwwroot" }
 
