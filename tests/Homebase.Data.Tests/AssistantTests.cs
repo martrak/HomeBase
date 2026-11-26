@@ -430,15 +430,15 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal("end", await Last());
     }
     [Fact]
-    public async Task Two_idle_hours_end_the_conversation()
+    public async Task Fifteen_idle_minutes_end_the_conversation()
     {
         var (user, home) = await _pg.NewHouseholdAsync();
         _pg.Claude.Reply = _ => FakeClaude.Text("OK.");
         await RunAsync(user, home, await SendAsync(user, home, "Add the dentist"));
         Assert.NotEqual("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
 
-        // Three hours on: the pane shows the divider, and a note from the app doesn't reopen it.
-        _pg.Clock.Now = DateTimeOffset.UtcNow.AddHours(3);
+        // Twenty minutes on: the pane shows the divider, and a note from the app doesn't reopen it.
+        _pg.Clock.Now = DateTimeOffset.UtcNow.AddMinutes(20);
         Assert.Equal("end", (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>());
         await using (var scope = _pg.As(user, home))
             Assert.Null(await Assistant(scope).StartAsync(new TurnRequest("[Homebase] Accepted 1.", null, Notice: true), default));
@@ -451,7 +451,7 @@ public sealed class AssistantTests : IDisposable
         Assert.True(_pg.Claude.Requests[0].Messages.Count > 1);
 
         // Idle again, and a message sent: it starts a fresh chat behind a saved divider.
-        _pg.Clock.Now = DateTimeOffset.UtcNow.AddHours(6);
+        _pg.Clock.Now = DateTimeOffset.UtcNow.AddMinutes(40);
         _pg.Claude.Reset();
         await using (var scope = _pg.As(user, home))
         {

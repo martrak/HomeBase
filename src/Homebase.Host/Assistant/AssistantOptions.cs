@@ -23,7 +23,7 @@ public sealed class AssistantOptions
     /// <summary>Text deltas are sent to the browser in batches this far apart.</summary>
     public TimeSpan TextBatch { get; init; } = TimeSpan.FromMilliseconds(250);
     /// <summary>A conversation idle this long is over: the pane shows the end divider and the next message starts a fresh chat.</summary>
-    public TimeSpan IdleEndAfter { get; init; } = TimeSpan.FromHours(2);
+    public TimeSpan IdleEndAfter { get; init; } = TimeSpan.FromMinutes(15);
 
     public string? ApiKey { get; init; }
     /// <summary>
@@ -47,12 +47,12 @@ public sealed class AssistantOptions
         KeyOnWorker = string.Equals(config["Assistant:KeyOnWorker"], "true", StringComparison.OrdinalIgnoreCase),
         ShowCost = !string.Equals(config["Assistant:ShowCost"], "false", StringComparison.OrdinalIgnoreCase),
         TurnsPerHour = int.TryParse(config["Assistant:TurnsPerHour"], out var perHour) && perHour > 0 ? perHour : 100,
-        IdleEndAfter = IdleEndOverride(config) ?? TimeSpan.FromHours(2),
+        IdleEndAfter = IdleEndOverride(config) ?? TimeSpan.FromMinutes(15),
     };
 
     /// <summary>
     /// Development only, for trying the idle ending without waiting: <c>Assistant:IdleEndMinutes</c> (user secrets or
-    /// an environment variable, e.g. 1). Ignored elsewhere, so the real app always uses two hours.
+    /// an environment variable, e.g. 1). Ignored elsewhere, so the real app always uses 15 minutes.
     /// </summary>
     private static TimeSpan? IdleEndOverride(IConfiguration config)
     {
