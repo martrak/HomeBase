@@ -65,6 +65,8 @@ export interface Problem {
   caregivers?: { id: string; free: boolean; busyWith?: string | null }[];
   /** Overlaps, travel and ride problems: the events involved, and the acceptance if it was marked fine. */
   eventIds?: string[]; acceptedProblemId?: string | null;
+  /** On a proposal's problem: another pending proposal (its summary) that takes care of it if both are accepted. */
+  coveredById?: string | null; coveredBy?: string | null;
 }
 
 export interface ImportantDate { date: string; title: string; kind: string; members: string[]; occurrenceId?: string | null; daysAway: number; age?: number | null }

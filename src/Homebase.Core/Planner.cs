@@ -82,6 +82,12 @@ public sealed class Problem
     public string? Leg { get; set; }
     /// <summary>Care gaps: each caregiver, and whether they're free for the whole gap or what they're busy with.</summary>
     public List<CaregiverStatus> Caregivers { get; set; } = [];
+    /// <summary>
+    /// On a pending proposal's problem: another pending proposal that takes care of it if both are accepted (a sitter
+    /// for the gap the event opens). Worked out each time proposals are listed, so it goes away with that proposal.
+    /// </summary>
+    public string? CoveredById { get; set; }
+    public string? CoveredBy { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string Key => $"{Kind}|{Start:O}|{End:O}|{string.Join(",", Members.Order())}|{string.Join(",", Children.Order())}|{Leg}|{Resolved}";

@@ -370,6 +370,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         if (p.Children.Count > 0) j["children"] = new JsonArray(p.Children.Select(m => (JsonNode)m).ToArray());
         if (p.OccurrenceIds.Count > 0) j["events"] = new JsonArray(p.OccurrenceIds.Select(m => (JsonNode)m).ToArray());
         if (p.Leg is not null) j["leg"] = p.Leg;
+        if (p.CoveredById is not null) j["covered_by"] = p.CoveredById;
         if (p.Caregivers.Count > 0)
         {
             var free = p.Caregivers.Where(c => c.Free).Select(c => (JsonNode)c.Id).ToArray();

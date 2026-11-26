@@ -111,7 +111,39 @@ public sealed class ProposalService(CalendarStore store)
     public IReadOnlyList<Proposal> List(string? status = null)
     {
         ExpireStale();
-        return store.Proposals.Where(p => status is null || p.Status == status).ToList();
+        var all = store.Proposals.ToList();
+        lock (_gate) MarkCovered(all.Where(p => p.Status == ProposalStatus.Pending).ToList());
+        return all.Where(p => status is null || p.Status == status).ToList();
+    }
+
+    /// <summary>
+    /// Each pending proposal's problems are worked out as if it were the only one. Here, a problem another pending
+    /// proposal takes care of (the event opens a care gap, the sitter booked alongside it closes it) is marked
+    /// <see cref="Problem.CoveredBy"/> that proposal, so the card doesn't show it as a conflict. Recomputed on every
+    /// listing: once the other proposal is rejected or expires, the conflict is back.
+    /// </summary>
+    private void MarkCovered(List<Proposal> pending)
+    {
+        foreach (var x in pending.SelectMany(p => p.Problems)) { x.CoveredById = null; x.CoveredBy = null; }
+        if (pending.Count < 2) return;
+        foreach (var p in pending)
+        {
+            var open = p.Problems.Where(x => !x.Resolved).ToList();
+            if (open.Count == 0) continue;
+            foreach (var q in pending)
+            {
+                if (q == p) continue;
+                HashSet<string> remaining;
+                try { remaining = Check([p, q]).NewProblems.Select(x => x.Key).ToHashSet(); }
+                catch (StoreException) { continue; } // one of them no longer applies (its event is gone)
+                foreach (var x in open.Where(x => x.CoveredById is null && !remaining.Contains(x.Key)))
+                {
+                    x.CoveredById = q.Id;
+                    x.CoveredBy = q.Summary;
+                }
+                if (open.All(x => x.CoveredById is not null)) break;
+            }
+        }
     }
 
     public int ExpireStale()
@@ -174,6 +206,8 @@ public sealed class ProposalService(CalendarStore store)
                 }
                 saved.Add(p);
             }
+            // So the tool result tells Claude which of these problems its other waiting proposals take care of.
+            MarkCovered([.. store.Proposals.Where(p => p.Status == ProposalStatus.Pending), .. saved.Where(p => p.Status == ProposalStatus.Pending)]);
             store.SaveProposals(saved);
             return saved;
         }

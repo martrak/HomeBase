@@ -964,6 +964,30 @@ public class ProposalTests
     }
 
     [Fact]
+    public void A_gap_another_proposal_takes_care_of_is_covered_not_a_conflict()
+    {
+        using var h = new Household(work: false);
+        var gala = h.Call("propose_events", """
+            {"events":[{"title":"Gala","members":["Mom","Dad"],"start":"2026-12-05T19:00","end":"2026-12-05T23:00","location":"Downtown"}]}
+            """)["proposals"]![0]!["proposal_id"]!.ToString();
+        var gap = Assert.Single(h.Proposals.List(ProposalStatus.Pending).Single(p => p.Id == gala).Problems, x => x.Kind == "care_gap");
+        Assert.Null(gap.CoveredById);
+
+        // Grandma for the whole gap, proposed separately: the gala's gap is now taken care of, and Claude is told so.
+        var sitter = h.Call("propose_events", $$"""
+            {"events":[{"title":"Grandma babysits","members":["grandma","mia","leo"],"start":"{{gap.Start:yyyy-MM-ddTHH:mm}}","end":"{{gap.End:yyyy-MM-ddTHH:mm}}"}]}
+            """)["proposals"]![0]!["proposal_id"]!.ToString();
+        var galaNow = h.Proposals.List(ProposalStatus.Pending).Single(p => p.Id == gala);
+        var covered = Assert.Single(galaNow.Problems, x => x.Kind == "care_gap");
+        Assert.Equal(sitter, covered.CoveredById);
+        Assert.Equal("Grandma babysits", covered.CoveredBy?.Split(',')[0]);
+
+        // Without the sitter, it's a conflict again.
+        h.Proposals.Review([], [sitter]);
+        Assert.Null(Assert.Single(h.Proposals.List(ProposalStatus.Pending).Single(p => p.Id == gala).Problems, x => x.Kind == "care_gap").CoveredById);
+    }
+
+    [Fact]
     public void Proposals_carry_new_care_gaps_and_apply_on_accept()
     {
         using var h = new Household(work: false);

@@ -40,13 +40,20 @@ export function useReview(): { busy: boolean; review: Review } {
 }
 
 function ProblemLine({ p, fix = false }: { p: Problem; fix?: boolean }) {
+  const settled = p.resolved || !!p.coveredBy;
   return (
-    <div className={fix ? 'fix-line' : `problem-line ${p.resolved ? 'resolved' : ''}`}>
-      {fix ? <><Check aria-hidden /> Fixes: </> : p.resolved ? <><Check aria-hidden /> </> : <><TriangleAlert aria-hidden /> </>}{p.message}{' '}
-      <span className="muted">{shortDate(p.start)} {timeStr(parse(p.start))}–{timeStr(parse(p.end))}{p.resolved ? ' · marked fine' : ''}</span>
+    <div className={fix ? 'fix-line' : `problem-line ${settled ? 'resolved' : ''}`}>
+      {fix ? <><Check aria-hidden /> Fixes: </> : settled ? <><Check aria-hidden /> </> : <><TriangleAlert aria-hidden /> </>}{p.message}{' '}
+      <span className="muted">
+        {shortDate(p.start)} {timeStr(parse(p.start))}–{timeStr(parse(p.end))}
+        {p.resolved ? ' · marked fine' : p.coveredBy ? ` · covered by "${p.coveredBy}" if you accept both` : ''}
+      </span>
     </div>
   );
 }
+
+/** Problems still open on a card: not marked fine, and not taken care of by another card. */
+const openProblems = (p: Proposal) => p.problems.filter((x) => !x.resolved && !x.coveredBy);
 
 function DraftDetails({ d, uncertain }: { d: CalendarEvent; uncertain: string[] }) {
   const app = useApp();
@@ -176,10 +183,12 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 function ProblemsSummary({ p }: { p: Proposal }) {
   const [open, setOpen] = useState(false);
   if (p.problems.length === 0 && p.fixes.length === 0) return null;
-  const open_ = p.problems.filter((x) => !x.resolved).length;
-  const fine = p.problems.length - open_;
+  const open_ = openProblems(p).length;
+  const covered = p.problems.filter((x) => !x.resolved && x.coveredBy).length;
+  const fine = p.problems.filter((x) => x.resolved).length;
   const parts = [
     open_ > 0 && plural(open_, 'conflict'),
+    covered > 0 && `${covered} covered by another card`,
     fine > 0 && `${fine} marked fine`,
     p.fixes.length > 0 && `fixes ${p.fixes.length}`,
   ].filter(Boolean);
@@ -191,7 +200,7 @@ function ProblemsSummary({ p }: { p: Proposal }) {
       </button>
       {open && createPortal(
         <Sheet variant="dialog" title={`${p.summary}: ${parts.join(' · ')}`} onClose={() => setOpen(false)}>
-          {p.problems.length > 0 && <h3 className="problems-head">{plural(p.problems.length, 'conflict')}</h3>}
+          {p.problems.length > 0 && <h3 className="problems-head">{open_ > 0 ? plural(open_, 'conflict') : 'Taken care of'}</h3>}
           {p.problems.map((x, i) => <ProblemLine key={i} p={x} />)}
           {p.fixes.length > 0 && <h3 className="problems-head">Fixes</h3>}
           {p.fixes.map((x, i) => <ProblemLine key={`f${i}`} p={x} fix />)}
@@ -210,7 +219,7 @@ export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal;
     onSave: (e) => void review([p.id], [], { [p.id]: e }),
   });
   return (
-    <article className={`proposal ${inChat ? 'in-chat' : ''} ${p.problems.length ? 'has-problems' : ''}`}>
+    <article className={`proposal ${inChat ? 'in-chat' : ''} ${openProblems(p).length ? 'has-problems' : ''}`}>
       <header>
         <span className={`ptype ${p.type}`}>{p.carePlan ? 'care plan' : p.type.replace('_', ' ')}</span>
         <b>{p.summary}</b>
