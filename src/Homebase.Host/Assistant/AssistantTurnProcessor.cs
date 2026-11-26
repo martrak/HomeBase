@@ -117,6 +117,7 @@ public sealed class AssistantTurnProcessor(
         var system = $"{SystemPrompt.Text}\n{await WhoIsWritingAsync(ct)}";
         var jsonRetries = 0;
         var ended = false;
+        var madeThisTurn = new List<string>();
 
         for (var round = 0; round < options.MaxRounds; round++)
         {
@@ -162,7 +163,8 @@ public sealed class AssistantTurnProcessor(
             // Run every tool the reply asked for, then answer them all in one user message.
             var results = new JsonArray();
             var proposals = new JsonArray();
-            foreach (var use in uses)
+            // end_conversation runs last, so it sees what the reply's other tools proposed.
+            foreach (var use in uses.OrderBy(u => u["name"]!.GetValue<string>() == Conversations.EndTool))
             {
                 var id = use["id"]!.GetValue<string>();
                 var name = use["name"]!.GetValue<string>();
@@ -170,9 +172,9 @@ public sealed class AssistantTurnProcessor(
                 await events.PublishAsync("tool", new { turnId = turn.TurnId, id, name, input, state = "start" });
                 var started = Stopwatch.GetTimestamp();
                 var (text, isError, ui) = name == Conversations.EndTool
-                    ? ("Ended. The chat shows a divider; the user's next message starts a fresh conversation.", false, (JsonObject?)null)
+                    ? EndTool(await EndRefusalAsync(turn, stored, madeThisTurn))
                     : await CallToolAsync(name, use["input"]);
-                if (name == Conversations.EndTool) ended = true;
+                if (name == Conversations.EndTool && !isError) ended = true;
                 log.LogInformation("Tool call: TurnId={TurnId} Tool={Tool} IsError={IsError} Ms={Ms}", [turn.TurnId, name, isError, Stopwatch.GetElapsedTime(started).TotalMilliseconds]);
                 await events.PublishAsync("tool", new { turnId = turn.TurnId, id, name, input, state = "done", isError });
                 if (ui is not null) await events.PublishAsync("ui", new { turnId = turn.TurnId, command = ui });
@@ -183,6 +185,7 @@ public sealed class AssistantTurnProcessor(
                     {
                         await events.PublishAsync("proposals", new { turnId = turn.TurnId, items = made.DeepClone() });
                         foreach (var p in made) proposals.Add(p!.DeepClone());
+                        madeThisTurn.AddRange(made.Select(p => p?["id"]?.GetValue<string>()).OfType<string>());
                     }
                 }
                 var result = new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = id, ["content"] = text };
@@ -202,6 +205,31 @@ public sealed class AssistantTurnProcessor(
             await db.SaveChangesAsync(CancellationToken.None);
         }
         return (TurnStatus.Stopped, $"Stopped after {options.MaxRounds} tool rounds.");
+    }
+
+    private static (string, bool, JsonObject?) EndTool(string? refusal) => refusal is null
+        ? ("Ended. The chat shows a divider; the user's next message starts a fresh conversation.", false, null)
+        : (refusal, true, null);
+
+    /// <summary>
+    /// Why end_conversation can't end this conversation, or null when it can. Only the user signing off ends it: not a
+    /// note from the app (a Reject from the card is a question to ask, not a goodbye), and not while a proposal from
+    /// this chat, earlier or in this reply, still waits for review.
+    /// </summary>
+    private async Task<string?> EndRefusalAsync(AssistantTurn turn, List<ConversationMessage> stored, List<string> madeThisTurn)
+    {
+        if (stored.FirstOrDefault(m => m.TurnId == turn.TurnId) is not { Kind: MessageKind.User })
+            return "Not ended: this message is from the app, not the user signing off. Answer it (after a Reject, ask briefly what to change) and wait for the user.";
+        var ids = Conversations.CurrentChatProposals(stored, turn.TurnId)
+            .Concat(madeThisTurn).Distinct().ToList();
+        if (ids.Count == 0) return null;
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ScopedCurrentUser>().Set(user.UserId, user.HouseholdId);
+        var calendar = scope.ServiceProvider.GetRequiredService<CalendarContext>();
+        calendar.Open(write: false);
+        var waiting = ids.Where(id => calendar.Proposals.Store.GetProposal(id)?.Status == ProposalStatus.Pending).ToList();
+        return waiting.Count == 0 ? null
+            : $"Not ended: {waiting.Count} proposal(s) from this chat are still waiting for the user to review. Stop here and wait for them.";
     }
 
     private void Save(AssistantTurn turn, int seq, MessageKind kind, JsonObject content) =>

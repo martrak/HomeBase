@@ -48,7 +48,8 @@ public static class Conversations
     public const string EndTool = "end_conversation";
     public const string EndToolDescription =
         "End this conversation when the matter is finished: everything the user asked for is proposed or answered, nothing is waiting " +
-        "for review, no follow_up question is open, and the user has nothing more to add. The chat shows a divider and the user's next " +
+        "for review, no follow_up question is open, and the user, in a message of their own (not a [Homebase] note), has said they're done. " +
+        "It's refused otherwise. The chat shows a divider and the user's next " +
         "message starts a fresh conversation (you won't see this one). Call it on its own after your closing line; say nothing after it. " +
         "The user can remove the divider to keep going.";
 

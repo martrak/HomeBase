@@ -388,6 +388,48 @@ public sealed class AssistantTests : IDisposable
         Assert.Equal(new[] { "user", "assistant" }, kinds[^2..]);
     }
     [Fact]
+    public async Task Only_the_user_signing_off_ends_it_never_an_app_note_or_a_waiting_proposal()
+    {
+        var (user, home) = await _pg.NewHouseholdAsync();
+        async Task<string> Last() => (await CurrentAsync(user, home))["items"]!.AsArray()[^1]!["kind"]!.GetValue<string>();
+
+        // Ending right after proposing, in the next round of the same reply: refused, so the card stays in the chat.
+        _pg.Claude.Reply = n => n switch
+        {
+            0 => FakeClaude.Tools(("propose_note", new JsonObject { ["text"] = "Soccer is at the north field." })),
+            1 => FakeClaude.Tools(("end_conversation", new JsonObject())),
+            _ => FakeClaude.Text(""),
+        };
+        var (turn, events) = await RunAsync(user, home, await SendAsync(user, home, "Remember soccer is at the north field"));
+        Assert.Equal(TurnStatus.Done, turn.Status);
+        Assert.Equal(3, _pg.Claude.Requests.Count);
+        Assert.Contains("still waiting", _pg.Claude.Requests[^1].Messages[^1].ToString());
+        Assert.False(events.Single(e => e.Type == "done").Data["ended"]?.GetValue<bool>() ?? false);
+        Assert.NotEqual("end", await Last());
+
+        // The Reject button's note: no goodbye from the user, so it's refused even with nothing left waiting.
+        string id;
+        await using (var scope = _pg.As(user, home))
+        {
+            var calendar = Calendar(scope);
+            calendar.Open(write: true);
+            id = Assert.Single(calendar.Store.Proposals).Id;
+            calendar.Proposals.Review([], [id]);
+            await calendar.CommitAsync(default);
+        }
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = n => n == 0 ? FakeClaude.Tools(("end_conversation", new JsonObject())) : FakeClaude.Text("What should I change?");
+        await RunAsync(user, home, await SendAsync(user, home, "[Homebase] Proposal review: 0 of 1 accepted; rejected: 'Note'.", notice: true));
+        Assert.Contains("from the app", _pg.Claude.Requests[^1].Messages[^1].ToString());
+        Assert.NotEqual("end", await Last());
+
+        // The user's own goodbye, nothing waiting: it ends.
+        _pg.Claude.Reset();
+        _pg.Claude.Reply = _ => FakeClaude.Tools(("end_conversation", new JsonObject()));
+        await RunAsync(user, home, await SendAsync(user, home, "Never mind, that's all"));
+        Assert.Equal("end", await Last());
+    }
+    [Fact]
     public async Task Two_idle_hours_end_the_conversation()
     {
         var (user, home) = await _pg.NewHouseholdAsync();
