@@ -47,6 +47,9 @@ public sealed class Proposal
     public JsonObject? Changes { get; set; }
     public CalendarEvent? Before { get; set; }
     public DateTime? TargetStart { get; set; }
+    /// <summary>The target is an all-day event or a whole-day holiday: the proposal lasts until that day ends, so
+    /// "today is a day off" can still be accepted.</summary>
+    public bool TargetAllDay { get; set; }
     public AcceptedGap? Gap { get; set; }
     public Place? Place { get; set; }
     public string? Note { get; set; }
@@ -121,7 +124,8 @@ public sealed class ProposalService(CalendarStore store)
             foreach (var p in store.Proposals.Where(p => p.Status == ProposalStatus.Pending))
             {
                 string? reason = null;
-                if (p.TargetStart is DateTime start && start <= now) reason = "its event has started";
+                if (p.TargetStart is DateTime start && (p.TargetAllDay ? start.Date.AddDays(1) : start) <= now)
+                    reason = p.TargetAllDay ? "its day has passed" : "its event has started";
                 else if (days > 0 && p.CreatedAt.AddDays(days) <= now) reason = $"not reviewed within {days} days";
                 if (reason is null) continue;
                 p.Status = ProposalStatus.Expired;
@@ -185,6 +189,7 @@ public sealed class ProposalService(CalendarStore store)
                 store.ValidateEvent(p.Draft);
                 p.Summary = $"{p.Draft.Title}, {Describe(p.Draft.Start, p.Draft.AllDay)}";
                 p.TargetStart = p.Draft.Recurrence is null ? p.Draft.Start : null;
+                p.TargetAllDay = p.Draft.AllDay;
                 break;
             case ProposalTypes.UpdateEvent:
             case ProposalTypes.DeleteEvent:
@@ -194,6 +199,7 @@ public sealed class ProposalService(CalendarStore store)
                     if (p.Scope is not ("occurrence" or "following" or "series")) throw new StoreException("scope must be occurrence, following or series.");
                     p.Before = occ.Event;
                     p.TargetStart = p.Scope == "series" && occ.IsRecurring ? null : occ.Start;
+                    p.TargetAllDay = occ.Event.AllDay;
                     if (p.Type == ProposalTypes.UpdateEvent)
                     {
                         if (p.Changes is null || p.Changes.Count == 0) throw new StoreException("No changes given.");
@@ -266,7 +272,9 @@ public sealed class ProposalService(CalendarStore store)
                     p.Summary = p.Holiday.IsPartial
                         ? $"{(existing is null ? "Off" : "Change time off")}: {OffNames(p.Holiday, members)}, {when}"
                         : $"{(existing is null ? "Holiday" : "Change holiday")}: {p.Holiday.Name}, {when} ({off})";
-                    p.TargetStart = p.Holiday.Start.ToDateTime(TimeOnly.MinValue);
+                    // Time off for part of a day lasts until that time; a whole-day holiday until the day ends.
+                    p.TargetStart = p.Holiday.Start.ToDateTime(p.Holiday.IsPartial ? p.Holiday.StartTime!.Value : TimeOnly.MinValue);
+                    p.TargetAllDay = !p.Holiday.IsPartial;
                     break;
                 }
             case ProposalTypes.DeleteHoliday:

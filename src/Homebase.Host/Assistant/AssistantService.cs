@@ -173,7 +173,7 @@ public sealed class AssistantService(
         var userId = UserId;
         var conversation = await db.Conversations.Where(c => c.UserId == userId && c.ClosedAtUtc == null)
             .OrderByDescending(c => c.ConversationId).FirstOrDefaultAsync(ct);
-        if (conversation is null) return new { conversationId = (long?)null, items = Array.Empty<object>(), cost = 0m, runningTurnId = (long?)null, configured = options.Configured };
+        if (conversation is null) return new { conversationId = (long?)null, items = Array.Empty<object>(), cost = 0m, runningTurnId = (long?)null, configured = options.Configured, showCost = options.ShowCost };
         var messages = await db.ConversationMessages.Where(m => m.ConversationId == conversation.ConversationId).OrderBy(m => m.Seq).ToListAsync(ct);
         var turns = await db.AssistantTurns.Where(t => t.ConversationId == conversation.ConversationId).ToListAsync(ct);
         var running = turns.Where(t => t.Status is TurnStatus.Queued or TurnStatus.Running).Select(t => (long?)t.TurnId).FirstOrDefault();
@@ -188,6 +188,7 @@ public sealed class AssistantService(
             cost = conversation.CostUsd,
             runningTurnId = running,
             configured = options.Configured,
+            showCost = options.ShowCost,
         };
     }
 

@@ -32,6 +32,11 @@ public sealed class AssistantOptions
     /// </summary>
     public bool KeyOnWorker { get; init; }
     public bool Configured => KeyOnWorker || !string.IsNullOrWhiteSpace(ApiKey);
+    /// <summary>
+    /// Whether the chat pane shows the conversation's estimated cost (<c>Assistant:ShowCost</c>, default on). The
+    /// cloud turns it off: the people using it there aren't the ones paying for Claude.
+    /// </summary>
+    public bool ShowCost { get; init; } = true;
 
     public const string NotConfigured = "The assistant isn't set up: set ANTHROPIC_API_KEY and restart.";
     public const string Paused = "The assistant is paused for your household; we've been notified.";
@@ -40,6 +45,7 @@ public sealed class AssistantOptions
     {
         ApiKey = config["ANTHROPIC_API_KEY"],
         KeyOnWorker = string.Equals(config["Assistant:KeyOnWorker"], "true", StringComparison.OrdinalIgnoreCase),
+        ShowCost = !string.Equals(config["Assistant:ShowCost"], "false", StringComparison.OrdinalIgnoreCase),
         TurnsPerHour = int.TryParse(config["Assistant:TurnsPerHour"], out var perHour) && perHour > 0 ? perHour : 100,
         IdleEndAfter = IdleEndOverride(config) ?? TimeSpan.FromHours(2),
     };

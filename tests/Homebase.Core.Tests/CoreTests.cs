@@ -1113,6 +1113,23 @@ public class ProposalTests
     }
 
     [Fact]
+    public void All_day_proposals_last_until_their_day_ends()
+    {
+        using var h = new Household();
+        h.Clock.Now = new DateTime(2026, 11, 17, 7, 0, 0);
+        h.Call("propose_events", """{"events":[{"title":"Field trip","members":["mia"],"start":"2026-11-17","all_day":true,"busy":true}]}""");
+        h.Call("propose_holiday", """{"name":"Teacher work day","start":"2026-11-17","not_off":["Steve","Mom"]}""");
+        h.Call("propose_holiday", """{"name":"Steve PTO","start":"2026-11-17","start_time":"13:00","end_time":"17:00","only_off":["Dad"]}""");
+        // Today's all-day event and holiday can still be accepted; the afternoon off until it starts.
+        Assert.Equal(3, h.Proposals.List(ProposalStatus.Pending).Count);
+        h.Clock.Now = new DateTime(2026, 11, 17, 13, 0, 0);
+        Assert.Equal(2, h.Proposals.List(ProposalStatus.Pending).Count);
+        h.Clock.Now = new DateTime(2026, 11, 18, 0, 0, 0);
+        Assert.Empty(h.Proposals.List(ProposalStatus.Pending));
+        Assert.Contains(h.Proposals.List(ProposalStatus.Expired), p => p.Reason == "its day has passed");
+    }
+
+    [Fact]
     public void Members_are_proposed_before_their_events()
     {
         using var h = new Household();

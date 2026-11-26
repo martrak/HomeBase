@@ -90,6 +90,8 @@ public static class LambdaHost
         if (role == "turns") config.AddSystemsManager($"{prefix}/assistant", optional: true);
         // The API takes the assistant as set up; the worker reports a missing key on the turn itself.
         if (role == "api") config["Assistant:KeyOnWorker"] = "true";
+        // The running cost isn't shown in the cloud (set Assistant/ShowCost=true in SSM to bring it back).
+        if (config["Assistant:ShowCost"] is null) config["Assistant:ShowCost"] = "false";
     }
 
     private static async Task RunApiAsync()

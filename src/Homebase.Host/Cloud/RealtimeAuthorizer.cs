@@ -25,29 +25,33 @@ public static class RealtimeAuthorizer
         var channel = context?["channel"]?.GetValue<string>() ?? "";
 
         var principal = await ValidateAsync(services, token);
-        if (principal is null || AccessTokens.UserId(principal) is not { } userId || AccessTokens.HouseholdId(principal) is not { } householdId)
-            return Answer(false);
+        long? userId = principal is null ? null : AccessTokens.UserId(principal);
+        long? householdId = principal is null ? null : AccessTokens.HouseholdId(principal);
+        var (allowed, reason) = await DecideAsync(services, principal, userId, householdId, operation, channel);
+        log.LogInformation("Realtime {Operation}: Channel={Channel} UserId={UserId} HouseholdId={HouseholdId} Allowed={Allowed} Reason={Reason}",
+            operation, channel, userId, householdId, allowed, reason);
+        return Answer(allowed);
+    }
 
+    private static async Task<(bool Allowed, string Reason)> DecideAsync(IServiceProvider services, ClaimsPrincipal? principal,
+        long? userId, long? householdId, string operation, string channel)
+    {
+        if (principal is null || userId is null || householdId is null) return (false, "no valid token");
         switch (operation)
         {
             case "EVENT_CONNECT":
-                return Answer(true);
+                return (true, "token valid");
             case "EVENT_SUBSCRIBE":
                 await using (var scope = services.CreateAsyncScope())
                 {
                     var user = scope.ServiceProvider.GetRequiredService<ScopedCurrentUser>();
-                    user.Set(userId, householdId, principal);
-                    if (!WebApi.MaySubscribe(user, channel)) return Answer(false);
-                    var membership = await scope.ServiceProvider.GetRequiredService<Accounts>().MembershipAsync(userId, householdId, CancellationToken.None);
-                    if (membership is not { Active: true })
-                    {
-                        log.LogWarning("Realtime subscribe refused: no active membership. UserId={UserId} HouseholdId={HouseholdId}", userId, householdId);
-                        return Answer(false);
-                    }
-                    return Answer(true);
+                    user.Set(userId.Value, householdId.Value, principal);
+                    if (!WebApi.MaySubscribe(user, channel)) return (false, "not this person's channel");
+                    var membership = await scope.ServiceProvider.GetRequiredService<Accounts>().MembershipAsync(userId.Value, householdId.Value, CancellationToken.None);
+                    return membership is { Active: true } ? (true, "member") : (false, "no active membership");
                 }
             default:
-                return Answer(false);
+                return (false, "browsers can't " + operation);
         }
     }
 

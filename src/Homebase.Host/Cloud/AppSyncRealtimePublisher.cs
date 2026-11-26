@@ -13,11 +13,22 @@ namespace Homebase.Host.Cloud;
 /// function's IAM role (SigV4, service <c>appsync</c>): publishing is IAM-only, so browsers can subscribe but never
 /// publish. Each event is <c>{ type, data }</c>, the same pair the local hub sends as an SSE event name and body.
 /// </summary>
-public sealed class AppSyncRealtimePublisher(IHttpClientFactory http, CloudSettings settings) : IRealtimePublisher
+public sealed class AppSyncRealtimePublisher(IHttpClientFactory http, CloudSettings settings, ILogger<AppSyncRealtimePublisher> log) : IRealtimePublisher
 {
     private readonly string _host = CloudSettings.Required(settings.AppSyncHttpDomain, "Cloud:AppSyncHttpDomain");
 
+    /// <summary>Callers treat a lost event as harmless and swallow the failure, so it's logged here.</summary>
     public async Task PublishAsync(string channel, string type, object data, CancellationToken ct = default)
+    {
+        try { await SendAsync(channel, type, data, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogWarning(ex, "Realtime publish failed: Channel={Channel} Type={Type}", channel, type);
+            throw;
+        }
+    }
+
+    private async Task SendAsync(string channel, string type, object data, CancellationToken ct)
     {
         var node = data as JsonNode ?? JsonSerializer.SerializeToNode(data, Json.Web)!;
         var evt = new JsonObject { ["type"] = type, ["data"] = node.DeepClone() }.ToJsonString();

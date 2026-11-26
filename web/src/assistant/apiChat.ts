@@ -36,8 +36,11 @@ export type ChatItem =
  */
 export interface Reply { held: string[]; arrived: string[]; done: boolean }
 
-/** `cost` is the estimated US$ spent on this conversation; `configured` is false when the server has no Claude key. */
-export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; configured: boolean; reply: Reply | null }
+/**
+ * `cost` is the estimated US$ spent on this conversation, shown only when `showCost` (the server's choice: off in the
+ * cloud); `configured` is false when the server has no Claude key.
+ */
+export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; showCost: boolean; configured: boolean; reply: Reply | null }
 
 /** A file the user attached, prepared (prepare.ts) and uploaded; `path` is its source_ref, "import:<id>". */
 export interface ChatFile { blob: Blob; name: string; path: string; importId: number; kind: AttachmentKind; text?: string; unreadable?: boolean }
@@ -67,7 +70,7 @@ const EVENT_TYPES = ['turn', 'text', 'tool', 'proposals', 'ui', 'done'];
 
 // ------------------------------------------------------------------ store
 
-let state: ChatState = { items: [], busy: false, cost: 0, configured: true, reply: null };
+let state: ChatState = { items: [], busy: false, cost: 0, showCost: false, configured: true, reply: null };
 const queue: Queued[] = [];
 const listeners = new Set<() => void>();
 /** The turn running now (this tab's or another of this user's tabs). */
@@ -165,7 +168,7 @@ async function load() {
     if (gen !== generation || starting) return;
     running = c.runningTurnId ?? null;
     // Notes accepted since the last message aren't saved yet: they stay at the bottom.
-    set({ items: [...c.items, ...unsaved], cost: c.cost, configured: c.configured, busy: running !== null });
+    set({ items: [...c.items, ...unsaved], cost: c.cost, showCost: c.showCost ?? true, configured: c.configured, busy: running !== null });
   } catch {
     /* the chat starts empty; the next message works anyway */
   }
