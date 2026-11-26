@@ -31,6 +31,22 @@ public sealed class ExpirySweepService(IServiceScopeFactory scopes, ICallSiteLog
         catch (OperationCanceledException) { }
     }
 
+    /// <summary>
+    /// A turn whose worker died (a Lambda timeout, or a crash) would stay running and block the person's next message.
+    /// Turns can't run longer than the worker's 15-minute timeout, so anything older than 20 minutes is abandoned.
+    /// </summary>
+    private async Task FailAbandonedTurnsAsync(HomebaseDbContext db, CancellationToken ct)
+    {
+        var cutoff = DateTime.UtcNow.AddMinutes(-20);
+        var n = await db.AssistantTurns.IgnoreQueryFilters()
+            .Where(t => (t.Status == TurnStatus.Queued || t.Status == TurnStatus.Running) && t.CreatedAtUtc < cutoff)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, TurnStatus.Failed)
+                .SetProperty(t => t.Error, "This reply didn't finish. Try again.")
+                .SetProperty(t => t.FinishedAtUtc, DateTime.UtcNow), ct);
+        if (n > 0) log.LogWarning("Marked abandoned turns failed: Count={Count}", [n]);
+    }
+
     public async Task SweepAsync(CancellationToken ct)
     {
         List<long> households;
@@ -44,6 +60,7 @@ public sealed class ExpirySweepService(IServiceScopeFactory scopes, ICallSiteLog
             var withFiles = db.Imports.IgnoreQueryFilters().Where(i => i.Status != ImportStatus.Deleted).Select(i => i.HouseholdId);
             households = await withProposals.Union(withFiles).Distinct().ToListAsync(ct);
             await HouseholdSync.PruneAsync(db, TimeSpan.FromDays(7), ct);
+            await FailAbandonedTurnsAsync(db, ct);
         }
 
         foreach (var householdId in households)

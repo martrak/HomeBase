@@ -16,7 +16,8 @@ namespace Homebase.Host.Auth;
 /// <item><c>Auth:SignupCode</c>: what someone must type to start a new household (joining one by invite doesn't
 /// need it). Without it, new households can only be started in Development.</item>
 /// <item><c>Auth:PublicRequestsPerMinute</c>: the limit per device on the sign-in and invite endpoints (default 30).</item>
-/// <item><c>Auth:Google:ClientId</c>/<c>ClientSecret</c>; <c>Auth:Apple:ServicesId</c>/<c>TeamId</c>/<c>KeyId</c>/<c>PrivateKeyPath</c> (the .p8).</item>
+/// <item><c>Auth:Google:ClientId</c>/<c>ClientSecret</c>; <c>Auth:Apple:ServicesId</c>/<c>TeamId</c>/<c>KeyId</c>, and the .p8 as
+/// <c>Auth:Apple:PrivateKey</c> (its PEM text; how the cloud gets it, from SSM) or <c>Auth:Apple:PrivateKeyPath</c>.</item>
 /// </list>
 /// </summary>
 public sealed class AuthOptions
@@ -53,17 +54,18 @@ public sealed class AuthOptions
     public string? AppleTeamId { get; init; }
     public string? AppleKeyId { get; init; }
     public string? ApplePrivateKeyPath { get; init; }
+    public string? ApplePrivateKey { get; init; }
 
     public bool GoogleConfigured => !string.IsNullOrWhiteSpace(GoogleClientId) && !string.IsNullOrWhiteSpace(GoogleClientSecret);
     public bool AppleConfigured => !string.IsNullOrWhiteSpace(AppleServicesId) && !string.IsNullOrWhiteSpace(AppleTeamId)
-        && !string.IsNullOrWhiteSpace(AppleKeyId) && !string.IsNullOrWhiteSpace(ApplePrivateKeyPath);
+        && !string.IsNullOrWhiteSpace(AppleKeyId) && (!string.IsNullOrWhiteSpace(ApplePrivateKey) || !string.IsNullOrWhiteSpace(ApplePrivateKeyPath));
 
     public string RedirectUri(string provider) => $"{PublicBaseUrl.TrimEnd('/')}/api/auth/{provider}/callback";
 
     public static AuthOptions From(IConfiguration config, AppOptions app) => new()
     {
         PublicBaseUrl = config["Auth:PublicBaseUrl"] ?? $"http://localhost:{app.Port}",
-        JwtKey = JwtKeyFrom(config["Auth:JwtSecret"], app.DataDirectory),
+        JwtKey = JwtKeyFrom(config["Auth:JwtSecret"], app.DataDirectory, app.Cloud),
         SignupCode = config["Auth:SignupCode"]?.Trim() is { Length: > 0 } code ? code : null,
         SignupOpen = string.IsNullOrWhiteSpace(config["Auth:SignupCode"]) && IsDevelopment(config),
         PublicRequestsPerMinute = int.TryParse(config["Auth:PublicRequestsPerMinute"], out var perMinute) && perMinute > 0 ? perMinute : 30,
@@ -75,6 +77,7 @@ public sealed class AuthOptions
         AppleTeamId = config["Auth:Apple:TeamId"],
         AppleKeyId = config["Auth:Apple:KeyId"],
         ApplePrivateKeyPath = config["Auth:Apple:PrivateKeyPath"],
+        ApplePrivateKey = config["Auth:Apple:PrivateKey"],
     };
 
     /// <summary>A stand-in provider is refused outside Development, so a stray setting can't let a mock sign people in.</summary>
@@ -88,7 +91,7 @@ public sealed class AuthOptions
     private static bool IsDevelopment(IConfiguration config) =>
         string.Equals(config[HostDefaults.EnvironmentKey], Environments.Development, StringComparison.OrdinalIgnoreCase);
 
-    private static byte[] JwtKeyFrom(string? configured, string dataDirectory)
+    private static byte[] JwtKeyFrom(string? configured, string dataDirectory, bool cloud)
     {
         if (!string.IsNullOrEmpty(configured))
         {
@@ -96,6 +99,8 @@ public sealed class AuthOptions
             if (bytes.Length < 32) throw new InvalidOperationException("Auth:JwtSecret must be at least 32 bytes.");
             return bytes;
         }
+        // Every Lambda instance has its own disk, so a made-up key would only work on the instance that made it.
+        if (cloud) throw new InvalidOperationException("Auth:JwtSecret isn't set (SSM: <prefix>/config/Auth/JwtSecret).");
         // Local mode: keep one across restarts so sign-ins survive them.
         Directory.CreateDirectory(dataDirectory);
         var path = Path.Combine(dataDirectory, "jwt-secret.txt");

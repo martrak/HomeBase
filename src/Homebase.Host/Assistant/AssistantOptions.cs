@@ -26,7 +26,12 @@ public sealed class AssistantOptions
     public TimeSpan IdleEndAfter { get; init; } = TimeSpan.FromHours(2);
 
     public string? ApiKey { get; init; }
-    public bool Configured => !string.IsNullOrWhiteSpace(ApiKey);
+    /// <summary>
+    /// The cloud's API Lambda: the key is readable only by the turn worker (<c>Assistant:KeyOnWorker</c>), so the API
+    /// takes the assistant as set up and the worker reports a missing key on the turn.
+    /// </summary>
+    public bool KeyOnWorker { get; init; }
+    public bool Configured => KeyOnWorker || !string.IsNullOrWhiteSpace(ApiKey);
 
     public const string NotConfigured = "The assistant isn't set up: set ANTHROPIC_API_KEY and restart.";
     public const string Paused = "The assistant is paused for your household; we've been notified.";
@@ -34,6 +39,7 @@ public sealed class AssistantOptions
     public static AssistantOptions From(IConfiguration config) => new()
     {
         ApiKey = config["ANTHROPIC_API_KEY"],
+        KeyOnWorker = string.Equals(config["Assistant:KeyOnWorker"], "true", StringComparison.OrdinalIgnoreCase),
         TurnsPerHour = int.TryParse(config["Assistant:TurnsPerHour"], out var perHour) && perHour > 0 ? perHour : 100,
         IdleEndAfter = IdleEndOverride(config) ?? TimeSpan.FromHours(2),
     };

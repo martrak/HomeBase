@@ -1,6 +1,13 @@
 using Homebase.Host;
 using Homebase.Host.Web;
 
+// On Lambda: the same package serves every function, picked by HOMEBASE_ROLE (see Cloud/LambdaHost.cs).
+if (Homebase.Host.Cloud.LambdaHost.OnLambda)
+{
+    await Homebase.Host.Cloud.LambdaHost.RunAsync();
+    return;
+}
+
 var options = AppOptions.Parse(args);
 if (options.ShowHelp)
 {
@@ -61,6 +68,8 @@ namespace Homebase.Host
         public string? ImportSqlite { get; init; }
         public string? ImportInto { get; init; }
         public bool ImportReplace { get; init; }
+        /// <summary>Running on Lambda: AWS implementations, settings from SSM, nothing kept on local disk.</summary>
+        public bool Cloud { get; init; }
 
         public static AppOptions Parse(string[] args)
         {

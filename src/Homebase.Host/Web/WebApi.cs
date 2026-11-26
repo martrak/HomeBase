@@ -54,6 +54,8 @@ public sealed partial class WebApi
     public void Configure(WebApplication app)
     {
         var webRoot = app.Environment.WebRootPath;
+        // In the cloud, only requests that came through CloudFront (see Cloud/CloudSettings.cs).
+        if (app.Services.GetService<Cloud.CloudSettings>() is { } cloud) app.Use(cloud.ThroughCloudFrontOnly);
         app.Use(SecurityHeaders);
         // Outermost after the headers, so a failure anywhere below (the membership check included) gets the same answer.
         app.Use(MapErrors);
@@ -65,7 +67,8 @@ public sealed partial class WebApi
         app.UseDefaultFiles();
         app.UseStaticFiles();
         MapApi(app.MapGroup("").AddEndpointFilter<CommitFilter>());
-        app.MapGet("/api/realtime", ServeRealtime);
+        // The local stand-in for AppSync Events; in the cloud browsers subscribe to AppSync directly.
+        if (!_options.Cloud) app.MapGet("/api/realtime", ServeRealtime);
         Auth.AuthEndpoints.Map(app);
         Notifications.PushEndpoints.Map(app);
         if (app.Services.GetRequiredService<IFileStore>() is LocalFileStore files)

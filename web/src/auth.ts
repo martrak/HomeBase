@@ -27,6 +27,8 @@ export interface AuthConfig {
   environment?: string | null;
   /** Starting a new household: anyone may ("open", Development), only with the sign-up code ("code"), or not at all ("closed"). */
   signup?: 'open' | 'code' | 'closed';
+  /** Where realtime channels live: the host's /api/realtime locally, AppSync Events in the cloud. */
+  realtime?: { kind: 'local' } | { kind: 'appsync'; httpDomain: string; realtimeDomain: string };
 }
 
 let session: Session | null = null;

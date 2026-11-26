@@ -65,6 +65,10 @@ public static class AuthEndpoints
             environment = EnvironmentLabel(env, config),
             // "open" (Development), "code" (starting a household needs the sign-up code) or "closed" (invites only).
             signup = options.SignupMode,
+            // Where the page subscribes to realtime channels: AppSync Events in the cloud, /api/realtime locally.
+            realtime = ctx.RequestServices.GetService<Cloud.CloudSettings>() is { AppSyncHttpDomain: { } http, AppSyncRealtimeDomain: { } ws }
+                ? new { kind = "appsync", httpDomain = http, realtimeDomain = ws }
+                : (object)new { kind = "local" },
         }, Json.Web));
 
         // A POST (not a link), so the sign-up code travels in the body, never in an address bar or history. Answers

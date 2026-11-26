@@ -238,7 +238,7 @@ public sealed class ExternalSignIn(AuthOptions options, IHttpClientFactory http,
     private string AppleClientSecret()
     {
         using var key = ECDsa.Create();
-        key.ImportFromPem(File.ReadAllText(options.ApplePrivateKeyPath!));
+        key.ImportFromPem(options.ApplePrivateKey ?? File.ReadAllText(options.ApplePrivateKeyPath!));
         var now = clock.GetUtcNow().UtcDateTime;
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {

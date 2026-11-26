@@ -78,6 +78,12 @@ public sealed class ImportService(HomebaseDbContext db, IFileStore files, ICallS
         if (import.Status == ImportStatus.Pending)
         {
             var size = await files.SizeAsync(import.StorageKey, ct) ?? throw new ImportRefusedException(409, "The upload didn't arrive; try attaching it again.");
+            // The local store refuses an oversized PUT itself; a presigned S3 PUT can't, so it's caught here.
+            if (size > MaxFileBytes)
+            {
+                await files.DeleteAsync(import.StorageKey, ct);
+                throw new ImportRefusedException(413, "That file is too large to attach.");
+            }
             import.SizeBytes = size;
             import.Status = ImportStatus.Uploaded;
             await db.SaveChangesAsync(ct);

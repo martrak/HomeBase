@@ -56,7 +56,7 @@ public sealed class AssistantTurnProcessor(
         try
         {
             if (turn.CancelRequested) { Finish(turn, TurnStatus.Stopped, "Stopped."); return; }
-            if (!options.Configured) { Finish(turn, TurnStatus.Failed, AssistantOptions.NotConfigured); return; }
+            if (string.IsNullOrWhiteSpace(options.ApiKey)) { Finish(turn, TurnStatus.Failed, AssistantOptions.NotConfigured); return; }
 
             turn.Status = TurnStatus.Running;
             await db.SaveChangesAsync(stopping);

@@ -6,3 +6,6 @@ node_modules/
 # Built web UI (npm run build in web/)
 src/Homebase.Host/wwwroot/
 *.tsbuildinfo
+# Lambda package and CDK output (infra/deploy.ps1)
+artifacts/
+infra/cdk.out/

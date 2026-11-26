@@ -28,10 +28,12 @@ public sealed class VapidKeys
 
     public ECDsa Signer() => ECDsa.Create(_private);
 
-    public static VapidKeys Load(IConfiguration config, string dataDirectory)
+    public static VapidKeys Load(IConfiguration config, string dataDirectory, bool cloud = false)
     {
         if (config["Push:VapidPublicKey"] is { Length: > 0 } pub && config["Push:VapidPrivateKey"] is { Length: > 0 } priv)
             return From(pub, priv);
+        // Each Lambda instance would make its own pair, and subscriptions made with one would fail on the others.
+        if (cloud) throw new InvalidOperationException("Push:VapidPublicKey and Push:VapidPrivateKey aren't set (SSM: <prefix>/config/Push/…).");
         var file = Path.Combine(dataDirectory, "push", "vapid.json");
         if (File.Exists(file))
         {
