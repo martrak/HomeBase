@@ -1,4 +1,4 @@
-import { Camera, FileText, X } from 'lucide-react';
+import { Camera, ClipboardPaste, FileText, Paperclip, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, type ImportantDate, type Occ } from '../api';
 import { errorText, useApp, type AskTarget } from '../state';
@@ -59,6 +59,22 @@ const holidayStarters: { label: string; text: string }[] = [
 
 const dayDate = (date: string) => parse(`${date}T00:00:00`);
 
+/** Reading the clipboard on a button press (Safari shows its own "Paste" bubble to confirm). */
+const canReadClipboard = typeof navigator !== 'undefined' && !!navigator.clipboard?.read;
+
+/** Pasted files (screenshots, copied photos or documents); some browsers only expose them as items. */
+function pastedFiles(data: DataTransfer): File[] {
+  const files = Array.from(data.files);
+  if (files.length) return files;
+  return Array.from(data.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f): f is File => !!f);
+}
+
+/** A clipboard image as a named file, so it reads "Pasted image.png" in the attachments. */
+function namedPaste(blob: Blob, n: number): File {
+  const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+  return new File([blob], `Pasted image${n ? ` ${n + 1}` : ''}.${ext}`, { type: blob.type });
+}
+
 /** "What about …?" target name for the chip label and placeholder. */
 function aboutName(a: AskTarget): string {
   if (a.kind === 'event') return a.occ.title;
@@ -95,6 +111,8 @@ export function Composer() {
   const picker = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const [addMenu, setAddMenu] = useState(false);
+  const addWrap = useRef<HTMLDivElement>(null);
   const [about, setAbout] = useState<AskTarget | null>(null);
   // While typing on a phone, the suggestions only take room from the conversation.
   const keyboard = useKeyboardOpen();
@@ -129,6 +147,46 @@ export function Composer() {
         .then((prepared) => setFiles((all) => all.map((x) => (x.key === a.key ? { ...x, prepared } : x))));
     }
   };
+
+  // The Paste button: images on the clipboard (a screenshot, a copied photo).
+  const pasteFromClipboard = async () => {
+    try {
+      const found: File[] = [];
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) found.push(namedPaste(await item.getType(type), found.length));
+      }
+      if (found.length) add(found);
+      else app.toast('No image on the clipboard: copy a photo or take a screenshot first');
+    } catch {
+      app.toast("Couldn't read the clipboard: paste into the message box instead", 'error');
+    }
+  };
+
+  // The add menu closes on a tap outside it or Escape.
+  useEffect(() => {
+    if (!addMenu) return;
+    const down = (e: PointerEvent) => { if (!addWrap.current?.contains(e.target as Node)) setAddMenu(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setAddMenu(false); };
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key); };
+  }, [addMenu]);
+  const pick = (run: () => void) => () => { setAddMenu(false); run(); };
+
+  // Pasting anywhere in the chat (not only in the box) attaches what's pasted.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (!e.clipboardData || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && t !== box.current && (t.closest('input, textarea, [contenteditable="true"]'))) return;
+      if (!t?.closest('.composer, .api-chat, .assistant-pane') && t !== document.body) return;
+      const pasted = pastedFiles(e.clipboardData);
+      if (pasted.length) { e.preventDefault(); add(pasted.map((f, i) => (f.name && f.name !== 'image.png' ? f : namedPaste(f, i)))); }
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const preparing = files.some((f) => !f.prepared);
   const problem = preparing ? null : messageProblem(files.map((f) => f.prepared!));
@@ -198,7 +256,17 @@ export function Composer() {
       )}
       {problem && <p className="att-problem" role="alert">{problem}</p>}
       <div className="compose-row">
-        <button className="icon-btn" title="Take a photo (phone) or pick an image" aria-label="Add a photo" onClick={() => camera.current?.click()}><Camera aria-hidden /></button>
+        <div className="compose-add" ref={addWrap}>
+          <button className={`icon-btn ${addMenu ? 'open' : ''}`} title="Add a photo, file or pasted image" aria-label="Add a photo, file or pasted image"
+            aria-haspopup="menu" aria-expanded={addMenu} onClick={() => setAddMenu((m) => !m)}><Plus aria-hidden /></button>
+          {addMenu && (
+            <div className="add-menu" role="menu">
+              <button role="menuitem" className="menu-item" onClick={pick(() => camera.current?.click())}><Camera aria-hidden /> Take a photo</button>
+              <button role="menuitem" className="menu-item" onClick={pick(() => picker.current?.click())}><Paperclip aria-hidden /> Attach files<span className="muted"> · photos, PDFs, calendars, emails</span></button>
+              {canReadClipboard && <button role="menuitem" className="menu-item" onClick={pick(() => void pasteFromClipboard())}><ClipboardPaste aria-hidden /> Paste an image</button>}
+            </div>
+          )}
+        </div>
         <textarea
           ref={box}
           rows={2}
@@ -206,10 +274,6 @@ export function Composer() {
             : about ? `What about ${aboutName(about)}?` : files.length ? 'Add a hint, e.g. "only the no-school days" (optional)' : 'Ask about free time, add events, or paste a screenshot…'}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onPaste={(e) => {
-            const imgs = Array.from(e.clipboardData.files);
-            if (imgs.length) { e.preventDefault(); add(imgs); }
-          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
             if (e.key === 'Escape' && about && !text) setAbout(null);

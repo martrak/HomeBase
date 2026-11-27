@@ -4,7 +4,16 @@
 .qbtn { border: 1px solid var(--line); background: var(--panel-2); border-radius: var(--pill); padding: 3px 10px; font-size: 0.82em; cursor: pointer; white-space: nowrap; }
 .qbtn:hover { border-color: var(--accent); }
 .compose-row { display: flex; gap: 6px; align-items: stretch; }
-.compose-row textarea { flex: 1; resize: none; }
+.compose-row textarea { flex: 1; resize: none; min-width: 0; }
+.compose-add { position: relative; display: flex; }
+.compose-add > .icon-btn .lucide { transition: transform 0.15s ease; }
+.compose-add > .icon-btn.open .lucide { transform: rotate(45deg); }
+/* Opens upward from the + button, above the box. */
+.add-menu { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 20; min-width: 220px; display: flex; flex-direction: column; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); animation: add-menu-in 0.12s ease-out; }
+.add-menu .menu-item { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.add-menu .menu-item .lucide { width: 1.1em; height: 1.1em; flex: none; }
+.add-menu .menu-item .muted { font-size: 0.85em; overflow: hidden; text-overflow: ellipsis; }
+@keyframes add-menu-in { from { opacity: 0; transform: translateY(4px); } }
 .attachments { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .att { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 3px 6px; font-size: 0.82em; max-width: 220px; }
 .att img { width: 34px; height: 34px; object-fit: cover; border-radius: 4px; }
