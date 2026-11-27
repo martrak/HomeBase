@@ -15,7 +15,8 @@ namespace Homebase.Host.Calendar;
 ///
 /// The link carries a random key instead of a sign-in, since Calendar apps can't sign in. Each person has at most one
 /// per household; only its SHA-256 is stored, so the link is shown once, when it's made. Making a new one or turning
-/// it off stops the old one working. The feed is read-only: the same iCalendar as the export.
+/// it off stops the old one working. The feed is read-only: the same iCalendar as the export, with who's in each event
+/// added to its title for the widgets.
 /// </summary>
 public static class CalendarFeed
 {
@@ -66,7 +67,7 @@ public static class CalendarFeed
         current.Set(m.UserId, m.HouseholdId);
         var store = calendar.Open(write: false);
         ctx.Response.Headers.CacheControl = "private, no-store";
-        return Results.Text(IcsWriter.Write(store, Refresh), "text/calendar", Encoding.UTF8);
+        return Results.Text(IcsWriter.Write(store, Refresh, whoInTitle: true), "text/calendar", Encoding.UTF8);
     }
 
     private static async Task<Data.Entities.HouseholdMembership> Membership(HomebaseDbContext db, ICurrentUserService user, CancellationToken ct) =>

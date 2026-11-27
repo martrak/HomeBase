@@ -1049,6 +1049,26 @@ public class ProposalTests
     }
 
     [Fact]
+    public void Subscription_feed_puts_who_is_in_each_event_in_its_title()
+    {
+        using var h = new Household(work: false);
+        var day = new DateTime(2026, 11, 23);
+        h.Add("Dentist", ["mia"], day.AddHours(16), day.AddHours(17));
+        h.Add("Soccer", ["leo", "steve"], day.AddHours(18), day.AddHours(19));
+        h.Add("Family dinner", ["steve", "anna", "mia", "leo"], day.AddHours(19), day.AddHours(20));
+        h.Add("Zoo", h.Store.Members.Select(m => m.Id).ToArray(), day.AddHours(10), day.AddHours(12));
+
+        var feed = IcsWriter.Write(h.Store, TimeSpan.FromMinutes(15), whoInTitle: true);
+        Assert.Contains("SUMMARY:Dentist (Mia)", feed);
+        Assert.Contains("SUMMARY:Soccer (Leo\\, Steve)", feed);
+        Assert.Contains("SUMMARY:Family dinner (Everyone)", feed);
+        Assert.Contains("SUMMARY:Zoo (Everyone\\, Grandma)", feed);
+        Assert.Contains("REFRESH-INTERVAL;VALUE=DURATION:PT15M", feed);
+        // The export keeps the plain titles.
+        Assert.Contains("SUMMARY:Dentist\r\n", IcsWriter.Write(h.Store));
+    }
+
+    [Fact]
     public void Proposals_carry_card_pointers_and_follow_ups()
     {
         using var h = new Household(work: false);

@@ -6,9 +6,14 @@ namespace Homebase.Core;
 public static class IcsWriter
 {
     /// <param name="refresh">For a subscription feed: how often Calendar apps should fetch it again.</param>
-    public static string Write(CalendarStore store, TimeSpan? refresh = null)
+    /// <param name="whoInTitle">
+    /// For a subscription feed: who's in each event goes in its title too ("Dentist (Mia)"), since a phone's Calendar
+    /// widget shows only titles. "Everyone" when it's the whole family (adults and children).
+    /// </param>
+    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false)
     {
         var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
+        var family = store.Members.Where(m => m.Role != Role.Caregiver).Select(m => m.Id).ToHashSet();
         var places = store.Places.ToDictionary(p => p.Id);
         var sb = new StringBuilder();
         Line(sb, "BEGIN:VCALENDAR");
@@ -40,8 +45,8 @@ public static class IcsWriter
             }
             if (e.ParentId is not null && e.OriginalStart is DateTime orig)
                 Line(sb, $"RECURRENCE-ID:{orig:yyyyMMdd'T'HHmmss}");
-            Line(sb, $"SUMMARY:{Escape(e.Title)}");
             var who = string.Join(", ", e.Members.Select(id => members.GetValueOrDefault(id, id)));
+            Line(sb, $"SUMMARY:{Escape(whoInTitle ? TitleWithWho(e, members, family) : e.Title)}");
             var description = string.IsNullOrWhiteSpace(e.Notes) ? $"For: {who}" : $"For: {who}\n{e.Notes}";
             Line(sb, $"DESCRIPTION:{Escape(description)}");
             var location = e.PlaceId is not null && places.TryGetValue(e.PlaceId, out var p) ? (p.Address ?? p.Name) : e.Address;
@@ -63,6 +68,20 @@ public static class IcsWriter
         }
         Line(sb, "END:VCALENDAR");
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// "Dentist (Mia)", "Soccer (Leo, Steve)", "Squad party (Everyone)", "Zoo (Everyone, Grandma)": "Everyone" stands for
+    /// the whole family (adults and children), with anyone else after it. Just the title when nobody's in it.
+    /// </summary>
+    private static string TitleWithWho(CalendarEvent e, Dictionary<string, string> members, HashSet<string> family)
+    {
+        var ids = e.Members.Distinct().ToList();
+        if (ids.Count == 0) return e.Title;
+        var everyone = family.Count > 2 && family.All(ids.Contains);
+        var names = (everyone ? ["Everyone"] : Enumerable.Empty<string>())
+            .Concat(ids.Where(id => !everyone || !family.Contains(id)).Select(id => members.GetValueOrDefault(id, id)));
+        return $"{e.Title} ({string.Join(", ", names)})";
     }
 
     private static string Escape(string s) =>
