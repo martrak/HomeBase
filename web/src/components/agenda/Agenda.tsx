@@ -22,7 +22,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
   const app = useApp();
   const { boot } = app;
   const today = useMemo(() => startOfDay(parse(boot.now)), [boot.now]);
-  const family = useMemo(() => boot.members.filter((m) => m.role !== 'caregiver'), [boot.members]);
+  const family = useMemo(() => boot.members.filter((m) => m.role === 'adult' || m.role === 'child'), [boot.members]);
 
   const [filter, setFilter] = useState<string[]>([]);
   const [problemsOnly, setProblemsOnly] = useState(false);

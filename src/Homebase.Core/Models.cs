@@ -1,6 +1,10 @@
 namespace Homebase.Core;
 
-public enum Role { Adult, Child, Caregiver }
+/// <summary>
+/// Friend: someone outside the household (a friend, a neighbour, the kids' friends) who can be named in events. They
+/// never cover children or drive them, and their calendar isn't tracked, so they're never double-booked.
+/// </summary>
+public enum Role { Adult, Child, Caregiver, Friend }
 
 public enum EventKind { Normal, Care }
 

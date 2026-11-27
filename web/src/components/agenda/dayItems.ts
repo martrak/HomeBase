@@ -31,7 +31,7 @@ export interface AgendaIndex {
 type MemberLookup = (id: string) => Member | undefined;
 
 export const isCaregiverOnly = (o: Occ, member: MemberLookup) =>
-  o.members.length > 0 && o.members.every((id) => member(id)?.role === 'caregiver');
+  o.members.length > 0 && o.members.every((id) => { const r = member(id)?.role; return r === 'caregiver' || r === 'friend'; });
 
 export const isEmptyDay = (d: DayContent) =>
   d.items.length === 0 && d.birthdays.length === 0 && d.holidays.length === 0 && d.caregiverBusy.length === 0;

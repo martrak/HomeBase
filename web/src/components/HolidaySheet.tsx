@@ -13,7 +13,7 @@ import './HolidaySheet.css';
  */
 export function HolidaySheet({ holiday, onClose }: { holiday: Partial<Holiday>; onClose: () => void }) {
   const app = useApp();
-  const family = app.boot.members.filter((m) => m.role !== 'caregiver');
+  const family = app.boot.members.filter((m) => m.role === 'adult' || m.role === 'child');
   const kids = family.filter((m) => m.role === 'child').map((m) => m.id);
   const adults = family.filter((m) => m.role === 'adult').map((m) => m.id);
   const [name, setName] = useState(holiday.name ?? '');

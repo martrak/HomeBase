@@ -31,7 +31,7 @@ export function MemberPicker({ members, value, onChange, roles }: {
           <button type="button" key={m.id} className={`pick ${on ? 'on' : ''}`} style={{ ['--c' as string]: m.color }}
             onClick={() => onChange(on ? value.filter((v) => v !== m.id) : [...value, m.id])}>
             <span className="dot">{m.name.slice(0, 1).toUpperCase()}</span>{m.name}
-            {m.role === 'caregiver' && <small> · caregiver</small>}
+            {(m.role === 'caregiver' || m.role === 'friend') && <small> · {m.role}</small>}
           </button>
         );
       })}

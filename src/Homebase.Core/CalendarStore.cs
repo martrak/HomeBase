@@ -182,6 +182,7 @@ public sealed class CalendarStore
     {
         if (string.IsNullOrWhiteSpace(m.Name)) throw new StoreException("A member needs a name.");
         if (m.Role != Role.Child && m.CanStayAlone) m.CanStayAlone = false;
+        if (m.Role == Role.Friend) { m.CanDrive = false; m.WorkHours = []; }
         if (m.Role == Role.Child && m.CanDrive) throw new StoreException("Children can't drive.");
         foreach (var w in m.WorkHours)
             if (w.End <= w.Start) throw new StoreException("Work hours must end after they start.");

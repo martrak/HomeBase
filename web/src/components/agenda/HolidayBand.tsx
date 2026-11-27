@@ -8,7 +8,7 @@ import './HolidayBand.css';
 /** A holiday on a day: who's off and which adults aren't. */
 export function HolidayBand({ holiday: h, onEdit }: { holiday: Holiday; onEdit?: () => void }) {
   const app = useApp();
-  const family = app.boot.members.filter((m) => m.role !== 'caregiver');
+  const family = app.boot.members.filter((m) => m.role === 'adult' || m.role === 'child');
   const off = family.filter((m) => h.off.includes(m.id));
   const notOff = family.filter((m) => m.role === 'adult' && !h.off.includes(m.id));
   const multi = h.start !== h.end;

@@ -6,7 +6,7 @@ import { dayNames } from '../time';
 import { TimeInput } from './TimeInput';
 import './People.css';
 
-const roleLabel: Record<Role, string> = { adult: 'Adult', child: 'Child', caregiver: 'Caregiver' };
+const roleLabel: Record<Role, string> = { adult: 'Adult', child: 'Child', caregiver: 'Caregiver', friend: 'Friend' };
 const weekdays: Day[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
 
 function blankMember(palette: string[], used: string[], role: Role = 'adult'): Member {
@@ -50,8 +50,9 @@ export function MemberForm({ initial, onDone }: { initial: Member; onDone: () =>
           {palette.map((c) => <button type="button" key={c} className={`swatch ${m.color === c ? 'on' : ''}`} style={{ background: c }} onClick={() => set('color', c)} aria-label={c} />)}
         </div>
       </div>
+      {m.role === 'friend' && <p className="muted small">Not in the household: can be in events, but never covers or drives the kids.</p>}
       <div className="row wrap">
-        {m.role !== 'child' && <label className="check"><input type="checkbox" checked={m.canDrive} onChange={(e) => set('canDrive', e.target.checked)} /> Can drive (drop-off / pick-up)</label>}
+        {(m.role === 'adult' || m.role === 'caregiver') && <label className="check"><input type="checkbox" checked={m.canDrive} onChange={(e) => set('canDrive', e.target.checked)} /> Can drive (drop-off / pick-up)</label>}
         {m.role === 'child' && <label className="check"><input type="checkbox" checked={m.canStayAlone} onChange={(e) => set('canStayAlone', e.target.checked)} /> Can stay alone (never needs cover)</label>}
       </div>
       {m.role === 'adult' && (
@@ -112,6 +113,7 @@ export function PeopleEditor() {
           <button className="btn small" onClick={() => setEditing(blankMember(palette, members.map((x) => x.color), 'adult'))}>+ Adult</button>
           <button className="btn small" onClick={() => setEditing(blankMember(palette, members.map((x) => x.color), 'child'))}>+ Child</button>
           <button className="btn small" onClick={() => setEditing(blankMember(palette, members.map((x) => x.color), 'caregiver'))}>+ Caregiver</button>
+          <button className="btn small" onClick={() => setEditing(blankMember(palette, members.map((x) => x.color), 'friend'))}>+ Friend</button>
         </div>
       )}
     </div>

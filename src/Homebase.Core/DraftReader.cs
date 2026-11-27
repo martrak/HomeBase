@@ -181,7 +181,7 @@ public sealed class DraftReader(CalendarStore store)
         var m = new Member
         {
             Name = Str(d, "name") ?? "",
-            Role = Enum<Role>(d, "role") ?? throw new StoreException("role is required: adult, child or caregiver. Ask the user if it isn't clear."),
+            Role = Enum<Role>(d, "role") ?? throw new StoreException("role is required: adult, child, caregiver or friend. Ask the user if it isn't clear."),
             CanDrive = Bool(d, "can_drive") ?? false,
             CanStayAlone = Bool(d, "can_stay_alone") ?? false,
             Color = Str(d, "color") ?? PickColor(),

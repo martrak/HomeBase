@@ -339,7 +339,7 @@ public sealed partial class WebApi
         {
             var req = await ReadJson<FreeTimeRequest>(ctx);
             Planner.CheckFreeTimeRange(req.From, req.To);
-            var members = req.Members is { Count: > 0 } ? req.Members : _store.Members.Where(m => m.Role != Role.Caregiver).Select(m => m.Id).ToList();
+            var members = req.Members is { Count: > 0 } ? req.Members : _store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToList();
             TimeOnly? ws = TimeOnly.TryParse(req.WithinStart, out var a) ? a : null;
             TimeOnly? we = TimeOnly.TryParse(req.WithinEnd, out var b) ? b : null;
             var slots = Planner.For(_store, req.From, req.To).FreeTime(members, TimeSpan.FromMinutes(Math.Max(5, req.MinMinutes)), ws, we);

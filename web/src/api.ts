@@ -4,7 +4,7 @@ import { auth } from './auth';
 // Types mirror the host's JSON (camelCase properties, snake_case enum values).
 // Times are household wall-clock strings: "2026-11-16T08:30:00".
 
-export type Role = 'adult' | 'child' | 'caregiver';
+export type Role = 'adult' | 'child' | 'caregiver' | 'friend';
 export type Kind = 'normal' | 'care';
 export type TransportMode = 'needs_ride' | 'self' | 'arranged';
 export type Day = 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday';

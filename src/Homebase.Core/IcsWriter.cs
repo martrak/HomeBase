@@ -13,7 +13,7 @@ public static class IcsWriter
     public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false)
     {
         var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
-        var family = store.Members.Where(m => m.Role != Role.Caregiver).Select(m => m.Id).ToHashSet();
+        var family = store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToHashSet();
         var places = store.Places.ToDictionary(p => p.Id);
         var sb = new StringBuilder();
         Line(sb, "BEGIN:VCALENDAR");

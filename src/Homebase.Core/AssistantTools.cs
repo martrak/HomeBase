@@ -221,11 +221,11 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             Obj(new JsonObject { ["name"] = Str("Name, e.g. North Field"), ["address"] = Str("Address"), ["travel_from_home"] = Int("Minutes from home") }, "name"), ProposePlace),
         new("propose_note", "Propose adding a line to the household notes (facts that should outlast the session, e.g. 'soccer is always at the north field').",
             Obj(new JsonObject { ["text"] = Str("The note") }, "text"), ProposeNote),
-        new("propose_member", "Propose adding a family member or caregiver who isn't in the household yet. role is required; ask the user if it isn't clear. Events can only name existing members, so propose the member first and their events once the member is accepted.",
+        new("propose_member", "Propose adding a family member, caregiver or friend who isn't in the household yet. role is required; ask the user if it isn't clear. Events can only name existing members, so propose the member first and their events once the member is accepted.",
             Obj(new JsonObject
             {
                 ["name"] = Str("Name"),
-                ["role"] = Str("adult, child or caregiver"),
+                ["role"] = Str("adult, child, caregiver or friend (someone outside the household: never covers or drives the kids)"),
                 ["aliases"] = StrArr("Other names used for them"),
                 ["birthday"] = Str("YYYY-MM-DD"),
                 ["can_drive"] = Bool("Adults and caregivers: can do drop-off and pick-up"),
@@ -238,7 +238,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 ["changes"] = Obj(new JsonObject
                 {
                     ["name"] = Str("New name"),
-                    ["role"] = Str("adult, child or caregiver"),
+                    ["role"] = Str("adult, child, caregiver or friend (someone outside the household: never covers or drives the kids)"),
                     ["aliases"] = StrArr("Other names (replaces the list)"),
                     ["birthday"] = Str("YYYY-MM-DD"),
                     ["can_drive"] = Bool("Can do drop-off and pick-up (not children)"),

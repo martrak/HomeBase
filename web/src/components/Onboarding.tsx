@@ -28,7 +28,7 @@ export function Onboarding() {
       {step === 0 && (
         <section>
           <label>Household name<input placeholder="The Parkers" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <p>Add everyone: adults, children, and regular caregivers (grandparents, the usual babysitter). Every event belongs to someone, and whenever all adults are busy each child needs cover.</p>
+          <p>Add everyone: adults, children, and regular caregivers (grandparents, the usual babysitter). Friends can be added any time, so events can name them too. Every event belongs to someone, and whenever all adults are busy each child needs cover.</p>
           <p className="muted small">Tip: you can also tell Claude in the assistant pane: "We're Steve and Anna, our kids are Mia (born 2014-11-20) and Leo (6). Grandma Sue babysits and drives." It will propose the people for you to accept.</p>
           <PeopleEditor />
           <div className="row"><span className="spacer" /><button className="btn primary" disabled={app.boot.members.length === 0} onClick={() => setStep(1)}>Next</button></div>

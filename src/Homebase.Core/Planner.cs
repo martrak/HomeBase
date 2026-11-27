@@ -647,7 +647,8 @@ public sealed class Planner
     public List<Problem> Overlaps()
     {
         var found = new Dictionary<(string, string, string), Problem>();
-        foreach (var member in _members.Values)
+        // Friends' calendars aren't tracked: they're in the events they share with the family, not all of theirs.
+        foreach (var member in _members.Values.Where(m => m.Role != Role.Friend))
         {
             var tl = Timeline(member.Id).Where(t => t.BusyEnd > From && t.BusyStart < To).ToList();
             for (var i = 0; i < tl.Count; i++)

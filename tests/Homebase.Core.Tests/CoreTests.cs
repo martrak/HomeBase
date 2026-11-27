@@ -185,6 +185,23 @@ public class CoverageTests
     }
 
     [Fact]
+    public void A_friend_is_in_events_but_never_covers_drives_or_clashes()
+    {
+        using var h = new Household(work: false);
+        var friend = h.Store.SaveMember(new Member { Name = "Zoe", Role = Role.Friend, CanDrive = true, WorkHours = [new WorkBlock { Days = [DayOfWeek.Saturday], Start = new(9, 0), End = new(17, 0) }] }, Actor.User);
+        Assert.False(friend.CanDrive);
+        Assert.Empty(friend.WorkHours);
+
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22), e => e.PlaceId = "downtown");
+        h.Add("Sleepover", ["mia", "leo", "zoe"], sat.AddHours(19), sat.AddHours(22));
+        h.Add("Zoe's party", ["zoe"], sat.AddHours(20), sat.AddHours(21));
+        var day = h.Day(sat);
+        Assert.Equal(["leo", "mia"], Assert.Single(day.CareGaps()).Children);
+        Assert.DoesNotContain(day.Overlaps(), p => p.Members.Contains("zoe"));
+    }
+
+    [Fact]
     public void School_covers_school_hours_and_work_leaves_the_afternoon()
     {
         using var h = new Household();
