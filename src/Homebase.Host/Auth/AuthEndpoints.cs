@@ -50,7 +50,9 @@ public static class AuthEndpoints
 
     /// <summary>Paths that don't need an access token.</summary>
     public static bool IsPublic(PathString path) =>
-        path.StartsWithSegments("/api/auth") || path.StartsWithSegments("/api/invites") || path.StartsWithSegments("/api/local/files");
+        path.StartsWithSegments("/api/auth") || path.StartsWithSegments("/api/invites") || path.StartsWithSegments("/api/local/files")
+        // A phone's Calendar app can't sign in: the feed's link carries its own key (Calendar/CalendarFeed.cs).
+        || path.StartsWithSegments(Calendar.CalendarFeed.FeedPrefix);
 
     public static void Map(WebApplication app)
     {

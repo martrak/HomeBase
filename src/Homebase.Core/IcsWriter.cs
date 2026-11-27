@@ -5,7 +5,8 @@ namespace Homebase.Core;
 /// <summary>Exports the calendar as iCalendar (RFC 5545), keeping RRULEs and cancelled occurrences.</summary>
 public static class IcsWriter
 {
-    public static string Write(CalendarStore store)
+    /// <param name="refresh">For a subscription feed: how often Calendar apps should fetch it again.</param>
+    public static string Write(CalendarStore store, TimeSpan? refresh = null)
     {
         var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
         var places = store.Places.ToDictionary(p => p.Id);
@@ -15,6 +16,11 @@ public static class IcsWriter
         Line(sb, "PRODID:-//Homebase//Family calendar//EN");
         Line(sb, "CALSCALE:GREGORIAN");
         Line(sb, $"X-WR-CALNAME:{Escape(store.Settings.HouseholdName)}");
+        if (refresh is { } every)
+        {
+            Line(sb, $"REFRESH-INTERVAL;VALUE=DURATION:PT{(int)every.TotalMinutes}M");
+            Line(sb, $"X-PUBLISHED-TTL:PT{(int)every.TotalMinutes}M");
+        }
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
         foreach (var e in store.Events.OrderBy(e => e.Start))
         {

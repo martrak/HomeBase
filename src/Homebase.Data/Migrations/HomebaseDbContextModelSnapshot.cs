@@ -351,6 +351,10 @@ namespace Homebase.Data.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("HouseholdMembershipId"));
 
+                    b.Property<string>("CalendarFeedTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -385,6 +389,9 @@ namespace Homebase.Data.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("HouseholdMembershipId");
+
+                    b.HasIndex("CalendarFeedTokenHash")
+                        .IsUnique();
 
                     b.HasIndex("HouseholdId");
 

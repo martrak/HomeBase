@@ -229,6 +229,10 @@ export const api = {
   pushUnsubscribe: (endpoint: string) => request<void>('POST', '/api/push/subscriptions/remove', { endpoint }),
   pushPrefs: (p: { morningAt: string | null; leaveMinutes: number | null }) => request<PushSettings>('PUT', '/api/push/prefs', p),
   pushTest: () => request<{ sent: number }>('POST', '/api/push/test'),
+  // Calendar subscription link for the phone's Calendar app (the url only comes back when a link is made).
+  calendarFeed: () => request<{ active: boolean }>('GET', '/api/account/calendar-feed'),
+  makeCalendarFeed: () => request<{ active: boolean; url?: string }>('POST', '/api/account/calendar-feed'),
+  removeCalendarFeed: () => request<{ active: boolean }>('POST', '/api/account/calendar-feed/remove'),
   linkMember: (memberId: string | null) => request<void>('PUT', '/api/account/member', { memberId }),
   createInvite: (role: 'adult' | 'viewer') => request<Invite>('POST', '/api/household/invites', { role }),
   households: () => request<HouseholdChoice[]>('GET', '/api/account/households'),

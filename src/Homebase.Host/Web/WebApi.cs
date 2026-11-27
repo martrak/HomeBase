@@ -71,6 +71,7 @@ public sealed partial class WebApi
         if (!_options.Cloud) app.MapGet("/api/realtime", ServeRealtime);
         Auth.AuthEndpoints.Map(app);
         Notifications.PushEndpoints.Map(app);
+        Homebase.Host.Calendar.CalendarFeed.Map(app);
         if (app.Services.GetRequiredService<IFileStore>() is LocalFileStore files)
         {
             app.MapPut(LocalFileStore.RoutePrefix + "{**key}", (HttpContext ctx, string key) => files.HandlePutAsync(ctx, key));

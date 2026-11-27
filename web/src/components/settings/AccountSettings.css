@@ -10,3 +10,6 @@
 
 .notifications label.check { flex-wrap: wrap; }
 .notifications label.check input[type='time'], .notifications label.check select { width: auto; }
+
+/* The calendar subscription link, shown once when it's made: selectable so it can be copied by hand. */
+.calendar-feed .feed-link { width: 100%; font-family: ui-monospace, monospace; font-size: 0.78em; }

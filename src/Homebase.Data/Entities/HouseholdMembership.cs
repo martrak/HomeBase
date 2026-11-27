@@ -21,4 +21,9 @@ public sealed class HouseholdMembership : EntityBase
     public TimeOnly? MorningSummaryAt { get; set; }
     /// <summary>How many minutes before leave-by time to remind them; null: no leave reminders.</summary>
     public int? LeaveReminderMinutes { get; set; }
+    /// <summary>
+    /// SHA-256 (hex) of the key in this person's calendar subscription link, for a phone's Calendar app; null: no link.
+    /// The key itself is shown once, when it's made.
+    /// </summary>
+    public string? CalendarFeedTokenHash { get; set; }
 }
