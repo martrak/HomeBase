@@ -13,7 +13,7 @@ import { RepeatFields } from './RepeatFields';
 import { ScopeFields } from './ScopeFields';
 import { WhenFields } from './WhenFields';
 import { WhereFields } from './WhereFields';
-import { categories, formDuration, fromEvent, needsRides, scopeLabel, toEvent, type Form, type Scope, type SetField, type UpdateForm } from './eventForm';
+import { categories, defaultInFeed, formDuration, fromEvent, needsRides, scopeLabel, toEvent, type Form, type Scope, type SetField, type UpdateForm } from './eventForm';
 
 const titles: Record<SheetRequest['mode'], string> = { new: 'New event', edit: 'Edit event', proposal: 'Edit proposed event' };
 
@@ -126,6 +126,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
       <div className="row wrap">
         <label>Category<select value={form.category} onChange={(e) => set('category', e.target.value)}>{categories.map((c) => <option key={c} value={c}>{c || 'None'}</option>)}</select></label>
         <label className="check"><input type="checkbox" checked={form.important} onChange={(e) => set('important', e.target.checked)} /> <Star className="fill star" aria-hidden /> Important date</label>
+        <label className="check"><input type="checkbox" checked={form.inFeed ?? defaultInFeed(form)} onChange={(e) => set('inFeed', e.target.checked)} /> Show on calendar subscription</label>
       </div>
       {form.followUp && (
         <div className="follow-up-box">

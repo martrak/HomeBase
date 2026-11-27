@@ -73,6 +73,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             ["id"] = Str("Existing item's ID, to keep it (and its ticks) when changing the list"),
         }, "text"), "Checklist for the event. In propose_update it replaces the whole list: include the items that stay, with their ids. [] clears it."),
         ["category"] = Str("school, work, medical, sport, social, travel, other"),
+        ["in_feed"] = Bool("Whether it goes on the calendar subscription feed (the family's phone calendars). Leave it out: everything goes on except repeating supervised events. Set false only when the user says to keep an event off it, true to put a repeating supervised event on it."),
         ["important"] = Bool("Mark as an important date"),
         ["remind_minutes"] = Arr(new JsonObject { ["type"] = "integer" }, "Reminders: minutes before the start when a notification goes to the phones of the people in the event (every adult for a kids-only event). At most 5, up to two weeks (20160) before. E.g. 60 = an hour before, 1440 = a day before; 'the evening before at 7pm' for a 4pm event = 21 hours = 1260. All-day events start at midnight: 300 = the evening before at 7pm, -480 = 8am on the day. In propose_update it replaces the list; [] clears it."),
         ["source"] = Str("import_image, import_text, import_ics, or omit for chat"),
@@ -329,6 +330,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
         if (e.Supervised) j["supervised"] = true;
         if (e.KidsAlong) j["kids_along"] = true;
         if (e.Important) j["important"] = true;
+        if (e.InFeed is bool feed) j["in_feed"] = feed;
         if (e.Category is not null) j["category"] = e.Category;
         if (e.Transport is not null) j["transport"] = JsonNamingPolicy.SnakeCaseLower.ConvertName(e.Transport.ToString()!);
         if (e.DriverOut is not null) j["driver_out"] = e.DriverOut;

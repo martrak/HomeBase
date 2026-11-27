@@ -30,6 +30,8 @@ export interface CalendarEvent {
   kind: Kind; supervised: boolean; kidsAlong: boolean; transport?: TransportMode | null; transportNote?: string | null;
   driverOut?: string | null; driverBack?: string | null; notes?: string | null; category?: string | null;
   important: boolean; remindMinutes: number[]; source: string; sourceRef?: string | null;
+  /** On the calendar subscription feed. Null: yes, except repeating supervised events. */
+  inFeed?: boolean | null;
   /** What the assistant still asked about this event; marked on the calendar until cleared. */
   followUp?: string | null;
   /** Things to bring or do: before leaving home ("out") and before leaving the place ("back"). */

@@ -10,11 +10,11 @@ public static class IcsWriter
     /// For a subscription feed: who's in each event goes in its title too ("Dentist (Mia)"), since a phone's Calendar
     /// widget shows only titles. "Everyone" when it's the whole family (adults and children).
     /// </param>
-    /// <param name="skipSupervisedSeries">
-    /// For a subscription feed: leave out repeating supervised events (school, camp, coached practice) and their moved
-    /// occurrences. They're routine and would crowd a phone's Calendar widget.
+    /// <param name="feedOnly">
+    /// For a subscription feed: only the events that go on it (<see cref="CalendarEvent.InFeed"/>). Repeating supervised
+    /// events are left out unless set, since they're routine and would crowd a phone's Calendar widget.
     /// </param>
-    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false, bool skipSupervisedSeries = false)
+    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false, bool feedOnly = false)
     {
         var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
         var family = store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToHashSet();
@@ -32,10 +32,10 @@ public static class IcsWriter
         }
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
         var events = store.Events;
-        if (skipSupervisedSeries)
+        if (feedOnly)
         {
-            var routine = events.Where(e => e.Supervised && e.Recurrence is not null).Select(e => e.Id).ToHashSet();
-            events = events.Where(e => !routine.Contains(e.Id) && !(e.ParentId is { } parent && routine.Contains(parent))).ToList();
+            var byId = events.ToDictionary(e => e.Id);
+            events = events.Where(e => InFeed(e, byId)).ToList();
         }
         foreach (var e in events.OrderBy(e => e.Start))
         {
@@ -79,6 +79,12 @@ public static class IcsWriter
         Line(sb, "END:VCALENDAR");
         return sb.ToString();
     }
+
+    /// <summary>Set, or else the series' setting for an edited occurrence, or else all but repeating supervised events.</summary>
+    public static bool InFeed(CalendarEvent e, IReadOnlyDictionary<string, CalendarEvent> byId) =>
+        e.InFeed ?? (e.ParentId is { } parent && byId.TryGetValue(parent, out var series)
+            ? InFeed(series, byId)
+            : !(e.Supervised && e.Recurrence is not null));
 
     /// <summary>
     /// "Dentist (Mia)", "Soccer (Leo, Steve)", "Squad party (Everyone)", "Zoo (Everyone, Grandma)": "Everyone" stands for

@@ -95,6 +95,11 @@ public sealed class CalendarEvent
     public List<string> Checked { get; set; } = [];
     public string? Category { get; set; }
     public bool Important { get; set; }
+    /// <summary>
+    /// Whether the event goes on the calendar subscription feed. Null: yes, except repeating supervised events
+    /// (school, camp, coached practice), which are routine. An edited occurrence follows its series unless set.
+    /// </summary>
+    public bool? InFeed { get; set; }
     public List<int> RemindMinutes { get; set; } = [];
     public string Source { get; set; } = "manual";
     public string? SourceRef { get; set; }

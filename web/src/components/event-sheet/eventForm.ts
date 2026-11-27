@@ -15,7 +15,12 @@ export interface Form {
   remindMinutes: number[];
   /** The assistant's open question about the event; empty once answered. */
   followUp: string;
+  /** On the subscription feed; null follows the default (see {@link defaultInFeed}). */
+  inFeed: boolean | null;
 }
+
+/** Without a setting, everything goes on the subscription feed except repeating supervised events. */
+export const defaultInFeed = (f: Form) => !(f.supervised && f.repeat !== 'none');
 
 export type SetField = <K extends keyof Form>(k: K, v: Form[K]) => void;
 export type UpdateForm = (fn: (f: Form) => Form) => void;
@@ -75,6 +80,7 @@ export function fromEvent(e: Partial<CalendarEvent>, start: string, end: string)
     travelIn: e.travelIn?.toString() ?? '', travelOut: e.travelOut?.toString() ?? '',
     checklist: e.checklist ?? [],
     remindMinutes: e.remindMinutes ?? [],
+    inFeed: e.inFeed ?? null,
   };
 }
 
@@ -159,6 +165,7 @@ export function toEvent(form: Form, opts: { rides: boolean; seriesStart?: string
     category: form.category || null, important: form.important, notes: form.notes || null, followUp: form.followUp.trim() || null,
     travelIn: form.travelIn === '' ? null : Number(form.travelIn), travelOut: form.travelOut === '' ? null : Number(form.travelOut),
     remindMinutes: form.remindMinutes,
+    inFeed: form.inFeed === null || form.inFeed === defaultInFeed(form) ? null : form.inFeed,
     checklist: form.checklist.filter((i) => i.text.trim()),
   };
 }
