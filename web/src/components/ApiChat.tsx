@@ -80,8 +80,8 @@ export function ApiChat({ proposals, patch }: { proposals: Proposal[]; patch: (p
             <p className="empty-note">
               Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
               {auto
-                ? <>Auto mode is on: Claude makes changes straight away and shows each one below with Revert. Fixes for
-                  childcare and ride gaps still wait for you to accept.</>
+                ? <>Auto mode is on: Claude makes changes straight away and shows each one below with Revert. Childcare and ride fixes
+                  Claude works out itself still wait for you to accept.</>
                 : <>Anything Claude wants to change shows up below as a proposal; nothing changes until you accept.
                   Replying instead of accepting rejects it, and Claude proposes again.</>}
             </p>

@@ -1136,6 +1136,39 @@ public class ProposalTests
     }
 
     [Fact]
+    public void Auto_mode_applies_a_care_plan_the_user_spelled_out()
+    {
+        using var h = new Household(work: false);
+        h.Proposals.AutoApply = true;
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22));
+        var p = h.Call("propose_care_plan", """
+            {"gap":{"children":["mia","leo"],"start":"2026-11-21T19:00","end":"2026-11-21T22:00"},
+             "plan":{"type":"care_event","event":{"title":"Grandma babysits","members":["grandma","mia","leo"]}},
+             "user_specified":true}
+            """)["proposals"]![0]!;
+        Assert.Equal("applied", p["status"]!.ToString());
+        Assert.Contains(h.Store.Events, e => e.Title == "Grandma babysits");
+
+        h.Proposals.Revert(p["proposal_id"]!.ToString(), Actor.User);
+        Assert.DoesNotContain(h.Store.Events, e => e.Title == "Grandma babysits");
+    }
+
+    [Fact]
+    public void User_specified_care_plan_still_waits_outside_auto_mode()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22));
+        var p = h.Call("propose_care_plan", """
+            {"gap":{"children":["mia","leo"],"start":"2026-11-21T19:00","end":"2026-11-21T22:00"},
+             "plan":{"type":"care_event","event":{"title":"Grandma babysits","members":["grandma","mia","leo"]}},
+             "user_specified":true}
+            """)["proposals"]![0]!;
+        Assert.Equal("pending", p["status"]!.ToString());
+    }
+
+    [Fact]
     public void Care_plan_fixes_the_gap()
     {
         using var h = new Household(work: false);

@@ -40,8 +40,8 @@ export function AssistantPane() {
         {chat.configured && !app.readOnly && (
           <button className={`btn ghost small auto-toggle ${chat.auto ? 'on' : ''}`} aria-pressed={chat.auto}
             title={chat.auto
-              ? 'Auto mode is on: Claude makes changes straight away, each with Revert. Care plans still wait for you. Click to review everything first.'
-              : 'Auto mode: let Claude make changes straight away instead of proposing them (each one has Revert; care plans still wait for you)'}
+              ? 'Auto mode is on: Claude makes changes straight away, each with Revert. Care plans Claude works out still wait for you. Click to review everything first.'
+              : 'Auto mode: let Claude make changes straight away instead of proposing them (each one has Revert; care plans Claude works out still wait for you)'}
             onClick={() => apiChat.setAuto(!chat.auto)}>
             <Zap className={chat.auto ? 'fill' : ''} aria-hidden /> Auto
           </button>

@@ -215,6 +215,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                     ["scope"] = Str("update_event: occurrence (default), following, series"),
                     ["note"] = Str("accept_gap: why it is fine"),
                 }, "type"),
+                ["user_specified"] = Bool("True only when the user spelled this plan out themselves: who covers and when (\"Grandma has the kids Saturday 7-10\"). False when you chose the caregiver, the times or the approach. In auto mode a user-specified plan is applied at once; any other waits for review."),
             }, "plan"), ProposeCarePlan),
         new("propose_place", "Propose a new saved place.",
             Obj(new JsonObject { ["name"] = Str("Name, e.g. North Field"), ["address"] = Str("Address"), ["travel_from_home"] = Int("Minutes from home") }, "name"), ProposePlace),
@@ -838,6 +839,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
                 throw new StoreException("plan.type must be care_event, update_event or accept_gap.");
         }
         p.CarePlan = true;
+        p.UserSpecified = a["user_specified"] is JsonValue us && us.TryGetValue<bool>(out var u) && u;
         return Proposed(Propose([p]));
     }
 

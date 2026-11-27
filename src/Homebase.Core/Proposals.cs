@@ -40,6 +40,11 @@ public sealed class Proposal
     public string Type { get; set; } = "";
     public string Status { get; set; } = ProposalStatus.Pending;
     public bool CarePlan { get; set; }
+    /// <summary>
+    /// A care plan the user spelled out themselves (who covers, and when): auto mode applies it like any other change.
+    /// One Claude worked out still waits for review.
+    /// </summary>
+    public bool UserSpecified { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ReviewedAt { get; set; }
     public string Summary { get; set; } = "";
@@ -203,7 +208,7 @@ public sealed class ProposalService(CalendarStore store)
                 var check = Check([p]);
                 p.Problems = check.NewProblems;
                 p.Fixes = check.Fixed;
-                var auto = AutoApply && !p.CarePlan;
+                var auto = AutoApply && (!p.CarePlan || p.UserSpecified);
                 if (auto || IsTrusted(p))
                 {
                     try
