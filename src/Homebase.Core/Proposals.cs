@@ -23,6 +23,10 @@ public static class ProposalStatus
     public const string Accepted = "accepted";
     public const string Rejected = "rejected";
     public const string AutoAccepted = "auto_accepted";
+    /// <summary>Applied as soon as it was made, because the user had auto mode on; the card offers Revert.</summary>
+    public const string Applied = "applied";
+    /// <summary>Applied (or accepted), then undone by the user.</summary>
+    public const string Reverted = "reverted";
     public const string Expired = "expired";
     public const string Withdrawn = "withdrawn";
     public const string Failed = "failed";
@@ -72,6 +76,8 @@ public sealed class Proposal
     public List<string> AfterAccept { get; set; } = [];
     public string? Reason { get; set; }
     public string? ResultId { get; set; }
+    /// <summary>The change-log entries applying it wrote, so Revert can undo exactly those (newest first).</summary>
+    public List<long> ChangeSeqs { get; set; } = [];
 }
 
 public sealed record DraftCheck(List<Problem> NewProblems, List<Problem> Fixed);
@@ -103,6 +109,13 @@ public sealed class ProposalService(CalendarStore store)
     private readonly object _gate = new();
 
     public CalendarStore Store => store;
+
+    /// <summary>
+    /// Auto mode (the user's choice, per message): proposals are applied as they're made instead of waiting for review,
+    /// and the card offers Revert. Care plans (fixes for care and ride gaps) still wait: they're choices about who looks
+    /// after the children, so the user makes them.
+    /// </summary>
+    public bool AutoApply { get; set; }
 
     private static string NewId(string prefix) => prefix + Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
 
@@ -190,12 +203,13 @@ public sealed class ProposalService(CalendarStore store)
                 var check = Check([p]);
                 p.Problems = check.NewProblems;
                 p.Fixes = check.Fixed;
-                if (IsTrusted(p))
+                var auto = AutoApply && !p.CarePlan;
+                if (auto || IsTrusted(p))
                 {
                     try
                     {
                         Apply(p);
-                        p.Status = ProposalStatus.AutoAccepted;
+                        p.Status = auto ? ProposalStatus.Applied : ProposalStatus.AutoAccepted;
                         p.ReviewedAt = now;
                     }
                     catch (StoreException ex)
@@ -414,6 +428,26 @@ public sealed class ProposalService(CalendarStore store)
         }
     }
 
+    /// <summary>
+    /// Undoes an applied (or accepted) proposal: the change-log entries it wrote, newest first. Entries already undone
+    /// in History are skipped. Like Undo in History, it restores what was there before, over later edits to the same thing.
+    /// </summary>
+    public Proposal Revert(string id, Actor actor)
+    {
+        lock (_gate)
+        {
+            var p = store.GetProposal(id) ?? throw new StoreException($"Unknown proposal '{id}'.");
+            if (p.Status is not (ProposalStatus.Applied or ProposalStatus.AutoAccepted or ProposalStatus.Accepted))
+                throw new StoreException($"'{p.Summary}' is {p.Status}: there's nothing to revert.");
+            if (p.ChangeSeqs.Count == 0) throw new StoreException("This change was made before it could be reverted from its card. Undo it in History.");
+            store.UndoAll(p.ChangeSeqs, actor);
+            p.Status = ProposalStatus.Reverted;
+            p.ReviewedAt = store.Clock.Now;
+            store.SaveProposals([p]);
+            return p;
+        }
+    }
+
     public Proposal Withdraw(string id)
     {
         lock (_gate)
@@ -427,7 +461,9 @@ public sealed class ProposalService(CalendarStore store)
         }
     }
 
-    private void Apply(Proposal p)
+    private void Apply(Proposal p) => p.ChangeSeqs = store.Record(() => ApplyCore(p));
+
+    private void ApplyCore(Proposal p)
     {
         switch (p.Type)
         {

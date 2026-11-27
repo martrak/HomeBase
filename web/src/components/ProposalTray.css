@@ -18,3 +18,10 @@
 }
 @media (prefers-reduced-motion: reduce) { .tray-card.in .proposal { animation: none; } }
 .tray-card-old.was-held > .proposal { opacity: 0.55; }
+
+/* Reverted in auto mode: the card crossfades into this strip, which then closes. */
+.reverted-note { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px dashed var(--line); color: var(--muted); line-height: 1.35; }
+.reverted-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+.reverted-icon svg { width: 15px; height: 15px; }
+.reverted-text { flex: 1; min-width: 0; font-weight: 600; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.reverted-what { display: block; font-size: 0.75em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; text-decoration: none; }

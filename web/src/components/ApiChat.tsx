@@ -1,11 +1,11 @@
 import { Check, LoaderCircle, Paperclip, TriangleAlert } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 import { createPortal } from 'react-dom';
 import type { Proposal } from '../api';
-import { apiChat, useChat, type ChatItem } from '../assistant/apiChat';
-import { AcceptedNote } from './ProposalCard';
-import { ProposalTray } from './ProposalTray';
+import { apiChat, appliedInChat, useChat, type ChatItem } from '../assistant/apiChat';
+import { AcceptedNote, type Revert } from './ProposalCard';
+import { ProposalTray, useRevert } from './ProposalTray';
 import { SlideAway } from './SlideAway';
 import { Sheet } from './Sheet';
 import './ApiChat.css';
@@ -47,8 +47,11 @@ function toolLabel(name: string) {
  * The assistant's conversation, with the proposals waiting for review in a tray under it, just above the message box
  * (ProposalTray), not in the conversation itself.
  */
-export function ApiChat({ proposals }: { proposals: Proposal[] }) {
-  const { items, busy } = useChat();
+export function ApiChat({ proposals, patch }: { proposals: Proposal[]; patch: (p: Proposal) => void }) {
+  const { items, busy, auto } = useChat();
+  const applied = useMemo(() => appliedInChat(items), [items]);
+  const byId = useMemo(() => new Map(proposals.map((p) => [p.id, p])), [proposals]);
+  const { reverting, revert } = useRevert(patch);
   const { box, content } = useBottomPin();
   const keyboard = useKeyboardOpen();
   const last = items[items.length - 1];
@@ -76,11 +79,17 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
           {items.length === 0 && (
             <p className="empty-note">
               Ask about the week, free time or childcare, or attach a screenshot or flyer to import events.
-              Anything Claude wants to change shows up below as a proposal; nothing changes until you accept.
-              Replying instead of accepting rejects it, and Claude proposes again.
+              {auto
+                ? <>Auto mode is on: Claude makes changes straight away and shows each one below with Revert. Fixes for
+                  childcare and ride gaps still wait for you to accept.</>
+                : <>Anything Claude wants to change shows up below as a proposal; nothing changes until you accept.
+                  Replying instead of accepting rejects it, and Claude proposes again.</>}
             </p>
           )}
-          {items.map((it, i) => !hidden.has(i) && <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} fresh={i > lastSent} />)}
+          {items.map((it, i) => !hidden.has(i) && (
+            <Item key={i} item={it} last={i === items.length - 1} latestEnd={i === latestEnd} later={i === latestEnd ? laterCount : 0} fresh={i > lastSent}
+              live={it.kind === 'accepted' && it.id ? byId.get(it.id) : undefined} revert={revert} reverting={reverting} />
+          ))}
           {busy && shownLast?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
           {canEnd && (
             <button className="btn ghost small chat-end-btn" title="End this conversation: your next message starts a new chat" onClick={() => void apiChat.end()}>
@@ -89,7 +98,7 @@ export function ApiChat({ proposals }: { proposals: Proposal[] }) {
           )}
         </div>
       </div>
-      <ProposalTray proposals={proposals} />
+      <ProposalTray proposals={proposals} applied={applied} patch={patch} />
       {/* With the keyboard open there's little room: the conversation matters more than the last tool. */}
       {activity && (
         <SlideAway hidden={keyboard}><div className="chat-foot">
@@ -226,10 +235,12 @@ function useBottomPin() {
   return { box, content };
 }
 
-function Item({ item, last, latestEnd, later, fresh }: { item: ChatItem; last: boolean; latestEnd: boolean; later: number; fresh: boolean }) {
+function Item({ item, last, latestEnd, later, fresh, live, revert, reverting }: {
+  item: ChatItem; last: boolean; latestEnd: boolean; later: number; fresh: boolean; live?: Proposal; revert: Revert; reverting: boolean;
+}) {
   switch (item.kind) {
     case 'accepted':
-      return <AcceptedNote summary={item.summary} type={item.type} proposal={item.proposal} prompts={fresh} />;
+      return <AcceptedNote summary={item.summary} type={item.type} proposal={item.proposal} prompts={fresh} live={live} revert={revert} busy={reverting} />;
     case 'end':
       return <EndDivider reopen={latestEnd} last={last} later={later} />;
     case 'user':

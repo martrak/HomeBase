@@ -17,15 +17,18 @@ public sealed record AttachedFile(long ImportId, string Name, string Kind, strin
 /// <c>RejectedNote</c>: the proposals this conversation had waiting, rejected because the user replied instead of
 /// accepting them (<see cref="RejectedByReplyNote"/>); Claude sees it ahead of the message too.
 /// <c>ReviewNote</c>: a proposal review in which everything was accepted. The app doesn't start a turn for it (the card
-/// turns into follow-up suggestions instead of Claude replying), so it comes ahead of the user's next message.</remarks>
-public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null, string? RejectedNote = null, string? ReviewNote = null, List<AcceptedNote>? Accepted = null);
-public sealed record NoticeContent(string Text, string? DateNote = null, List<AcceptedNote>? Accepted = null);
+/// turns into follow-up suggestions instead of Claude replying), so it comes ahead of the user's next message.
+/// <c>Auto</c>: auto mode was on: the reply's proposals, care plans aside, are applied as they're made (with Revert on the
+/// card). Claude learns it from the tool results.</remarks>
+public sealed record UserContent(string Text, List<AttachedFile> Files, string? DateNote = null, string? RejectedNote = null, string? ReviewNote = null, List<AcceptedNote>? Accepted = null, bool Auto = false);
+public sealed record NoticeContent(string Text, string? DateNote = null, List<AcceptedNote>? Accepted = null, bool Auto = false);
 
 /// <summary>
 /// A proposal the user accepted since the previous message, shown in the chat as an "Added" note ahead of the message it
-/// was saved with (the browser shows it as soon as it's accepted; this keeps it there after a reload).
+/// was saved with (the browser shows it as soon as it's accepted; this keeps it there after a reload). <c>Id</c> is the
+/// proposal's, so a note for one applied in auto mode keeps its Revert.
 /// </summary>
-public sealed record AcceptedNote(string Summary, string Type);
+public sealed record AcceptedNote(string Summary, string Type, string? Id = null);
 
 /// <summary>A file's bytes and type, for sending an image or PDF to Claude in the turn it was attached.</summary>
 public sealed record FileBytes(byte[] Bytes, string ContentType);
@@ -262,7 +265,12 @@ public static class Conversations
     /// </summary>
     private static void AddAccepted(List<JsonObject> items, List<AcceptedNote>? accepted)
     {
-        foreach (var a in accepted ?? []) items.Add(new JsonObject { ["kind"] = "accepted", ["summary"] = a.Summary, ["type"] = a.Type });
+        foreach (var a in accepted ?? [])
+        {
+            var item = new JsonObject { ["kind"] = "accepted", ["summary"] = a.Summary, ["type"] = a.Type };
+            if (a.Id is not null) item["id"] = a.Id;
+            items.Add(item);
+        }
     }
 
     public static List<JsonObject> PaneItems(IReadOnlyList<ConversationMessage> messages, IReadOnlyList<AssistantTurn> turns)
@@ -324,7 +332,18 @@ public static class Conversations
         return items;
     }
 
-    /// <summary>The proposals listed in a propose_* tool result (<c>{ proposals: [{ proposal_id, summary }] }</c>).</summary>
+    /// <summary>Whether the turn's message was sent with auto mode on.</summary>
+    public static bool IsAuto(ConversationMessage? message) => message?.Kind switch
+    {
+        MessageKind.User => JsonSerializer.Deserialize<UserContent>(message.ContentJson, Json.Web)!.Auto,
+        MessageKind.Notice => JsonSerializer.Deserialize<NoticeContent>(message.ContentJson, Json.Web)!.Auto,
+        _ => false,
+    };
+
+    /// <summary>
+    /// The proposals listed in a propose_* tool result (<c>{ proposals: [{ proposal_id, summary, type, status }] }</c>).
+    /// The status tells the pane whether a card waits for review (pending) or was applied in auto mode.
+    /// </summary>
     public static JsonArray ProposalsIn(string text)
     {
         var list = new JsonArray();
@@ -333,7 +352,13 @@ public static class Conversations
             if (JsonNode.Parse(text)?["proposals"] is not JsonArray proposals) return list;
             foreach (var p in proposals)
                 if (p?["proposal_id"] is JsonValue id && id.TryGetValue<string>(out var pid))
-                    list.Add(new JsonObject { ["id"] = pid, ["summary"] = p["summary"]?.GetValue<string>() ?? "" });
+                    list.Add(new JsonObject
+                    {
+                        ["id"] = pid,
+                        ["summary"] = p["summary"]?.GetValue<string>() ?? "",
+                        ["type"] = p["type"]?.GetValue<string>() ?? "",
+                        ["status"] = p["status"]?.GetValue<string>() ?? ProposalStatus.Pending,
+                    });
         }
         catch (JsonException) { }
         return list;

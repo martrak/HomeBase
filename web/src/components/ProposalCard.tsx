@@ -1,4 +1,4 @@
-import { ArrowRight, Bell, Check, CircleHelp, FileText, ListChecks, MapPin, MessageCircleQuestionMark, Sparkles, Star, TriangleAlert, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, CircleHelp, FileText, ListChecks, MapPin, MessageCircleQuestionMark, Sparkles, Star, TriangleAlert, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type CalendarEvent, type ChecklistItem, type ImportInfo, type Problem, type Proposal } from '../api';
@@ -211,17 +211,32 @@ function ProblemsSummary({ p }: { p: Proposal }) {
   );
 }
 
-/** One pending proposal with Accept / Edit… / Reject. Its problems are a count that opens the list of them. */
-export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal; busy: boolean; review: Review; inChat?: boolean }) {
+/** What a proposal did once it's applied: "Added", "Changed", "Removed", "Marked fine". */
+export const doneVerb = (type: string) =>
+  type === 'delete_event' || type === 'delete_holiday' ? 'Removed' : type.startsWith('update') ? 'Changed' : type === 'accept_gap' ? 'Marked fine' : 'Added';
+
+/** Undo a change applied in auto mode, from its card. */
+export type Revert = (p: Proposal) => Promise<void>;
+
+/**
+ * One proposal. Pending: Accept / Edit… / Reject. Applied in auto mode: the same details (what was added, the
+ * before → after of a change), marked as done, with Revert, and the prompts for adding more detail an accepted one
+ * gets. Its problems are a count that opens the list of them.
+ */
+export function ProposalCard({ p, busy, review, revert, inChat = false }: { p: Proposal; busy: boolean; review: Review; revert?: Revert; inChat?: boolean }) {
   const app = useApp();
+  const applied = p.status === 'applied';
+  const more = applied ? (p.afterAccept?.length ? p.afterAccept : detailPrompts(p, (id) => app.member(id))) : [];
   const edit = () => app.openSheet({
     mode: 'proposal', proposalId: p.id, draft: p.draft!,
     onSave: (e) => void review([p.id], [], { [p.id]: e }),
   });
   return (
-    <article className={`proposal ${inChat ? 'in-chat' : ''} ${openProblems(p).length ? 'has-problems' : ''}`}>
+    <article className={`proposal ${inChat ? 'in-chat' : ''} ${applied ? 'applied' : ''} ${openProblems(p).length ? 'has-problems' : ''}`}>
       <header>
-        <span className={`ptype ${p.type}`}>{p.carePlan ? 'care plan' : p.type.replace('_', ' ')}</span>
+        {applied
+          ? <span className="ptype applied-tag"><Check aria-hidden /> {doneVerb(p.type)}</span>
+          : <span className={`ptype ${p.type}`}>{p.carePlan ? 'care plan' : p.type.replace('_', ' ')}</span>}
         <b>{p.summary}</b>
       </header>
       {p.type === 'create_event' && p.draft && <DraftDetails d={p.draft} uncertain={p.uncertainMembers} />}
@@ -242,11 +257,20 @@ export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal;
       {p.confidence && <div className="confidence">ⓘ {p.confidence}</div>}
       <ProblemsSummary p={p} />
       <PromptChips prompts={p.pointers} label="Tell Claude more to fill this in:" icon={<MessageCircleQuestionMark aria-hidden />} />
-      <footer>
-        <button className="btn small primary" disabled={busy} onClick={() => void review([p.id], [])}>Accept</button>
-        {p.type === 'create_event' && <button className="btn small" disabled={busy} onClick={edit}>Edit…</button>}
-        <button className="btn small ghost" disabled={busy} onClick={() => void review([], [p.id])}>Reject</button>
-      </footer>
+      {applied && !p.pointers?.length && <PromptChips prompts={more} label="Add more detail:" icon={<Sparkles aria-hidden />} />}
+      {applied ? (
+        <footer>
+          <span className="applied-note">Done in auto mode</span>
+          <span className="spacer" />
+          <button className="btn small" disabled={busy || !revert} onClick={() => void revert?.(p)} title="Undo this change"><Undo2 aria-hidden /> Revert</button>
+        </footer>
+      ) : (
+        <footer>
+          <button className="btn small primary" disabled={busy} onClick={() => void review([p.id], [])}>Accept</button>
+          {p.type === 'create_event' && <button className="btn small" disabled={busy} onClick={edit}>Edit…</button>}
+          <button className="btn small ghost" disabled={busy} onClick={() => void review([], [p.id])}>Reject</button>
+        </footer>
+      )}
     </article>
   );
 }
@@ -258,16 +282,30 @@ export function ProposalCard({ p, busy, review, inChat = false }: { p: Proposal;
 /**
  * An accepted proposal, in the conversation: "Added: Dentist, Tue 3 Dec 4pm". The latest ones (`prompts`) carry chips
  * for adding more detail, from Claude's afterAccept or worked out from what the event is missing.
+ *
+ * One applied in auto mode keeps its Revert here (`live` is its latest state from the proposal list). Reverting
+ * crossfades the note into a struck-through "Reverted" one.
  */
-export function AcceptedNote({ summary, type, proposal, prompts }: { summary: string; type: string; proposal?: Proposal; prompts: boolean }) {
+export function AcceptedNote({ summary, type, proposal, prompts, live, revert, busy = false }: {
+  summary: string; type: string; proposal?: Proposal; prompts: boolean; live?: Proposal; revert?: Revert; busy?: boolean;
+}) {
   const app = useApp();
-  const done = type === 'delete_event' || type === 'delete_holiday' ? 'Removed' : type.startsWith('update') ? 'Changed' : type === 'accept_gap' ? 'Marked fine' : 'Added';
-  const list = !prompts || !proposal ? [] : proposal.afterAccept?.length ? proposal.afterAccept : detailPrompts(proposal, (id) => app.member(id));
+  const reverted = live?.status === 'reverted';
+  const canRevert = live?.status === 'applied' && !!revert;
+  const done = reverted ? 'Reverted' : doneVerb(type);
+  const list = reverted || !prompts || !proposal ? [] : proposal.afterAccept?.length ? proposal.afterAccept : detailPrompts(proposal, (id) => app.member(id));
+  // Keyed on the state, so the swap to "Reverted" fades in rather than snapping.
+  const state = reverted ? 'reverted' : 'done';
   return (
-    <div className="accepted-note" role="status">
+    <div className={`accepted-note ${reverted ? 'reverted' : ''}`} role="status">
       <div className="accepted-line">
-        <span className="accepted-tick"><Check aria-hidden /></span>
-        <span className="accepted-text"><span className="accepted-what">{done}</span>{summary}</span>
+        <span key={`t-${state}`} className="accepted-tick">{reverted ? <Undo2 aria-hidden /> : <Check aria-hidden />}</span>
+        <span key={`x-${state}`} className="accepted-text"><span className="accepted-what">{done}</span>{summary}</span>
+        {canRevert && (
+          <button type="button" className="btn small ghost accepted-revert" disabled={busy} title="Undo this change" onClick={() => void revert(live)}>
+            <Undo2 aria-hidden /> Revert
+          </button>
+        )}
       </div>
       <PromptChips prompts={list} label="Add more detail:" icon={<Sparkles aria-hidden />} />
     </div>

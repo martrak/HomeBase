@@ -17,8 +17,11 @@ export type ChatItem =
   | { kind: 'notice'; text: string }
   | { kind: 'assistant'; text: string }
   | { kind: 'tool'; id?: string; name: string; input: string; isError?: boolean; done: boolean }
-  /** Proposals a propose_* call made, shown as cards in the chat (summaries cover until the list loads). */
-  | { kind: 'proposals'; items: { id: string; summary: string }[] }
+  /**
+   * Proposals a propose_* call made, shown as cards in the tray (summaries cover until the list loads). `status` is
+   * what the call left it as: pending, or applied in auto mode.
+   */
+  | { kind: 'proposals'; items: ProposalRef[] }
   | { kind: 'error'; text: string }
   /** The assistant ended the conversation here: what comes after is a fresh chat for Claude. */
   | { kind: 'end' }
@@ -26,7 +29,7 @@ export type ChatItem =
    * A proposal the user accepted: an "Added" note. `proposal` is there while it's live in this page (it carries the
    * prompts for adding more detail); a reloaded one has only its summary.
    */
-  | { kind: 'accepted'; summary: string; type: string; proposal?: Proposal };
+  | { kind: 'accepted'; summary: string; type: string; id?: string; proposal?: Proposal };
 
 /**
  * The user's latest message, while its reply settles which proposal cards stay. Replying instead of accepting
@@ -36,11 +39,13 @@ export type ChatItem =
  */
 export interface Reply { held: string[]; arrived: string[]; done: boolean }
 
+export interface ProposalRef { id: string; summary: string; type?: string; status?: string }
+
 /**
  * `cost` is the estimated US$ spent on this conversation, shown only when `showCost` (the server's choice: off in the
  * cloud); `configured` is false when the server has no Claude key.
  */
-export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; showCost: boolean; configured: boolean; reply: Reply | null }
+export interface ChatState { items: ChatItem[]; busy: boolean; cost: number; showCost: boolean; configured: boolean; reply: Reply | null; auto: boolean }
 
 /** A file the user attached, prepared (prepare.ts) and uploaded; `path` is its source_ref, "import:<id>". */
 export interface ChatFile { blob: Blob; name: string; path: string; importId: number; kind: AttachmentKind; text?: string; unreadable?: boolean }
@@ -62,7 +67,7 @@ type TurnEvent =
   | { type: 'turn'; turnId: number; status: string }
   | { type: 'text'; turnId: number; delta: string }
   | { type: 'tool'; turnId: number; id: string; name: string; input: string; state: 'start' | 'done'; isError?: boolean }
-  | { type: 'proposals'; turnId: number; items: { id: string; summary: string }[] }
+  | { type: 'proposals'; turnId: number; items: ProposalRef[] }
   | { type: 'ui'; turnId: number; command: UiCommand }
   | { type: 'done'; turnId: number; status: string; error?: string | null; cost: number; conversationCost: number; ended?: boolean };
 
@@ -70,7 +75,14 @@ const EVENT_TYPES = ['turn', 'text', 'tool', 'proposals', 'ui', 'done'];
 
 // ------------------------------------------------------------------ store
 
-let state: ChatState = { items: [], busy: false, cost: 0, showCost: false, configured: true, reply: null };
+const AUTO_KEY = 'homebase.assistant.auto';
+const savedAuto = () => { try { return localStorage.getItem(AUTO_KEY) === '1'; } catch { return false; } };
+
+let state: ChatState = { items: [], busy: false, cost: 0, showCost: false, configured: true, reply: null, auto: savedAuto() };
+/** The latest status of each proposal, from the pane's list (the chat's own copies are as they were made). */
+let live = new Map<string, Proposal>();
+/** Applied cards already turned into "Added" notes in this page. */
+const settled = new Set<string>();
 const queue: Queued[] = [];
 const listeners = new Set<() => void>();
 /** The turn running now (this tab's or another of this user's tabs). */
@@ -123,9 +135,21 @@ export const apiChat = {
   holdReview(text: string) {
     if (underWay()) heldReviews.push(text);
   },
+  /**
+   * Auto mode, this device's choice: the next message's proposals are applied as they're made (care plans still wait
+   * for review), with Revert on the card.
+   */
+  setAuto(auto: boolean) {
+    try { localStorage.setItem(AUTO_KEY, auto ? '1' : '0'); } catch { /* private mode: it holds until reload */ }
+    set({ auto });
+  },
+  /** The pane's proposal list, for the latest statuses. */
+  track(proposals: Proposal[]) {
+    live = new Map(proposals.map((p) => [p.id, p]));
+  },
   /** A proposal was accepted: its "Added" note goes at the bottom of the conversation. */
   accepted(p: Proposal) {
-    const item: ChatItem = { kind: 'accepted', summary: p.summary, type: p.type, proposal: p };
+    const item: ChatItem = { kind: 'accepted', summary: p.summary, type: p.type, id: p.id, proposal: p };
     unsaved.push(item);
     push(item);
   },
@@ -184,7 +208,11 @@ async function drain() {
   const gen = generation;
   const next = queue.shift()!;
   // A message (not an app note) answers this chat's waiting proposals: the server rejects them as the turn starts.
-  if (!next.notice) set({ reply: { held: currentChatProposals(state.items), arrived: [], done: false } });
+  // Cards applied in auto mode aren't waiting: they close, and their "Added" notes go in ahead of the message.
+  if (!next.notice) {
+    settleApplied();
+    set({ reply: { held: currentChatProposals(state.items).filter((id) => (live.get(id)?.status ?? 'pending') === 'pending'), arrived: [], done: false } });
+  }
   push(next.display);
   set({ busy: true });
   starting = true;
@@ -195,8 +223,9 @@ async function drain() {
     const r = await api.startTurn({
       text: next.text,
       notice: next.notice,
+      auto: state.auto,
       reviewNote,
-      accepted: accepted.map((a) => ({ summary: a.summary, type: a.type })),
+      accepted: accepted.map((a) => ({ summary: a.summary, type: a.type, id: a.id })),
       files: next.files.map((f) => ({ importId: f.importId, text: f.text ?? null, unreadable: f.unreadable ?? false })),
     });
     if (gen !== generation) return;
@@ -270,6 +299,31 @@ function takeHeldReviews(): string | null {
   const text = heldReviews.join('\n');
   heldReviews = [];
   return text || null;
+}
+
+/**
+ * Applied cards in the tray (auto mode): those the latest replies made, since the user's last message. Once the user
+ * writes again they're done with: each becomes an "Added" note in the conversation.
+ */
+export function appliedInChat(items: ChatItem[]): Set<string> {
+  const ids = new Set<string>();
+  for (const it of items) {
+    if (it.kind === 'user' || it.kind === 'end') ids.clear();
+    else if (it.kind === 'proposals') for (const m of it.items) if (m.status === 'applied') ids.add(m.id);
+  }
+  return ids;
+}
+
+/** The applied cards close: an "Added" note for each one still applied (not reverted), saved with the next message. */
+function settleApplied() {
+  for (const id of appliedInChat(state.items)) {
+    if (settled.has(id)) continue;
+    settled.add(id);
+    const p = live.get(id);
+    if (p && p.status !== 'applied') continue;
+    const ref = state.items.flatMap((it) => (it.kind === 'proposals' ? it.items : [])).find((m) => m.id === id)!;
+    apiChat.accepted(p ?? ({ id, summary: ref.summary, type: ref.type ?? 'create_event' } as Proposal));
+  }
 }
 
 /** Proposals made since the latest end-of-conversation divider: the ones a reply now answers (as the server sees it). */

@@ -1088,6 +1088,54 @@ public class ProposalTests
     }
 
     [Fact]
+    public void Auto_mode_applies_proposals_and_revert_undoes_them()
+    {
+        using var h = new Household();
+        h.Proposals.AutoApply = true;
+        var made = h.Call("propose_events", """{"events":[{"title":"Swim","members":["Mia"],"start":"2026-11-23T16:00","duration_minutes":60}]}""")["proposals"]![0]!;
+        Assert.Equal("applied", made["status"]!.ToString());
+        var eventId = made["result_id"]!.ToString();
+        Assert.NotNull(h.Store.GetEvent(eventId));
+
+        h.Proposals.Revert(made["proposal_id"]!.ToString(), Actor.User);
+        Assert.Null(h.Store.GetEvent(eventId));
+        Assert.Equal(ProposalStatus.Reverted, h.Store.GetProposal(made["proposal_id"]!.ToString())!.Status);
+        Assert.Throws<StoreException>(() => h.Proposals.Revert(made["proposal_id"]!.ToString(), Actor.User));
+    }
+
+    [Fact]
+    public void Reverting_a_one_off_change_to_a_series_restores_the_series()
+    {
+        using var h = new Household();
+        var school = h.School();
+        var before = h.Store.Events.Count;
+        h.Proposals.AutoApply = true;
+        var occ = h.Store.Occurrences(Household.Monday.AddDays(1), Household.Monday.AddDays(2)).Single(o => o.EventId == school.Id);
+        var made = h.Call("propose_update", $$$"""{"event_id":"{{{occ.OccurrenceId}}}","scope":"occurrence","changes":{"notes":"Early pick-up"}}""")["proposals"]![0]!;
+        Assert.Equal("applied", made["status"]!.ToString());
+        Assert.Equal(before + 1, h.Store.Events.Count); // the exception for that day
+
+        h.Proposals.Revert(made["proposal_id"]!.ToString(), Actor.User);
+        Assert.Equal(before, h.Store.Events.Count);
+        Assert.Empty(h.Store.GetEvent(school.Id)!.ExDates);
+    }
+
+    [Fact]
+    public void Auto_mode_still_asks_about_care_plans()
+    {
+        using var h = new Household(work: false);
+        h.Proposals.AutoApply = true;
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22));
+        var p = h.Call("propose_care_plan", """
+            {"gap":{"children":["mia","leo"],"start":"2026-11-21T19:00","end":"2026-11-21T22:00"},
+             "plan":{"type":"care_event","event":{"title":"Grandma babysits","members":["grandma","mia","leo"]}}}
+            """)["proposals"]![0]!;
+        Assert.Equal("pending", p["status"]!.ToString());
+        Assert.DoesNotContain(h.Store.Events, e => e.Title == "Grandma babysits");
+    }
+
+    [Fact]
     public void Care_plan_fixes_the_gap()
     {
         using var h = new Household(work: false);

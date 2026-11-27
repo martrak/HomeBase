@@ -86,6 +86,20 @@ public sealed class CalendarStore
             After = after is null ? null : after as string ?? Json.Serialize(after),
         };
         entry.Seq = _db.AppendChange(entry);
+        _recording?.Add(entry.Seq);
+    }
+
+    private List<long>? _recording;
+
+    /// <summary>Runs <paramref name="write"/> and returns the sequence numbers of the change-log entries it wrote.</summary>
+    public List<long> Record(Action write)
+    {
+        var outer = _recording;
+        var seqs = new List<long>();
+        _recording = seqs;
+        try { write(); }
+        finally { _recording = outer; outer?.AddRange(seqs); }
+        return seqs;
     }
 
     private void UpdateChange(ChangeEntry entry) => _db.UpdateChange(entry);
@@ -756,6 +770,13 @@ public sealed class CalendarStore
             UpdateChange(c);
         }
         Raise(entity);
+    }
+
+    /// <summary>Undoes these changes, newest first, skipping any already undone.</summary>
+    public void UndoAll(IEnumerable<long> seqs, Actor actor)
+    {
+        foreach (var seq in seqs.OrderByDescending(s => s))
+            if (!GetChange(seq).Undone) Undo(seq, actor);
     }
 
     private void Restore<T>(Dictionary<string, T> map, string kind, ChangeEntry c, Actor actor) where T : class

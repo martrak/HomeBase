@@ -1,4 +1,4 @@
-import { Square } from 'lucide-react';
+import { Square, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, type Proposal } from '../api';
 import { useApp } from '../state';
@@ -18,6 +18,9 @@ export function AssistantPane() {
   useEffect(() => {
     api.proposals().then(setProposals).catch(() => {});
   }, [version, boot.pending]);
+  useEffect(() => apiChat.track(proposals), [proposals]);
+  // A proposal the pane changed itself (a revert): shown at once, without waiting for the reload.
+  const patch = (p: Proposal) => setProposals((list) => list.map((x) => (x.id === p.id ? p : x)));
 
 
   // The conversation lives on the server; follow this user's turns.
@@ -34,6 +37,15 @@ export function AssistantPane() {
         </button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>History</button>
         <span className="spacer" />
+        {chat.configured && !app.readOnly && (
+          <button className={`btn ghost small auto-toggle ${chat.auto ? 'on' : ''}`} aria-pressed={chat.auto}
+            title={chat.auto
+              ? 'Auto mode is on: Claude makes changes straight away, each with Revert. Care plans still wait for you. Click to review everything first.'
+              : 'Auto mode: let Claude make changes straight away instead of proposing them (each one has Revert; care plans still wait for you)'}
+            onClick={() => apiChat.setAuto(!chat.auto)}>
+            <Zap className={chat.auto ? 'fill' : ''} aria-hidden /> Auto
+          </button>
+        )}
         {chat.configured && (
           <>
             {chat.showCost && <span className="muted small" title="Estimated cost of this conversation, from list prices">{formatCost(chat.cost)}</span>}
@@ -47,7 +59,7 @@ export function AssistantPane() {
             <span>The assistant isn't set up on the server (set ANTHROPIC_API_KEY and restart). The calendar works without it.</span>
           </div>
         )}
-        <ApiChat proposals={proposals} />
+        <ApiChat proposals={proposals} patch={patch} />
         <Composer />
       </div>
       <div className="tab-body scroll" hidden={tab !== 'history'}>

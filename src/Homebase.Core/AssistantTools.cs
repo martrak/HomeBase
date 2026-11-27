@@ -281,7 +281,7 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
             }, "name", "start"), ProposeHoliday),
         new("propose_delete_holiday", "Propose removing a holiday.",
             Obj(new JsonObject { ["holiday_id"] = Str("Holiday ID") }, "holiday_id"), a => Proposed(Propose([new Proposal { Type = ProposalTypes.DeleteHoliday, TargetId = S(a, "holiday_id") }]))),
-        new("list_proposals", "Proposals and their status: pending, accepted, rejected, auto_accepted, expired, withdrawn, failed. Default: the last 50.",
+        new("list_proposals", "Proposals and their status: pending, accepted, rejected, auto_accepted, applied (auto mode), reverted, expired, withdrawn, failed. Default: the last 50.",
             Obj(new JsonObject { ["status"] = Str("Only this status") }), ListProposals),
         new("withdraw_proposal", "Cancel one of your own pending proposals.",
             Obj(new JsonObject { ["proposal_id"] = Str("Proposal ID") }, "proposal_id"), WithdrawProposal),
@@ -739,9 +739,13 @@ public sealed class AssistantTools(CalendarStore store, ProposalService proposal
     private string Proposed(List<Proposal> list) => Out(new JsonObject
     {
         ["proposals"] = new JsonArray(list.Select(p => (JsonNode)ProposalJson(p)).ToArray()),
-        ["note"] = list.Any(p => p.Status == ProposalStatus.Pending)
-            ? "Waiting for the user to review in the app. You'll get a notice when they do, or call list_proposals."
-            : null,
+        ["note"] = (list.Any(p => p.Status == ProposalStatus.Applied), list.Any(p => p.Status == ProposalStatus.Pending)) switch
+        {
+            (true, true) => "Auto mode: the applied ones are on the calendar now (the user can revert them); the care plans wait for the user to review.",
+            (true, false) => "Auto mode: applied, it's on the calendar now. The card shows the change with Revert; you'll get a notice if the user reverts it.",
+            (false, true) => "Waiting for the user to review in the app. You'll get a notice when they do, or call list_proposals.",
+            _ => null,
+        },
     });
 
     private static Proposal FromDraftMeta(Proposal p, JsonObject d)

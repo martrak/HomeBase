@@ -118,6 +118,7 @@ public sealed class AssistantTurnProcessor(
         var jsonRetries = 0;
         var ended = false;
         var madeThisTurn = new List<string>();
+        var auto = Conversations.IsAuto(stored.FirstOrDefault(m => m.TurnId == turn.TurnId && m.Kind is MessageKind.User or MessageKind.Notice));
 
         for (var round = 0; round < options.MaxRounds; round++)
         {
@@ -173,7 +174,7 @@ public sealed class AssistantTurnProcessor(
                 var started = Stopwatch.GetTimestamp();
                 var (text, isError, ui) = name == Conversations.EndTool
                     ? EndTool(await EndRefusalAsync(turn, stored, madeThisTurn))
-                    : await CallToolAsync(name, use["input"]);
+                    : await CallToolAsync(name, use["input"], auto);
                 if (name == Conversations.EndTool && !isError) ended = true;
                 log.LogInformation("Tool call: TurnId={TurnId} Tool={Tool} IsError={IsError} Ms={Ms}", [turn.TurnId, name, isError, Stopwatch.GetElapsedTime(started).TotalMilliseconds]);
                 await events.PublishAsync("tool", new { turnId = turn.TurnId, id, name, input, state = "done", isError });
@@ -374,7 +375,7 @@ public sealed class AssistantTurnProcessor(
 
     /// <summary>Runs one tool as its own unit of work, acting as the turn's user (changes record <c>Actor</c> = Assistant).
     /// Display commands come back to this turn only.</summary>
-    private async Task<(string Text, bool IsError, JsonObject? Ui)> CallToolAsync(string name, JsonNode? input)
+    private async Task<(string Text, bool IsError, JsonObject? Ui)> CallToolAsync(string name, JsonNode? input, bool auto)
     {
         if (input is not JsonObject args) return ("Tool input must be a JSON object.", true, null);
         await using var scope = scopes.CreateAsyncScope();
@@ -382,6 +383,7 @@ public sealed class AssistantTurnProcessor(
         var calendar = scope.ServiceProvider.GetRequiredService<CalendarContext>();
         if (!calendar.Runner.Has(name)) return ($"Unknown tool '{name}'.", true, null);
         calendar.Open(write: true);
+        calendar.Proposals.AutoApply = auto;
         JsonObject? ui = null;
         void Capture(string type, JsonObject payload) => ui = new JsonObject { ["type"] = type, ["payload"] = payload };
         calendar.Tools.UiCommand += Capture;

@@ -175,6 +175,9 @@ export const api = {
   review: (accept: string[], reject: string[], edits?: Record<string, CalendarEvent>) =>
     request<{ accepted: number; rejected: number; failed: { summary: string; reason: string }[]; notice?: string | null }>('POST', '/api/proposals/review', { accept, reject, edits }),
 
+  /** Auto mode: undo an applied proposal. The notice goes to the chat, like a review result. */
+  revertProposal: (id: string) => request<{ proposal: Proposal; notice: string }>('POST', `/api/proposals/${encodeURIComponent(id)}/revert`),
+
   changes: (limit = 150) => request<ChangeEntry[]>('GET', `/api/changes?limit=${limit}`),
   /** Which kinds of entity changed since a household version; `all` means reload everything. */
   sync: (since: number) => request<{ version: number; entities: string[]; all: boolean }>('GET', `/api/sync?since=${since}`),
@@ -186,7 +189,7 @@ export const api = {
   saveNotes: (text: string) => request<void>('PUT', '/api/notes', { text }),
 
   /** The assistant, which runs on the server: queue a turn (null for an app note with no conversation to go to). */
-  startTurn: (t: { text: string; notice: boolean; reviewNote?: string | null; accepted?: { summary: string; type: string }[]; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
+  startTurn: (t: { text: string; notice: boolean; auto?: boolean; reviewNote?: string | null; accepted?: { summary: string; type: string; id?: string }[]; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
     request<{ turnId: number; conversationId: number; ended?: boolean } | undefined>('POST', '/api/assistant/turns', t).then((r) => r ?? null),
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean; showCost?: boolean }>('GET', '/api/assistant/conversations/current'),

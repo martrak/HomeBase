@@ -355,6 +355,13 @@ public sealed partial class WebApi
             return Ok(new { accepted = outcome.Accepted.Count, rejected = outcome.Rejected.Count, failed = outcome.Failed.Select(f => new { f.Summary, f.Reason }), notice });
         });
 
+        // Auto mode: undo an applied proposal from its card. The notice is passed on to the chat, like a review result.
+        app.MapPost("/api/proposals/{id}/revert", (string id) =>
+        {
+            var p = _proposals.Revert(id, Actor.User);
+            return Ok(new { proposal = p, notice = $"[Homebase] The user reverted '{p.Summary}': it's undone and the calendar is back as it was." });
+        });
+
         // ---------- change log
         app.MapGet("/api/changes", (int? limit) => Ok(_store.Changes(limit: Math.Clamp(limit ?? 100, 1, 1000))));
 

@@ -14,7 +14,8 @@ namespace Homebase.Host.Assistant;
 /// ahead of this message instead.
 /// </summary>
 /// <c>Accepted</c>: the proposals accepted since the previous message, kept with this one so their "Added" notes stay in the chat.
-public sealed record TurnRequest(string? Text, List<TurnFileRequest>? Files, bool Notice = false, string? ReviewNote = null, List<AcceptedNote>? Accepted = null);
+/// <c>Auto</c>: auto mode was on when it was sent, so the reply's proposals (other than care plans) are applied as they're made.
+public sealed record TurnRequest(string? Text, List<TurnFileRequest>? Files, bool Notice = false, string? ReviewNote = null, List<AcceptedNote>? Accepted = null, bool Auto = false);
 /// <summary>Reopen: <c>Discard</c> confirms deleting the messages after the latest divider.</summary>
 public sealed record ContinueRequest(bool Discard = false);
 
@@ -55,7 +56,7 @@ public sealed class AssistantService(
         var reviewNote = request.ReviewNote?.Trim();
         if (string.IsNullOrEmpty(reviewNote) || request.Notice) reviewNote = null;
         else if (!reviewNote.StartsWith("[Homebase] ", StringComparison.Ordinal) || reviewNote.Length > 4000) throw new ApiException(400, "Invalid review note.");
-        var accepted = request.Accepted?.Take(20).Select(a => new AcceptedNote(Clip(a.Summary, 300), Clip(a.Type, 40))).ToList();
+        var accepted = request.Accepted?.Take(20).Select(a => new AcceptedNote(Clip(a.Summary, 300), Clip(a.Type, 40), a.Id is null ? null : Clip(a.Id, 40))).ToList();
         if (accepted is { Count: 0 }) accepted = null;
         if (fileRequests.Count > MaxFiles) throw new ApiException(400, $"Attach at most {MaxFiles} files to one message.");
         if (text.Length + fileRequests.Sum(f => f.Text?.Length ?? 0) > MaxMessageChars)
@@ -115,7 +116,7 @@ public sealed class AssistantService(
             Seq = seq + 1,
             TurnId = turn.TurnId,
             Kind = request.Notice ? MessageKind.Notice : MessageKind.User,
-            ContentJson = request.Notice ? Conversations.Serialize(new NoticeContent(text, Accepted: accepted)) : Conversations.Serialize(new UserContent(text, files, ReviewNote: reviewNote, Accepted: accepted)),
+            ContentJson = request.Notice ? Conversations.Serialize(new NoticeContent(text, Accepted: accepted, Auto: request.Auto)) : Conversations.Serialize(new UserContent(text, files, ReviewNote: reviewNote, Accepted: accepted, Auto: request.Auto)),
         });
         await db.SaveChangesAsync(ct);
 
