@@ -26,10 +26,11 @@ export type ChatItem =
   /** The assistant ended the conversation here: what comes after is a fresh chat for Claude. */
   | { kind: 'end' }
   /**
-   * A proposal the user accepted: an "Added" note. `proposal` is there while it's live in this page (it carries the
-   * prompts for adding more detail); a reloaded one has only its summary.
+   * What a proposal card became once it was decided: an "Added" note, or (`outcome`: rejected, reverted, ...) a
+   * struck-through one. `proposal` is there while it's live in this page (it carries the prompts for adding more
+   * detail); a reloaded one has only its summary.
    */
-  | { kind: 'accepted'; summary: string; type: string; id?: string; proposal?: Proposal };
+  | { kind: 'accepted'; summary: string; type: string; id?: string; outcome?: string; proposal?: Proposal };
 
 /**
  * The user's latest message, while its reply settles which proposal cards stay. Replying instead of accepting
@@ -60,8 +61,13 @@ interface Queued { text: string; files: ChatFile[]; notice: boolean; display: Ch
  * suggestions instead of Claude replying): they go to Claude ahead of the user's next message.
  */
 let heldReviews: string[] = [];
-/** "Added" notes shown since the last message: saved with the next one, so they stay in the chat after a reload. */
+/**
+ * Notes for the cards decided since the user's last message. The tray shows them (each card turned into its note in
+ * place); the next message moves them into the conversation ahead of it and saves them with it.
+ */
 let unsaved: Extract<ChatItem, { kind: 'accepted' }>[] = [];
+/** Proposals that already have a note, so none gets two. */
+const noted = new Set<string>();
 
 type TurnEvent =
   | { type: 'turn'; turnId: number; status: string }
@@ -81,8 +87,6 @@ const savedAuto = () => { try { return localStorage.getItem(AUTO_KEY) === '1'; }
 let state: ChatState = { items: [], busy: false, cost: 0, showCost: false, configured: true, reply: null, auto: savedAuto() };
 /** The latest status of each proposal, from the pane's list (the chat's own copies are as they were made). */
 let live = new Map<string, Proposal>();
-/** Applied cards already turned into "Added" notes in this page. */
-const settled = new Set<string>();
 const queue: Queued[] = [];
 const listeners = new Set<() => void>();
 /** The turn running now (this tab's or another of this user's tabs). */
@@ -147,17 +151,23 @@ export const apiChat = {
   track(proposals: Proposal[]) {
     live = new Map(proposals.map((p) => [p.id, p]));
   },
-  /** A proposal was accepted: its "Added" note goes at the bottom of the conversation. */
-  accepted(p: Proposal) {
-    const item: ChatItem = { kind: 'accepted', summary: p.summary, type: p.type, id: p.id, proposal: p };
-    unsaved.push(item);
-    push(item);
+  /**
+   * A card was decided (accepted, rejected, reverted, ...) and turned into its note in the tray: the note goes into the
+   * conversation with the next message.
+   */
+  decided(p: Proposal) {
+    if (noted.has(p.id)) return;
+    noted.add(p.id);
+    unsaved.push({ kind: 'accepted', summary: p.summary, type: p.type, id: p.id, outcome: outcomeOf(p.status), proposal: p });
   },
   /** The End conversation button: the divider goes in now, and the next message starts a fresh chat. */
   async end() {
     const items = state.items;
     if (state.busy || items.length === 0 || items[items.length - 1]?.kind === 'end') return;
-    set({ items: [...items, { kind: 'end' }] });
+    // The tray's notes and applied cards go into the conversation ahead of the divider.
+    settleApplied();
+    flushNotes();
+    set({ items: [...state.items, { kind: 'end' }] });
     heldReviews = [];
     unsaved = [];
     try { await api.endConversation(); } catch (e) { set({ items }); push({ kind: 'error', text: describe(e) }); }
@@ -191,8 +201,8 @@ async function load() {
     const c = await api.currentConversation();
     if (gen !== generation || starting) return;
     running = c.runningTurnId ?? null;
-    // Notes accepted since the last message aren't saved yet: they stay at the bottom.
-    set({ items: [...c.items, ...unsaved], cost: c.cost, showCost: c.showCost ?? true, configured: c.configured, busy: running !== null });
+    // Notes since the last message aren't saved yet: the tray keeps showing them.
+    set({ items: c.items, cost: c.cost, showCost: c.showCost ?? true, configured: c.configured, busy: running !== null });
   } catch {
     /* the chat starts empty; the next message works anyway */
   }
@@ -208,24 +218,27 @@ async function drain() {
   const gen = generation;
   const next = queue.shift()!;
   // A message (not an app note) answers this chat's waiting proposals: the server rejects them as the turn starts.
-  // Cards applied in auto mode aren't waiting: they close, and their "Added" notes go in ahead of the message.
+  // Cards applied in auto mode aren't waiting: they become "Added" notes. Those and the notes of cards decided since
+  // the last message move from the tray into the conversation, ahead of the message, in the same place.
   if (!next.notice) {
     settleApplied();
+    flushNotes();
     set({ reply: { held: currentChatProposals(state.items).filter((id) => (live.get(id)?.status ?? 'pending') === 'pending'), arrived: [], done: false } });
   }
   push(next.display);
   set({ busy: true });
   starting = true;
   const reviewNote = next.notice ? null : takeHeldReviews();
-  const accepted = unsaved;
-  unsaved = [];
+  // Notes are saved with the user's messages (the tray still shows them during an app note's turn).
+  const accepted = next.notice ? [] : unsaved;
+  if (!next.notice) unsaved = [];
   try {
     const r = await api.startTurn({
       text: next.text,
       notice: next.notice,
       auto: state.auto,
       reviewNote,
-      accepted: accepted.map((a) => ({ summary: a.summary, type: a.type, id: a.id })),
+      accepted: accepted.map((a) => ({ summary: a.summary, type: a.type, id: a.id, outcome: a.outcome })),
       files: next.files.map((f) => ({ importId: f.importId, text: f.text ?? null, unreadable: f.unreadable ?? false })),
     });
     if (gen !== generation) return;
@@ -314,17 +327,29 @@ export function appliedInChat(items: ChatItem[]): Set<string> {
   return ids;
 }
 
-/** The applied cards close: an "Added" note for each one still applied (not reverted), saved with the next message. */
+/** The applied cards are done with: an "Added" note for each one still applied (a reverted one has its note already). */
 function settleApplied() {
   for (const id of appliedInChat(state.items)) {
-    if (settled.has(id)) continue;
-    settled.add(id);
     const p = live.get(id);
     if (p && p.status !== 'applied') continue;
     const ref = state.items.flatMap((it) => (it.kind === 'proposals' ? it.items : [])).find((m) => m.id === id)!;
-    apiChat.accepted(p ?? ({ id, summary: ref.summary, type: ref.type ?? 'create_event' } as Proposal));
+    apiChat.decided(p ?? ({ id, summary: ref.summary, type: ref.type ?? 'create_event', status: 'applied' } as Proposal));
   }
 }
+
+/** The notes the tray shows go into the conversation (the tray drops them in the same update, so nothing moves). */
+function flushNotes() {
+  const fresh = unsaved.filter((n) => !state.items.includes(n));
+  if (fresh.length) set({ items: [...state.items, ...fresh] });
+}
+
+/** How a decided proposal ended, for its note: nothing when it went ahead. */
+export function outcomeOf(status: string): string | undefined {
+  return status === 'accepted' || status === 'auto_accepted' || status === 'applied' ? undefined : status;
+}
+
+/** IDs of the notes decided since the last message (the tray shows them until then). */
+export const unsavedNoteIds = () => unsaved.map((n) => n.id!);
 
 /** Proposals made since the latest end-of-conversation divider: the ones a reply now answers (as the server sees it). */
 function currentChatProposals(items: ChatItem[]): string[] {

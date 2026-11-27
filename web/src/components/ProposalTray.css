@@ -1,14 +1,14 @@
-/* Pending proposals under the conversation, just above the message box, newest at the bottom (ProposalTray.tsx).
-   Its own scroller, so a long list never pushes the chat off the pane. */
-.proposal-tray { flex: none; max-height: 50%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; background: var(--panel-2); border-top: 1px solid var(--line); box-shadow: 0 -4px 10px rgb(0 0 0 / 0.06); position: relative; z-index: 3; }
-.proposal-tray .pending-bar { position: sticky; top: -8px; z-index: 2; display: flex; align-items: center; gap: 8px; margin: -8px -12px 0; padding: 6px 12px; font-size: 0.8em; font-weight: 600; color: var(--muted); background: var(--panel); border-bottom: 1px solid var(--line); }
+/* Pending proposals as the conversation's latest entries, under the last message, newest at the bottom
+   (ProposalTray.tsx). Part of the chat's own scroll, so they slide up into it. */
+.proposal-tray { display: flex; flex-direction: column; gap: 6px; }
+.proposal-tray .pending-bar { display: flex; align-items: center; gap: 8px; padding: 2px 2px 0; font-size: 0.8em; font-weight: 600; color: var(--muted); }
 .tray-card { position: relative; flex: none; }
 .tray-card .proposal.in-chat { margin: 0; }
 /* A follow-up replacing a card: the old one sits over the top while it fades out. */
 .tray-card-old { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
 /* Rejected by a reply, waiting on what Claude proposes next. */
 .tray-card.held .tray-card-body { opacity: 0.55; pointer-events: none; transition: opacity 0.2s; }
-.tray-card.out, .tray-card.morph { pointer-events: none; }
+.tray-card.out, .tray-card.morph, .tray-card.decide { pointer-events: none; }
 .tray-held-note, .tray-card-old .tray-held-note { font-size: 0.78em; color: var(--muted); padding: 3px 4px 0; }
 /* Just arrived: a brief glow once it has slid in. */
 .tray-card.in .proposal { animation: tray-glow 2.6s ease-out 0.3s backwards; }
@@ -19,9 +19,3 @@
 @media (prefers-reduced-motion: reduce) { .tray-card.in .proposal { animation: none; } }
 .tray-card-old.was-held > .proposal { opacity: 0.55; }
 
-/* Reverted in auto mode: the card crossfades into this strip, which then closes. */
-.reverted-note { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px dashed var(--line); color: var(--muted); line-height: 1.35; }
-.reverted-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
-.reverted-icon svg { width: 15px; height: 15px; }
-.reverted-text { flex: 1; min-width: 0; font-weight: 600; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
-.reverted-what { display: block; font-size: 0.75em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; text-decoration: none; }

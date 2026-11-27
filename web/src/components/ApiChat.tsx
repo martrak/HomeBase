@@ -44,8 +44,8 @@ function toolLabel(name: string) {
 }
 
 /**
- * The assistant's conversation, with the proposals waiting for review in a tray under it, just above the message box
- * (ProposalTray), not in the conversation itself.
+ * The assistant's conversation. Proposals waiting for review (and changes applied in auto mode) slide up into it as its
+ * latest entries, below the last message (ProposalTray).
  */
 export function ApiChat({ proposals, patch }: { proposals: Proposal[]; patch: (p: Proposal) => void }) {
   const { items, busy, auto } = useChat();
@@ -91,6 +91,7 @@ export function ApiChat({ proposals, patch }: { proposals: Proposal[]; patch: (p
               live={it.kind === 'accepted' && it.id ? byId.get(it.id) : undefined} revert={revert} reverting={reverting} />
           ))}
           {busy && shownLast?.kind !== 'assistant' && <div className="chat-typing" aria-label="Claude is working">●●●</div>}
+          <ProposalTray proposals={proposals} applied={applied} patch={patch} />
           {canEnd && (
             <button className="btn ghost small chat-end-btn" title="End this conversation: your next message starts a new chat" onClick={() => void apiChat.end()}>
               End conversation
@@ -98,7 +99,6 @@ export function ApiChat({ proposals, patch }: { proposals: Proposal[]; patch: (p
           )}
         </div>
       </div>
-      <ProposalTray proposals={proposals} applied={applied} patch={patch} />
       {/* With the keyboard open there's little room: the conversation matters more than the last tool. */}
       {activity && (
         <SlideAway hidden={keyboard}><div className="chat-foot">
@@ -240,7 +240,7 @@ function Item({ item, last, latestEnd, later, fresh, live, revert, reverting }: 
 }) {
   switch (item.kind) {
     case 'accepted':
-      return <AcceptedNote summary={item.summary} type={item.type} proposal={item.proposal} prompts={fresh} live={live} revert={revert} busy={reverting} />;
+      return <AcceptedNote summary={item.summary} type={item.type} proposal={item.proposal} prompts={fresh} live={live} outcome={item.outcome} revert={revert} busy={reverting} />;
     case 'end':
       return <EndDivider reopen={latestEnd} last={last} later={later} />;
     case 'user':

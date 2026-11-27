@@ -26,9 +26,10 @@ public sealed record NoticeContent(string Text, string? DateNote = null, List<Ac
 /// <summary>
 /// A proposal the user accepted since the previous message, shown in the chat as an "Added" note ahead of the message it
 /// was saved with (the browser shows it as soon as it's accepted; this keeps it there after a reload). <c>Id</c> is the
-/// proposal's, so a note for one applied in auto mode keeps its Revert.
+/// proposal's, so a note for one applied in auto mode keeps its Revert. <c>Outcome</c> is set when it didn't go ahead
+/// (rejected, reverted, withdrawn, ...): its card turned into a struck-through note rather than an "Added" one.
 /// </summary>
-public sealed record AcceptedNote(string Summary, string Type, string? Id = null);
+public sealed record AcceptedNote(string Summary, string Type, string? Id = null, string? Outcome = null);
 
 /// <summary>A file's bytes and type, for sending an image or PDF to Claude in the turn it was attached.</summary>
 public sealed record FileBytes(byte[] Bytes, string ContentType);
@@ -269,6 +270,7 @@ public static class Conversations
         {
             var item = new JsonObject { ["kind"] = "accepted", ["summary"] = a.Summary, ["type"] = a.Type };
             if (a.Id is not null) item["id"] = a.Id;
+            if (a.Outcome is not null) item["outcome"] = a.Outcome;
             items.Add(item);
         }
     }

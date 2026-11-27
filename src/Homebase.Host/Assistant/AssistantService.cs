@@ -56,7 +56,7 @@ public sealed class AssistantService(
         var reviewNote = request.ReviewNote?.Trim();
         if (string.IsNullOrEmpty(reviewNote) || request.Notice) reviewNote = null;
         else if (!reviewNote.StartsWith("[Homebase] ", StringComparison.Ordinal) || reviewNote.Length > 4000) throw new ApiException(400, "Invalid review note.");
-        var accepted = request.Accepted?.Take(20).Select(a => new AcceptedNote(Clip(a.Summary, 300), Clip(a.Type, 40), a.Id is null ? null : Clip(a.Id, 40))).ToList();
+        var accepted = request.Accepted?.Take(20).Select(a => new AcceptedNote(Clip(a.Summary, 300), Clip(a.Type, 40), a.Id is null ? null : Clip(a.Id, 40), a.Outcome is null ? null : Clip(a.Outcome, 20))).ToList();
         if (accepted is { Count: 0 }) accepted = null;
         if (fileRequests.Count > MaxFiles) throw new ApiException(400, $"Attach at most {MaxFiles} files to one message.");
         if (text.Length + fileRequests.Sum(f => f.Text?.Length ?? 0) > MaxMessageChars)

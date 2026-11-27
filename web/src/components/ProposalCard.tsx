@@ -1,4 +1,4 @@
-import { ArrowRight, Bell, Check, CircleHelp, FileText, ListChecks, MapPin, MessageCircleQuestionMark, Sparkles, Star, TriangleAlert, Undo2 } from 'lucide-react';
+import { ArrowRight, Bell, Check, CircleHelp, FileText, ListChecks, MapPin, MessageCircleQuestionMark, Sparkles, Star, TriangleAlert, Undo2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, type CalendarEvent, type ChecklistItem, type ImportInfo, type Problem, type Proposal } from '../api';
@@ -279,27 +279,34 @@ export function ProposalCard({ p, busy, review, revert, inChat = false }: { p: P
  * An accepted proposal's follow-ups: what Claude could do next. Tapping one sends it as the user's message (so a
  * proposal it leads to takes this card's place).
  */
+/** What a proposal that didn't go ahead says on its note. */
+const undoneLabels: Record<string, string> = {
+  rejected: 'Rejected', reverted: 'Reverted', withdrawn: 'Withdrawn', expired: 'Expired', failed: "Couldn't apply",
+};
+
 /**
- * An accepted proposal, in the conversation: "Added: Dentist, Tue 3 Dec 4pm". The latest ones (`prompts`) carry chips
- * for adding more detail, from Claude's afterAccept or worked out from what the event is missing.
+ * A decided proposal, in the conversation: what its card turned into. "Added: Dentist, Tue 3 Dec 4pm" when it went
+ * ahead, the latest ones (`prompts`) with chips for adding more detail (Claude's afterAccept, or worked out from what
+ * the event is missing). One that didn't (rejected, reverted, ...) is struck through.
  *
- * One applied in auto mode keeps its Revert here (`live` is its latest state from the proposal list). Reverting
- * crossfades the note into a struck-through "Reverted" one.
+ * `live` is its latest state from the proposal list, `outcome` how it ended when it was noted. One applied in auto
+ * mode keeps its Revert here; reverting crossfades the note into a struck-through "Reverted" one.
  */
-export function AcceptedNote({ summary, type, proposal, prompts, live, revert, busy = false }: {
-  summary: string; type: string; proposal?: Proposal; prompts: boolean; live?: Proposal; revert?: Revert; busy?: boolean;
+export function AcceptedNote({ summary, type, proposal, prompts, live, outcome, revert, busy = false }: {
+  summary: string; type: string; proposal?: Proposal; prompts: boolean; live?: Proposal; outcome?: string; revert?: Revert; busy?: boolean;
 }) {
   const app = useApp();
-  const reverted = live?.status === 'reverted';
+  const status = live?.status ?? outcome;
+  const undone = status ? undoneLabels[status] : undefined;
   const canRevert = live?.status === 'applied' && !!revert;
-  const done = reverted ? 'Reverted' : doneVerb(type);
-  const list = reverted || !prompts || !proposal ? [] : proposal.afterAccept?.length ? proposal.afterAccept : detailPrompts(proposal, (id) => app.member(id));
-  // Keyed on the state, so the swap to "Reverted" fades in rather than snapping.
-  const state = reverted ? 'reverted' : 'done';
+  const done = undone ?? doneVerb(type);
+  const list = undone || !prompts || !proposal ? [] : proposal.afterAccept?.length ? proposal.afterAccept : detailPrompts(proposal, (id) => app.member(id));
+  // Keyed on the state, so a swap (to "Reverted") fades in rather than snapping.
+  const state = undone ? status : 'done';
   return (
-    <div className={`accepted-note ${reverted ? 'reverted' : ''}`} role="status">
+    <div className={`accepted-note ${undone ? 'reverted' : ''}`} role="status">
       <div className="accepted-line">
-        <span key={`t-${state}`} className="accepted-tick">{reverted ? <Undo2 aria-hidden /> : <Check aria-hidden />}</span>
+        <span key={`t-${state}`} className="accepted-tick">{status === 'reverted' ? <Undo2 aria-hidden /> : undone ? <X aria-hidden /> : <Check aria-hidden />}</span>
         <span key={`x-${state}`} className="accepted-text"><span className="accepted-what">{done}</span>{summary}</span>
         {canRevert && (
           <button type="button" className="btn small ghost accepted-revert" disabled={busy} title="Undo this change" onClick={() => void revert(live)}>

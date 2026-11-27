@@ -189,7 +189,7 @@ export const api = {
   saveNotes: (text: string) => request<void>('PUT', '/api/notes', { text }),
 
   /** The assistant, which runs on the server: queue a turn (null for an app note with no conversation to go to). */
-  startTurn: (t: { text: string; notice: boolean; auto?: boolean; reviewNote?: string | null; accepted?: { summary: string; type: string; id?: string }[]; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
+  startTurn: (t: { text: string; notice: boolean; auto?: boolean; reviewNote?: string | null; accepted?: { summary: string; type: string; id?: string; outcome?: string }[]; files: { importId: number; text: string | null; unreadable: boolean }[] }) =>
     request<{ turnId: number; conversationId: number; ended?: boolean } | undefined>('POST', '/api/assistant/turns', t).then((r) => r ?? null),
   cancelTurn: (turnId: number) => request<void>('POST', `/api/assistant/turns/${turnId}/cancel`),
   currentConversation: () => request<{ conversationId: number | null; items: ChatItem[]; cost: number; runningTurnId: number | null; configured: boolean; showCost?: boolean }>('GET', '/api/assistant/conversations/current'),
