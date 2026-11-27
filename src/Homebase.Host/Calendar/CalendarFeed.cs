@@ -67,7 +67,7 @@ public static class CalendarFeed
         current.Set(m.UserId, m.HouseholdId);
         var store = calendar.Open(write: false);
         ctx.Response.Headers.CacheControl = "private, no-store";
-        return Results.Text(IcsWriter.Write(store, Refresh, whoInTitle: true), "text/calendar", Encoding.UTF8);
+        return Results.Text(IcsWriter.Write(store, Refresh, whoInTitle: true, skipSupervisedSeries: true), "text/calendar", Encoding.UTF8);
     }
 
     private static async Task<Data.Entities.HouseholdMembership> Membership(HomebaseDbContext db, ICurrentUserService user, CancellationToken ct) =>

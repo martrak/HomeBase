@@ -1086,6 +1086,21 @@ public class ProposalTests
     }
 
     [Fact]
+    public void Subscription_feed_leaves_out_repeating_supervised_events()
+    {
+        using var h = new Household(work: false);
+        h.School();
+        h.Add("Swim lesson", ["mia"], Household.Monday.AddHours(17), Household.Monday.AddHours(18), e => e.Supervised = true);
+        h.Add("Piano", ["leo"], Household.Monday.AddHours(16), Household.Monday.AddHours(17), e => e.Recurrence = "FREQ=WEEKLY;BYDAY=MO");
+
+        var feed = IcsWriter.Write(h.Store, TimeSpan.FromMinutes(15), whoInTitle: true, skipSupervisedSeries: true);
+        Assert.DoesNotContain("SUMMARY:School", feed);
+        Assert.Contains("SUMMARY:Swim lesson", feed);
+        Assert.Contains("SUMMARY:Piano", feed);
+        Assert.Contains("SUMMARY:School", IcsWriter.Write(h.Store));
+    }
+
+    [Fact]
     public void Proposals_carry_card_pointers_and_follow_ups()
     {
         using var h = new Household(work: false);

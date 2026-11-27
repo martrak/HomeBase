@@ -10,7 +10,11 @@ public static class IcsWriter
     /// For a subscription feed: who's in each event goes in its title too ("Dentist (Mia)"), since a phone's Calendar
     /// widget shows only titles. "Everyone" when it's the whole family (adults and children).
     /// </param>
-    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false)
+    /// <param name="skipSupervisedSeries">
+    /// For a subscription feed: leave out repeating supervised events (school, camp, coached practice) and their moved
+    /// occurrences. They're routine and would crowd a phone's Calendar widget.
+    /// </param>
+    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false, bool skipSupervisedSeries = false)
     {
         var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
         var family = store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToHashSet();
@@ -27,7 +31,13 @@ public static class IcsWriter
             Line(sb, $"X-PUBLISHED-TTL:PT{(int)every.TotalMinutes}M");
         }
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
-        foreach (var e in store.Events.OrderBy(e => e.Start))
+        var events = store.Events;
+        if (skipSupervisedSeries)
+        {
+            var routine = events.Where(e => e.Supervised && e.Recurrence is not null).Select(e => e.Id).ToHashSet();
+            events = events.Where(e => !routine.Contains(e.Id) && !(e.ParentId is { } parent && routine.Contains(parent))).ToList();
+        }
+        foreach (var e in events.OrderBy(e => e.Start))
         {
             Line(sb, "BEGIN:VEVENT");
             Line(sb, $"UID:{e.Id}@homebase");
