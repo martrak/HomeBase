@@ -14,7 +14,11 @@ public static class IcsWriter
     /// For a subscription feed: only the events that go on it (<see cref="CalendarEvent.InFeed"/>). Repeating supervised
     /// events are left out unless set, since they're routine and would crowd a phone's Calendar widget.
     /// </param>
-    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false, bool feedOnly = false)
+    /// <param name="appUrl">
+    /// For a subscription feed: the app's address, so each event links back to itself there (<c>/#event=id</c>), to
+    /// edit it from the phone's read-only calendar.
+    /// </param>
+    public static string Write(CalendarStore store, TimeSpan? refresh = null, bool whoInTitle = false, bool feedOnly = false, string? appUrl = null)
     {
         var members = store.Members.ToDictionary(m => m.Id, m => m.Name);
         var family = store.Members.Where(m => m.Role is Role.Adult or Role.Child).Select(m => m.Id).ToHashSet();
@@ -58,7 +62,10 @@ public static class IcsWriter
             var who = string.Join(", ", e.Members.Select(id => members.GetValueOrDefault(id, id)));
             Line(sb, $"SUMMARY:{Escape(whoInTitle ? TitleWithWho(e, members, family) : e.Title)}");
             var description = string.IsNullOrWhiteSpace(e.Notes) ? $"For: {who}" : $"For: {who}\n{e.Notes}";
+            var link = appUrl is null ? null : EventLink(appUrl, e.Id);
+            if (link is not null) description += $"\n\nEdit in Homebase: {link}";
             Line(sb, $"DESCRIPTION:{Escape(description)}");
+            if (link is not null) Line(sb, $"URL;VALUE=URI:{link}");
             var location = e.PlaceId is not null && places.TryGetValue(e.PlaceId, out var p) ? (p.Address ?? p.Name) : e.Address;
             if (!string.IsNullOrWhiteSpace(location)) Line(sb, $"LOCATION:{Escape(location)}");
             if (e.Category is not null) Line(sb, $"CATEGORIES:{Escape(e.Category.ToUpperInvariant())}");
@@ -79,6 +86,9 @@ public static class IcsWriter
         Line(sb, "END:VCALENDAR");
         return sb.ToString();
     }
+
+    /// <summary>The app opened on an event's edit sheet (see App.tsx).</summary>
+    public static string EventLink(string appUrl, string eventId) => $"{appUrl.TrimEnd('/')}/#event={Uri.EscapeDataString(eventId)}";
 
     /// <summary>How far ahead the problems feed looks.</summary>
     public static readonly TimeSpan ProblemsAhead = TimeSpan.FromDays(42);

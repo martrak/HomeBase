@@ -16,6 +16,7 @@ import { useAppContextValue } from './hooks/useAppContextValue';
 import { useHouseholdChanges } from './hooks/useHouseholdChanges';
 import { useNarrow } from './hooks/useNarrow';
 import { readStored, START_ON_ASSISTANT } from './storage';
+import { addDays, dateKey, parse } from './time';
 
 const RESUME_AS_START_MS = 10 * 60 * 1000;
 
@@ -95,6 +96,32 @@ export default function App() {
     if (location.hash !== want && (want || location.hash === '#calendar' || location.hash === '#assistant'))
       history.replaceState(null, '', location.pathname + location.search + want);
   }, [mobileTab]);
+
+  // /#event=<id>: the link on each event in the phone's calendar subscription opens that event to edit. A repeating
+  // event opens its next occurrence; an event that's gone just shows the calendar.
+  useEffect(() => {
+    if (!boot) return;
+    const open = async () => {
+      const m = /^#event=(.+)$/.exec(location.hash);
+      if (!m) return;
+      history.replaceState(null, '', location.pathname + location.search);
+      setMobileTab('calendar');
+      try {
+        const id = decodeURIComponent(m[1]);
+        const e = await api.getEvent(id);
+        const today = parse(boot.now);
+        const from = e.recurrence && parse(e.start) < today ? today : parse(e.start);
+        const agenda = await api.agenda(dateKey(from), dateKey(addDays(from, e.recurrence ? 60 : 1)));
+        const occ = agenda.occurrences.find((o) => o.eventId === id && parse(o.end) >= today)
+          ?? agenda.occurrences.find((o) => o.eventId === id);
+        if (occ) setSheet({ mode: 'edit', occurrence: occ });
+        else toast('That event isn\'t on the calendar any more');
+      } catch { toast('That event isn\'t on the calendar any more'); }
+    };
+    void open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, [boot?.householdId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { ctx, emitUi } = useAppContextValue({ boot, version, reloadBoot, toast, showAssistant, openSheet: setSheet, openSettings: setSettingsTab });
 

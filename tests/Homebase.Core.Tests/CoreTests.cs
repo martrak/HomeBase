@@ -1101,7 +1101,9 @@ public class ProposalTests
         h.Add("Surprise party planning", ["anna"], Household.Monday.AddHours(20), Household.Monday.AddHours(21), e => e.InFeed = false);
         h.Add("Choir", ["mia"], Household.Monday.AddHours(18), Household.Monday.AddHours(19), e => { e.Supervised = true; e.Recurrence = "FREQ=WEEKLY;BYDAY=MO"; e.InFeed = true; });
 
-        var feed = IcsWriter.Write(h.Store, TimeSpan.FromMinutes(15), whoInTitle: true, feedOnly: true);
+        var feed = IcsWriter.Write(h.Store, TimeSpan.FromMinutes(15), whoInTitle: true, feedOnly: true, appUrl: "https://home.example/");
+        Assert.Contains("URL;VALUE=URI:https://home.example/#event=", feed);
+        Assert.Contains("Edit in Homebase: https://home.example/#event=", feed);
         Assert.DoesNotContain("SUMMARY:School", feed);
         Assert.DoesNotContain("SUMMARY:Surprise party", feed);
         Assert.Contains("SUMMARY:Swim lesson", feed);

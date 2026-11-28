@@ -72,8 +72,8 @@ public static class CalendarFeed
             return Results.Json(Status(m), Json.Web);
         });
 
-        app.MapGet(FeedPrefix + "/{token}.ics", (string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, CancellationToken ct) =>
-            Serve(token, Link.Calendar, ctx, db, accounts, current, calendar, store => IcsWriter.Write(store, Refresh, whoInTitle: true, feedOnly: true), ct))
+        app.MapGet(FeedPrefix + "/{token}.ics", (string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, AuthOptions auth, CancellationToken ct) =>
+            Serve(token, Link.Calendar, ctx, db, accounts, current, calendar, store => IcsWriter.Write(store, Refresh, whoInTitle: true, feedOnly: true, appUrl: auth.PublicBaseUrl), ct))
             .RequireRateLimiting(AuthEndpoints.PublicRateLimit);
         // A second calendar of just the open childcare and ride gaps, shown in its own colour.
         app.MapGet(FeedPrefix + "/problems/{token}.ics", (string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, CancellationToken ct) =>
