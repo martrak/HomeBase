@@ -12,6 +12,7 @@ export function CalendarFeedSettings() {
   const [active, setActive] = useState<boolean | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [problemsUrl, setProblemsUrl] = useState<string | null>(null);
+  const [widgetScript, setWidgetScript] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -25,6 +26,12 @@ export function CalendarFeedSettings() {
       setActive(true);
       setUrl(r.url ?? null);
       setProblemsUrl(r.problemsUrl ?? null);
+      // Fetched now, so "Copy widget script" can copy within the tap (iOS won't after an await).
+      if (r.gapsUrl) {
+        const gaps = r.gapsUrl;
+        fetch('/widgets/care-gaps.js').then((x) => x.ok ? x.text() : Promise.reject())
+          .then((s) => setWidgetScript(s.replace('__GAPS_URL__', gaps))).catch(() => setWidgetScript(null));
+      }
     } catch (e) { app.toast(errorText(e), 'error'); }
     finally { setBusy(false); }
   };
@@ -36,6 +43,7 @@ export function CalendarFeedSettings() {
       setActive(false);
       setUrl(null);
       setProblemsUrl(null);
+      setWidgetScript(null);
       app.toast('Calendar link turned off');
     } catch (e) { app.toast(errorText(e), 'error'); }
     finally { setBusy(false); }
@@ -43,7 +51,7 @@ export function CalendarFeedSettings() {
 
   const copy = async (link: string | null) => {
     if (!link) return;
-    try { await navigator.clipboard.writeText(link); app.toast('Link copied'); } catch { app.toast('Couldn\'t copy: select the link and copy it', 'error'); }
+    try { await navigator.clipboard.writeText(link); app.toast(link === widgetScript ? 'Script copied: paste it into Scriptable' : 'Link copied'); } catch { app.toast('Couldn\'t copy: select the link and copy it', 'error'); }
   };
 
   if (active === null) return null;
@@ -74,6 +82,18 @@ export function CalendarFeedSettings() {
                 <button className="btn ghost" onClick={() => void copy(problemsUrl)}>Copy link</button>
               </div>
               <input className="feed-link" readOnly value={problemsUrl} aria-label="Childcare gaps subscription link" onFocus={(e) => e.target.select()} />
+            </>
+          )}
+          {widgetScript && (
+            <>
+              <p className="muted small">
+                <b>Gaps widget:</b> for a Home Screen widget listing the gaps three weeks out, install the free
+                Scriptable app, tap + there, paste this script and name it "Care gaps". Then add a Scriptable widget and
+                choose that script (Widget Parameter: days ahead, e.g. 14).
+              </p>
+              <div className="row wrap">
+                <button className="btn" onClick={() => void copy(widgetScript)}>Copy widget script</button>
+              </div>
             </>
           )}
           <p className="muted small">

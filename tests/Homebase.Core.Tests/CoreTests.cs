@@ -1124,6 +1124,20 @@ public class ProposalTests
 
         h.Add("Grandma has the kids", ["grandma", "mia", "leo"], sat.AddHours(18).AddMinutes(30), sat.AddHours(22).AddMinutes(30), e => e.Kind = EventKind.Care);
         Assert.DoesNotContain("BEGIN:VEVENT", IcsWriter.WriteProblems(h.Store, h.Clock.Now));
+        Assert.Empty(IcsWriter.Gaps(h.Store, h.Clock.Now).Gaps);
+    }
+
+    [Fact]
+    public void Gaps_report_for_the_widget_names_who_and_how_far_it_looked()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22), e => e.PlaceId = "downtown");
+        var report = IcsWriter.Gaps(h.Store, h.Clock.Now);
+        var gap = Assert.Single(report.Gaps);
+        Assert.Equal("care_gap", gap.Kind);
+        Assert.StartsWith("Care gap: ", gap.Title);
+        Assert.Equal(h.Clock.Now.Date + IcsWriter.ProblemsAhead, report.Through);
     }
 
     [Fact]

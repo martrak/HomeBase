@@ -89,11 +89,7 @@ public static class IcsWriter
     /// </summary>
     public static string WriteProblems(CalendarStore store, DateTime now, TimeSpan? refresh = null)
     {
-        var names = store.Members.ToDictionary(m => m.Id, m => m.Name);
-        string Who(IEnumerable<string> ids) => string.Join(", ", ids.Select(id => names.GetValueOrDefault(id, id)));
-        var problems = Planner.For(store, now.Date, now.Date + ProblemsAhead).Problems()
-            .Where(p => !p.Resolved && p.Kind is "care_gap" or "ride_gap" && p.End > now)
-            .OrderBy(p => p.Start).ToList();
+        var problems = OpenGaps(store, now);
         var sb = new StringBuilder();
         Line(sb, "BEGIN:VCALENDAR");
         Line(sb, "VERSION:2.0");
@@ -109,10 +105,7 @@ public static class IcsWriter
         var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
         foreach (var p in problems)
         {
-            var kids = p.Children.Count > 0 ? p.Children : p.Members;
-            var title = p.Kind == "care_gap"
-                ? $"⚠ Care gap: {Who(kids)}"
-                : $"⚠ No {(p.Leg == "back" ? "pick-up" : "drop-off")}: {Who(kids)}";
+            var title = "⚠ " + GapTitle(p, store);
             var uid = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(p.Key)))[..32];
             Line(sb, "BEGIN:VEVENT");
             Line(sb, $"UID:gap-{uid}@homebase");
@@ -127,6 +120,25 @@ public static class IcsWriter
         Line(sb, "END:VCALENDAR");
         return sb.ToString();
     }
+
+    /// <summary>The open childcare and ride gaps from now to <see cref="ProblemsAhead"/>, soonest first.</summary>
+    public static List<Problem> OpenGaps(CalendarStore store, DateTime now) =>
+        Planner.For(store, now.Date, now.Date + ProblemsAhead).Problems()
+            .Where(p => !p.Resolved && p.Kind is "care_gap" or "ride_gap" && p.End > now)
+            .OrderBy(p => p.Start).ToList();
+
+    /// <summary>"Care gap: Mia, Leo", "No pick-up: Mia".</summary>
+    public static string GapTitle(Problem p, CalendarStore store)
+    {
+        var names = store.Members.ToDictionary(m => m.Id, m => m.Name);
+        var who = string.Join(", ", (p.Children.Count > 0 ? p.Children : p.Members).Select(id => names.GetValueOrDefault(id, id)));
+        return p.Kind == "care_gap" ? $"Care gap: {who}" : $"No {(p.Leg == "back" ? "pick-up" : "drop-off")}: {who}";
+    }
+
+    /// <summary>The open gaps for a home-screen widget (see web/public/widgets/care-gaps.js): what, when, and how far it looked.</summary>
+    public static GapsReport Gaps(CalendarStore store, DateTime now) => new(
+        store.Settings.HouseholdName, now, now.Date + ProblemsAhead,
+        OpenGaps(store, now).Select(p => new GapItem(p.Kind, p.Leg, p.Start, p.End > p.Start ? p.End : p.Start.AddMinutes(15), GapTitle(p, store), p.Message)).ToList());
 
     /// <summary>Set, or else the series' setting for an edited occurrence, or else all but repeating supervised events.</summary>
     public static bool InFeed(CalendarEvent e, IReadOnlyDictionary<string, CalendarEvent> byId) =>
@@ -175,3 +187,8 @@ public static class IcsWriter
         sb.Append(first ? "" : " ").Append(current).Append("\r\n");
     }
 }
+
+public sealed record GapItem(string Kind, string? Leg, DateTime Start, DateTime End, string Title, string Message);
+
+/// <summary>The open gaps up to <see cref="Through"/>; none means all covered until then.</summary>
+public sealed record GapsReport(string Household, DateTime Generated, DateTime Through, List<GapItem> Gaps);

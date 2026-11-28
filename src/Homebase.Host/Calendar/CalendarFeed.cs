@@ -17,7 +17,8 @@ namespace Homebase.Host.Calendar;
 /// per household; only its SHA-256 is stored, so the link is shown once, when it's made. Making a new one or turning
 /// it off stops the old one working. The feed is read-only: the same iCalendar as the export, with who's in each event
 /// added to its title for the widgets. The same key also serves a second calendar of just the open childcare and ride
-/// gaps (<see cref="IcsWriter.WriteProblems"/>), to subscribe to separately and colour red.
+/// gaps (<see cref="IcsWriter.WriteProblems"/>), to subscribe to separately and colour red, and the same gaps as JSON
+/// for the Scriptable home-screen widget.
 /// </summary>
 public static class CalendarFeed
 {
@@ -44,7 +45,7 @@ public static class CalendarFeed
             await db.SaveChangesAsync(ct);
             logs.CreateLogger(typeof(CalendarFeed)).LogInformation("Calendar feed link made: UserId={UserId} HouseholdId={HouseholdId}", user.UserId, user.HouseholdId);
             var root = $"{auth.PublicBaseUrl.TrimEnd('/')}{FeedPrefix}";
-            return Results.Json(new { active = true, url = $"{root}/{token}.ics", problemsUrl = $"{root}/problems/{token}.ics" }, Json.Web);
+            return Results.Json(new { active = true, url = $"{root}/{token}.ics", problemsUrl = $"{root}/problems/{token}.ics", gapsUrl = $"{root}/gaps/{token}.json" }, Json.Web);
         });
         app.MapPost("/api/account/calendar-feed/remove", async (ICurrentUserService user, HomebaseDbContext db, CancellationToken ct) =>
         {
@@ -61,9 +62,13 @@ public static class CalendarFeed
         app.MapGet(FeedPrefix + "/problems/{token}.ics", (string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, CancellationToken ct) =>
             Serve(token, ctx, db, accounts, current, calendar, store => IcsWriter.WriteProblems(store, store.Clock.Now, Refresh), ct))
             .RequireRateLimiting(AuthEndpoints.PublicRateLimit);
+        // The same gaps as JSON, for the Scriptable home-screen widget (web/public/widgets/care-gaps.js).
+        app.MapGet(FeedPrefix + "/gaps/{token}.json", (string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, CancellationToken ct) =>
+            Serve(token, ctx, db, accounts, current, calendar, store => System.Text.Json.JsonSerializer.Serialize(IcsWriter.Gaps(store, store.Clock.Now), Json.Web), ct, "application/json"))
+            .RequireRateLimiting(AuthEndpoints.PublicRateLimit);
     }
 
-    private static async Task<IResult> Serve(string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, Func<CalendarStore, string> write, CancellationToken ct)
+    private static async Task<IResult> Serve(string token, HttpContext ctx, HomebaseDbContext db, Accounts accounts, ScopedCurrentUser current, CalendarContext calendar, Func<CalendarStore, string> write, CancellationToken ct, string contentType = "text/calendar")
     {
         if (token.Length is < 20 or > 100) return Results.NotFound();
         var hash = Hash(token);
@@ -75,7 +80,7 @@ public static class CalendarFeed
         current.Set(m.UserId, m.HouseholdId);
         var store = calendar.Open(write: false);
         ctx.Response.Headers.CacheControl = "private, no-store";
-        return Results.Text(write(store), "text/calendar", Encoding.UTF8);
+        return Results.Text(write(store), contentType, Encoding.UTF8);
     }
 
     private static async Task<Data.Entities.HouseholdMembership> Membership(HomebaseDbContext db, ICurrentUserService user, CancellationToken ct) =>
