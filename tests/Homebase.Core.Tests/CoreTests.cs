@@ -845,8 +845,13 @@ public class HolidayTests
         Assert.Empty(Notifications.Due(h.Store, Household.Monday.AddHours(10.5), "steve", seven, null));
         // Not linked to a person: everyone's day.
         Assert.Contains("Anna call", Notifications.Morning(h.Store, Household.Monday, null).Body);
-        // Nothing on: recorded, not sent.
-        Assert.True(Notifications.Morning(h.Store, Household.Monday.AddDays(-1), "steve").Silent);
+        // Nothing on today, but gaps coming up: sent, to say so.
+        var sunday = Notifications.Morning(h.Store, Household.Monday.AddDays(-1), "steve");
+        Assert.False(sunday.Silent);
+        Assert.Contains("gaps in the next 7 days, first Mon 16 Nov", sunday.Body);
+        // Nothing on and nothing coming up: recorded, not sent.
+        using var quiet = new Household(work: false);
+        Assert.True(Notifications.Morning(quiet.Store, Household.Monday, "steve").Silent);
     }
 
     [Fact]
@@ -1103,6 +1108,33 @@ public class ProposalTests
         Assert.Contains("SUMMARY:Piano", feed);
         Assert.Contains("SUMMARY:Choir", feed);
         Assert.Contains("SUMMARY:School", IcsWriter.Write(h.Store));
+    }
+
+    [Fact]
+    public void Problems_feed_lists_open_care_gaps_until_they_are_covered()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22), e => e.PlaceId = "downtown");
+
+        var feed = IcsWriter.WriteProblems(h.Store, h.Clock.Now, TimeSpan.FromMinutes(15));
+        Assert.Contains("SUMMARY:⚠ Care gap: ", feed);
+        Assert.Contains("X-WR-CALNAME:", feed);
+        Assert.Equal(1, feed.Split("BEGIN:VEVENT").Length - 1);
+
+        h.Add("Grandma has the kids", ["grandma", "mia", "leo"], sat.AddHours(18).AddMinutes(30), sat.AddHours(22).AddMinutes(30), e => e.Kind = EventKind.Care);
+        Assert.DoesNotContain("BEGIN:VEVENT", IcsWriter.WriteProblems(h.Store, h.Clock.Now));
+    }
+
+    [Fact]
+    public void Morning_summary_counts_gaps_coming_up()
+    {
+        using var h = new Household(work: false);
+        var sat = new DateTime(2026, 11, 21);
+        h.Add("Work dinner", ["steve", "anna"], sat.AddHours(19), sat.AddHours(22), e => e.PlaceId = "downtown");
+        var notice = Notifications.Morning(h.Store, Household.Monday, null);
+        Assert.Contains("1 gap in the next 7 days", notice.Body);
+        Assert.False(notice.Silent);
     }
 
     [Fact]

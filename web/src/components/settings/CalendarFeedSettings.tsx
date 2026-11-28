@@ -11,6 +11,7 @@ export function CalendarFeedSettings() {
   const app = useApp();
   const [active, setActive] = useState<boolean | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [problemsUrl, setProblemsUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export function CalendarFeedSettings() {
       const r = await api.makeCalendarFeed();
       setActive(true);
       setUrl(r.url ?? null);
+      setProblemsUrl(r.problemsUrl ?? null);
     } catch (e) { app.toast(errorText(e), 'error'); }
     finally { setBusy(false); }
   };
@@ -33,18 +35,20 @@ export function CalendarFeedSettings() {
       await api.removeCalendarFeed();
       setActive(false);
       setUrl(null);
+      setProblemsUrl(null);
       app.toast('Calendar link turned off');
     } catch (e) { app.toast(errorText(e), 'error'); }
     finally { setBusy(false); }
   };
 
-  const copy = async () => {
-    if (!url) return;
-    try { await navigator.clipboard.writeText(url); app.toast('Link copied'); } catch { app.toast('Couldn\'t copy: select the link and copy it', 'error'); }
+  const copy = async (link: string | null) => {
+    if (!link) return;
+    try { await navigator.clipboard.writeText(link); app.toast('Link copied'); } catch { app.toast('Couldn\'t copy: select the link and copy it', 'error'); }
   };
 
   if (active === null) return null;
   const webcal = url?.replace(/^https?:/, 'webcal:');
+  const problemsWebcal = problemsUrl?.replace(/^https?:/, 'webcal:');
   return (
     <section className="card-form calendar-feed">
       <h3>Phone calendar &amp; widget</h3>
@@ -56,14 +60,27 @@ export function CalendarFeedSettings() {
         <>
           <div className="row wrap">
             <a className="btn primary" href={webcal}>Subscribe on this iPhone</a>
-            <button className="btn" onClick={() => void copy()}>Copy link</button>
+            <button className="btn" onClick={() => void copy(url)}>Copy link</button>
           </div>
           <input className="feed-link" readOnly value={url} aria-label="Calendar subscription link" onFocus={(e) => e.target.select()} />
+          {problemsUrl && (
+            <>
+              <p className="muted small">
+                <b>Childcare gaps:</b> a second calendar with only the open care and ride gaps for the next six weeks.
+                It shows red in the widget, and a gap disappears once it's covered or marked fine.
+              </p>
+              <div className="row wrap">
+                <a className="btn" href={problemsWebcal}>Subscribe to childcare gaps</a>
+                <button className="btn ghost" onClick={() => void copy(problemsUrl)}>Copy link</button>
+              </div>
+              <input className="feed-link" readOnly value={problemsUrl} aria-label="Childcare gaps subscription link" onFocus={(e) => e.target.select()} />
+            </>
+          )}
           <p className="muted small">
-            This link is shown only now. On another phone, paste it in Settings → Calendar → Accounts → Add Account →
+            These links are shown only now. On another phone, paste it in Settings → Calendar → Accounts → Add Account →
             Other → Add Subscribed Calendar. Then in Settings → Calendar → Accounts → Fetch New Data, pick
-            <b> Every 15 Minutes</b> so changes show up quickly. Anyone with the link can see the calendar: keep it to
-            yourself, and make a new one if it gets out.
+            <b> Every 15 Minutes</b> so changes show up quickly. Anyone with a link can see the calendar: keep them to
+            yourself, and make new ones if they get out.
           </p>
         </>
       ) : (

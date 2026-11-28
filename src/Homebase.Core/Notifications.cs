@@ -16,6 +16,9 @@ public static class Notifications
     /// <summary>How long after its time a morning summary still goes out (the PC was asleep, the app restarting).</summary>
     public static readonly TimeSpan MorningGrace = TimeSpan.FromHours(3);
 
+    /// <summary>How many days after today the morning summary counts open childcare and ride gaps for.</summary>
+    public const int UpcomingDays = 7;
+
     private const int MaxLines = 8;
 
     /// <summary>How long after its time an event reminder still goes out (the PC was asleep, the app restarting).</summary>
@@ -71,6 +74,10 @@ public static class Notifications
         var problems = planner.Problems().Where(p => !p.Resolved && p.Kind is "care_gap" or "ride_gap" && p.Start < day.AddDays(1) && p.End > day).ToList();
         lines.AddRange(problems.Take(2).Select(p => "⚠ " + p.Message));
         if (problems.Count > 2) lines.Add($"⚠ {problems.Count - 2} more problem{(problems.Count == 3 ? "" : "s")}");
+        var ahead = Planner.For(store, day.AddDays(1), day.AddDays(1 + UpcomingDays)).Problems()
+            .Where(p => !p.Resolved && p.Kind is "care_gap" or "ride_gap" && p.Start >= day.AddDays(1)).ToList();
+        if (ahead.Count > 0)
+            lines.Add($"⚠ {ahead.Count} gap{(ahead.Count == 1 ? "" : "s")} in the next {UpcomingDays} days, first {TimeText.Day(ahead.Min(p => p.Start))}");
 
         if (lines.Count > MaxLines) lines = [.. lines.Take(MaxLines - 1), $"+{lines.Count - (MaxLines - 1)} more"];
         var title = $"Today · {TimeText.Day(day)}";

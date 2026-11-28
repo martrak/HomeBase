@@ -80,6 +80,54 @@ public static class IcsWriter
         return sb.ToString();
     }
 
+    /// <summary>How far ahead the problems feed looks.</summary>
+    public static readonly TimeSpan ProblemsAhead = TimeSpan.FromDays(42);
+
+    /// <summary>
+    /// A calendar of the open childcare and ride gaps from now on (<see cref="ProblemsAhead"/>), one event per gap, for a
+    /// separate subscription the phone shows in its own colour. A gap leaves it once it's covered or marked fine.
+    /// </summary>
+    public static string WriteProblems(CalendarStore store, DateTime now, TimeSpan? refresh = null)
+    {
+        var names = store.Members.ToDictionary(m => m.Id, m => m.Name);
+        string Who(IEnumerable<string> ids) => string.Join(", ", ids.Select(id => names.GetValueOrDefault(id, id)));
+        var problems = Planner.For(store, now.Date, now.Date + ProblemsAhead).Problems()
+            .Where(p => !p.Resolved && p.Kind is "care_gap" or "ride_gap" && p.End > now)
+            .OrderBy(p => p.Start).ToList();
+        var sb = new StringBuilder();
+        Line(sb, "BEGIN:VCALENDAR");
+        Line(sb, "VERSION:2.0");
+        Line(sb, "PRODID:-//Homebase//Childcare gaps//EN");
+        Line(sb, "CALSCALE:GREGORIAN");
+        Line(sb, $"X-WR-CALNAME:{Escape($"{store.Settings.HouseholdName} · Childcare gaps")}");
+        Line(sb, "X-APPLE-CALENDAR-COLOR:#E03131");
+        if (refresh is { } every)
+        {
+            Line(sb, $"REFRESH-INTERVAL;VALUE=DURATION:PT{(int)every.TotalMinutes}M");
+            Line(sb, $"X-PUBLISHED-TTL:PT{(int)every.TotalMinutes}M");
+        }
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
+        foreach (var p in problems)
+        {
+            var kids = p.Children.Count > 0 ? p.Children : p.Members;
+            var title = p.Kind == "care_gap"
+                ? $"⚠ Care gap: {Who(kids)}"
+                : $"⚠ No {(p.Leg == "back" ? "pick-up" : "drop-off")}: {Who(kids)}";
+            var uid = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(p.Key)))[..32];
+            Line(sb, "BEGIN:VEVENT");
+            Line(sb, $"UID:gap-{uid}@homebase");
+            Line(sb, $"DTSTAMP:{stamp}");
+            Line(sb, $"DTSTART:{p.Start:yyyyMMdd'T'HHmmss}");
+            Line(sb, $"DTEND:{(p.End > p.Start ? p.End : p.Start.AddMinutes(15)):yyyyMMdd'T'HHmmss}");
+            Line(sb, $"SUMMARY:{Escape(title)}");
+            Line(sb, $"DESCRIPTION:{Escape(p.Message + "\nOpen Homebase to plan cover or mark it fine.")}");
+            Line(sb, "TRANSP:TRANSPARENT");
+            Line(sb, "END:VEVENT");
+        }
+        Line(sb, "END:VCALENDAR");
+        return sb.ToString();
+    }
+
     /// <summary>Set, or else the series' setting for an edited occurrence, or else all but repeating supervised events.</summary>
     public static bool InFeed(CalendarEvent e, IReadOnlyDictionary<string, CalendarEvent> byId) =>
         e.InFeed ?? (e.ParentId is { } parent && byId.TryGetValue(parent, out var series)
