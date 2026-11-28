@@ -29,7 +29,8 @@ export default function App() {
   const [version, setVersion] = useState(0);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
-  const [mobileTab, setMobileTab] = useState<'calendar' | 'assistant'>('calendar');
+  // /#assistant opens straight to the assistant (a bookmark or a second Home Screen icon); the address follows the tab.
+  const [mobileTab, setMobileTab] = useState<'calendar' | 'assistant'>(() => (location.hash === '#assistant' ? 'assistant' : 'calendar'));
   const [assistantCollapsed, setAssistantCollapsed] = useState(false);
   const assistantWidth = useStoredWidth('hb.assistantWidth', 520);
   const { toasts, toast } = useToasts();
@@ -61,6 +62,21 @@ export default function App() {
     setMobileTab('assistant');
     setAssistantCollapsed(false);
   }, []);
+
+  useEffect(() => {
+    const onHash = () => {
+      if (location.hash === '#assistant') showAssistant();
+      else if (location.hash === '#calendar') setMobileTab('calendar');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [showAssistant]);
+
+  useEffect(() => {
+    const want = mobileTab === 'assistant' ? '#assistant' : '';
+    if (location.hash !== want && (want || location.hash === '#calendar' || location.hash === '#assistant'))
+      history.replaceState(null, '', location.pathname + location.search + want);
+  }, [mobileTab]);
 
   const { ctx, emitUi } = useAppContextValue({ boot, version, reloadBoot, toast, showAssistant, openSheet: setSheet, openSettings: setSettingsTab });
 
