@@ -5,6 +5,8 @@ import { auth } from '../../auth';
 import { ConfirmDelete } from '../Sheet';
 import { CalendarFeedSettings } from './CalendarFeedSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { useStoredFlag } from '../../hooks/useStoredFlag';
+import { START_ON_ASSISTANT } from '../../storage';
 import { errorText, useApp } from '../../state';
 import { shortDate } from '../../time';
 import './AccountSettings.css';
@@ -17,6 +19,7 @@ export function AccountSettings() {
   const app = useApp();
   const session = auth.session;
   const owner = session?.role === 'owner';
+  const [startOnAssistant, setStartOnAssistant] = useStoredFlag(START_ON_ASSISTANT);
   const [sessions, setSessions] = useState<Sessions | null>(null);
   const [people, setPeople] = useState<People | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -104,6 +107,12 @@ export function AccountSettings() {
               {app.boot.members.filter((m) => !takenByOthers.has(m.id)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
             <span className="muted small">The assistant takes "I", "me" and "my" to mean this person.</span>
+          </label>
+        )}
+        {!app.readOnly && (
+          <label className="check">
+            <input type="checkbox" checked={startOnAssistant} onChange={(e) => setStartOnAssistant(e.target.checked)} />
+            Open on the assistant on this device
           </label>
         )}
       </section>

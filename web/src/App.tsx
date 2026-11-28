@@ -15,6 +15,9 @@ import { uiBus } from './assistant/uiBus';
 import { useAppContextValue } from './hooks/useAppContextValue';
 import { useHouseholdChanges } from './hooks/useHouseholdChanges';
 import { useNarrow } from './hooks/useNarrow';
+import { readStored, START_ON_ASSISTANT } from './storage';
+
+const RESUME_AS_START_MS = 10 * 60 * 1000;
 
 export default function App() {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
@@ -29,8 +32,11 @@ export default function App() {
   const [version, setVersion] = useState(0);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
-  // /#assistant opens straight to the assistant (a bookmark or a second Home Screen icon); the address follows the tab.
-  const [mobileTab, setMobileTab] = useState<'calendar' | 'assistant'>(() => (location.hash === '#assistant' ? 'assistant' : 'calendar'));
+  // /#assistant opens straight to the assistant (a bookmark), and so does every launch on a device set to start there
+  // (Settings → Account): Home Screen icons open the manifest's start page whatever address they were added from.
+  // The address follows the tab.
+  const [mobileTab, setMobileTab] = useState<'calendar' | 'assistant'>(() =>
+    location.hash === '#assistant' || (location.hash !== '#calendar' && readStored(START_ON_ASSISTANT) === '1') ? 'assistant' : 'calendar');
   const [assistantCollapsed, setAssistantCollapsed] = useState(false);
   const assistantWidth = useStoredWidth('hb.assistantWidth', 520);
   const { toasts, toast } = useToasts();
@@ -70,6 +76,18 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
+  }, [showAssistant]);
+
+  // iOS keeps a Home Screen app alive in the background, so tapping its icon later often resumes it where it was left
+  // instead of starting it again: back after a while counts as a fresh start.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisible = () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > RESUME_AS_START_MS && readStored(START_ON_ASSISTANT) === '1') showAssistant();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [showAssistant]);
 
   useEffect(() => {

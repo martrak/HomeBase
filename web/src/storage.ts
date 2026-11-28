@@ -9,3 +9,6 @@ export function readStored(key: string): string | null {
 export function writeStored(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* per-device convenience only */ }
 }
+
+/** Stored on this device: start on the assistant rather than the calendar. */
+export const START_ON_ASSISTANT = 'hb.startOnAssistant';
