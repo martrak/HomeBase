@@ -26,4 +26,8 @@ public sealed class HouseholdMembership : EntityBase
     /// The key itself is shown once, when it's made.
     /// </summary>
     public string? CalendarFeedTokenHash { get; set; }
+    /// <summary>The same for their childcare-gaps calendar link (the calendar key above also opens it); null: none.</summary>
+    public string? GapsCalendarTokenHash { get; set; }
+    /// <summary>The same for their gaps widget link (the calendar key above also opens it); null: none.</summary>
+    public string? GapsWidgetTokenHash { get; set; }
 }

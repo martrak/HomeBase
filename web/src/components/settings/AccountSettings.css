@@ -13,3 +13,7 @@
 
 /* The calendar subscription link, shown once when it's made: selectable so it can be copied by hand. */
 .calendar-feed .feed-link { width: 100%; font-family: ui-monospace, monospace; font-size: 0.78em; }
+
+/* One block per link (calendar, gaps calendar, widget), divided by a hairline. */
+.calendar-feed .feed-item { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line, rgba(127,127,127,.2)); }
+.calendar-feed .feed-item p { margin: 0; }

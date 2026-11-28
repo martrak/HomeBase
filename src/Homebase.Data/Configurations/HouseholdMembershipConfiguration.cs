@@ -17,6 +17,10 @@ public sealed class HouseholdMembershipConfiguration : IEntityTypeConfiguration<
         b.HasIndex(m => m.HouseholdId);
         b.Property(m => m.CalendarFeedTokenHash).HasMaxLength(64);
         b.HasIndex(m => m.CalendarFeedTokenHash).IsUnique();
+        b.Property(m => m.GapsCalendarTokenHash).HasMaxLength(64);
+        b.HasIndex(m => m.GapsCalendarTokenHash).IsUnique();
+        b.Property(m => m.GapsWidgetTokenHash).HasMaxLength(64);
+        b.HasIndex(m => m.GapsWidgetTokenHash).IsUnique();
         b.HasOne<User>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
         b.HasOne<Household>().WithMany().HasForeignKey(m => m.HouseholdId).OnDelete(DeleteBehavior.Cascade);
     }

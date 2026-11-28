@@ -80,6 +80,9 @@ export interface Agenda { from: string; to: string; occurrences: Occ[]; ghosts: 
 /** A holiday or day off. start/end are YYYY-MM-DD, end inclusive; startTime/endTime (HH:mm:ss) for part of one day. */
 export interface Holiday { id: string; name: string; start: string; end: string; off: string[]; startTime?: string | null; endTime?: string | null }
 
+/** A person's subscription links, each with its own key: which are set up. */
+export type FeedLinkKind = 'calendar' | 'gaps' | 'widget';
+export type FeedLinks = Record<FeedLinkKind, boolean>;
 export interface Today { now: string; today: Occ[]; important: ImportantDate[]; problems: Problem[] }
 
 export interface Settings {
@@ -232,9 +235,9 @@ export const api = {
   pushPrefs: (p: { morningAt: string | null; leaveMinutes: number | null }) => request<PushSettings>('PUT', '/api/push/prefs', p),
   pushTest: () => request<{ sent: number }>('POST', '/api/push/test'),
   // Calendar subscription link for the phone's Calendar app (the url only comes back when a link is made).
-  calendarFeed: () => request<{ active: boolean }>('GET', '/api/account/calendar-feed'),
-  makeCalendarFeed: () => request<{ active: boolean; url?: string; problemsUrl?: string; gapsUrl?: string }>('POST', '/api/account/calendar-feed'),
-  removeCalendarFeed: () => request<{ active: boolean }>('POST', '/api/account/calendar-feed/remove'),
+  calendarFeed: () => request<FeedLinks>('GET', '/api/account/calendar-feed'),
+  makeCalendarFeed: (kind: FeedLinkKind) => request<{ status: FeedLinks; url: string }>('POST', `/api/account/calendar-feed?kind=${kind}`),
+  removeCalendarFeed: () => request<FeedLinks>('POST', '/api/account/calendar-feed/remove'),
   linkMember: (memberId: string | null) => request<void>('PUT', '/api/account/member', { memberId }),
   createInvite: (role: 'adult' | 'viewer') => request<Invite>('POST', '/api/household/invites', { role }),
   households: () => request<HouseholdChoice[]>('GET', '/api/account/households'),

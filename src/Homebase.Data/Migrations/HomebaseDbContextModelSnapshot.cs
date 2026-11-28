@@ -361,6 +361,14 @@ namespace Homebase.Data.Migrations
                     b.Property<long?>("CreatedByUserId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("GapsCalendarTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("GapsWidgetTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<long>("HouseholdId")
                         .HasColumnType("bigint");
 
@@ -391,6 +399,12 @@ namespace Homebase.Data.Migrations
                     b.HasKey("HouseholdMembershipId");
 
                     b.HasIndex("CalendarFeedTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("GapsCalendarTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("GapsWidgetTokenHash")
                         .IsUnique();
 
                     b.HasIndex("HouseholdId");
