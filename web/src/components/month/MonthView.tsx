@@ -13,8 +13,8 @@ import './MonthView.css';
 const LINE = 17;
 const HEAD = 23;
 
-// Six weeks at a time, starting with this week.
-const WEEKS = 6;
+// Four weeks at a time, starting with this week.
+const WEEKS = 4;
 const mondayOf = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
 const shortMonth = (d: Date) => d.toLocaleString('en', { month: 'short' });
 
@@ -29,12 +29,12 @@ function spanLabel(from: Date, last: Date): string {
 const eventsOf = (c: DayContent | undefined): Occ[] =>
   c ? c.items.flatMap((i) => (i.type === 'event' && !i.ghost ? [i.occ] : [])) : [];
 
-/** Six weeks as a grid, from this week's Monday: the phone's landscape view. Tapping a day lists it in full. */
+/** Four weeks as a grid, from this week's Monday: the phone's landscape view. Tapping a day lists it in full. */
 export function MonthView() {
   const app = useApp();
   const today = useMemo(() => startOfDay(parse(app.boot.now)), [app.boot.now]);
   const thisWeek = useMemo(() => mondayOf(today), [today]);
-  // Pages of six weeks from this week: 0 is now, 1 the six after, -1 the six before.
+  // Pages of four weeks from this week: 0 is now, 1 the four after, -1 the four before.
   const [page, setPage] = useState(0);
   const [peek, setPeek] = useState<string | null>(null);
 
@@ -57,7 +57,7 @@ export function MonthView() {
     return () => ro.disconnect();
   }, [weeks]);
 
-  // Swipe sideways for the next or previous six weeks.
+  // Swipe sideways for the next or previous four weeks.
   const touch = useRef<{ x: number; y: number } | null>(null);
   const onTouchStart = (e: TouchEvent) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
   const onTouchEnd = (e: TouchEvent) => {
@@ -76,9 +76,9 @@ export function MonthView() {
   return (
     <div className="month" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <header className="month-bar">
-        <button className="btn ghost month-nav" onClick={() => setPage((p) => p - 1)} aria-label="Previous six weeks"><ChevronLeft aria-hidden /></button>
+        <button className="btn ghost month-nav" onClick={() => setPage((p) => p - 1)} aria-label="Previous four weeks"><ChevronLeft aria-hidden /></button>
         <h1 className="month-title">{spanLabel(from, addDays(to, -1))}</h1>
-        <button className="btn ghost month-nav" onClick={() => setPage((p) => p + 1)} aria-label="Next six weeks"><ChevronRight aria-hidden /></button>
+        <button className="btn ghost month-nav" onClick={() => setPage((p) => p + 1)} aria-label="Next four weeks"><ChevronRight aria-hidden /></button>
         <span className="spacer" />
         {page !== 0 && <button className="btn small" onClick={() => setPage(0)}>Today</button>}
         {!app.readOnly && (

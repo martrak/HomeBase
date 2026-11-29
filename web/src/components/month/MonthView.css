@@ -1,4 +1,4 @@
-/* The six-week grid shown on a phone held sideways. Event lines are 17px and the date row 22px (LINE/HEAD in MonthView.tsx). */
+/* The four-week grid shown on a phone held sideways. Event lines are 17px and the date row 22px (LINE/HEAD in MonthView.tsx). */
 
 .month {
   display: flex; flex-direction: column; height: 100%;
