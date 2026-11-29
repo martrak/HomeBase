@@ -15,7 +15,9 @@ const HEAD = 23;
 
 // Four weeks at a time, starting with this week.
 const WEEKS = 4;
-const mondayOf = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7));
+// Weeks run Sunday to Saturday here, like a wall calendar.
+const sundayOf = (d: Date) => addDays(startOfDay(d), -d.getDay());
+const weekdays = [dayNames[6], ...dayNames.slice(0, 6)];
 const shortMonth = (d: Date) => d.toLocaleString('en', { month: 'short' });
 
 /** "Nov 23 – Jan 3, 2027": the span the grid shows. */
@@ -29,11 +31,11 @@ function spanLabel(from: Date, last: Date): string {
 const eventsOf = (c: DayContent | undefined): Occ[] =>
   c ? c.items.flatMap((i) => (i.type === 'event' && !i.ghost ? [i.occ] : [])) : [];
 
-/** Four weeks as a grid, from this week's Monday: the phone's landscape view. Tapping a day lists it in full. */
+/** Four weeks as a grid, from this week's Sunday: the phone's landscape view. Tapping a day lists it in full. */
 export function MonthView() {
   const app = useApp();
   const today = useMemo(() => startOfDay(parse(app.boot.now)), [app.boot.now]);
-  const thisWeek = useMemo(() => mondayOf(today), [today]);
+  const thisWeek = useMemo(() => sundayOf(today), [today]);
   // Pages of four weeks from this week: 0 is now, 1 the four after, -1 the four before.
   const [page, setPage] = useState(0);
   const [peek, setPeek] = useState<string | null>(null);
@@ -101,7 +103,7 @@ export function MonthView() {
           return (
             <button key={key} className={cls} onClick={() => setPeek(key)} aria-label={longDayLabel(day)}>
               <span className="m-head">
-                {i < 7 && <span className="m-wd">{dayNames[i].abbr}</span>}
+                {i < 7 && <span className="m-wd">{weekdays[i].abbr}</span>}
                 <span className="m-num">{day.getDate() === 1 || day.getTime() === from.getTime() ? `${shortMonth(day)} ${day.getDate()}` : day.getDate()}</span>
                 {(content?.birthdays.length ?? 0) > 0 && <Cake className="m-bday" aria-label="Birthday" />}
                 {content && hasOpenProblem(content) && <TriangleAlert className="m-warn" aria-label="Needs attention" />}
