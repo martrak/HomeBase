@@ -69,8 +69,23 @@
 /* No assistant with the grid, not even from an event's sheet. */
 .app.grid-view .ask-claude { display: none; }
 
-/* A phone held upright: seven narrow columns, so titles get the room and buttons drop their words. */
-@media (max-width: 600px) {
+/* A phone held upright: the grid view (sheets and dialogs included, which are inside it) is drawn a quarter turn
+   clockwise, so it's always landscape: turn the phone and it fits, even with rotation lock on. The screen's top
+   (the notch) is then the grid's left edge. Swipes are turned to match (ROTATED in MonthView.tsx). */
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+  .app.grid-view {
+    position: fixed; top: 0; left: 0; width: 100dvh; height: 100vw;
+    transform-origin: top left; transform: translateX(100vw) rotate(90deg);
+  }
+  .month {
+    padding-left: max(8px, env(safe-area-inset-top));
+    padding-right: max(8px, env(safe-area-inset-bottom));
+    padding-bottom: 4px;
+  }
+}
+
+/* A narrow window on a computer: seven narrow columns, so titles get the room and buttons drop their words. */
+@media (max-width: 600px) and (pointer: fine) {
   .month-title { min-width: 0; font-size: 0.95em; margin: 0 2px; }
   .month-bar .lbl, .m-time { display: none; }
   .m-day { padding: 2px 2px; }

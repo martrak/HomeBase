@@ -11,6 +11,8 @@ import './MonthView.css';
 
 // Height of one event line and of a cell's date row, in px (kept in step with MonthView.css).
 const LINE = 17;
+// When the grid is drawn turned a quarter, kept in step with MonthView.css.
+const ROTATED = '(orientation: portrait) and (pointer: coarse) and (max-width: 600px)';
 const HEAD = 23;
 
 // Four weeks at a time, starting with this week.
@@ -66,8 +68,10 @@ export function MonthView({ onAgenda }: { onAgenda: () => void }) {
     const t = touch.current;
     touch.current = null;
     if (!t) return;
-    const dx = e.changedTouches[0].clientX - t.x;
-    const dy = e.changedTouches[0].clientY - t.y;
+    let dx = e.changedTouches[0].clientX - t.x;
+    let dy = e.changedTouches[0].clientY - t.y;
+    // Drawn sideways on an upright phone (MonthView.css): the grid's left-to-right runs down the screen.
+    if (window.matchMedia(ROTATED).matches) [dx, dy] = [dy, -dx];
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) setPage((p) => p + (dx < 0 ? 1 : -1));
   };
 
