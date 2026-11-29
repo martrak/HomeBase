@@ -10,5 +10,16 @@ export function writeStored(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* per-device convenience only */ }
 }
 
-/** Stored on this device: start on the assistant rather than the calendar. */
-export const START_ON_ASSISTANT = 'hb.startOnAssistant';
+/** What this device opens on: the agenda, the calendar grid or the assistant. */
+export type StartPage = 'agenda' | 'grid' | 'assistant';
+const START_PAGE = 'hb.startPage';
+// Before the choice had three options it was a checkbox for the assistant.
+const START_ON_ASSISTANT = 'hb.startOnAssistant';
+
+export function readStartPage(): StartPage {
+  const v = readStored(START_PAGE);
+  if (v === 'agenda' || v === 'grid' || v === 'assistant') return v;
+  return readStored(START_ON_ASSISTANT) === '1' ? 'assistant' : 'agenda';
+}
+
+export const writeStartPage = (v: StartPage) => writeStored(START_PAGE, v);

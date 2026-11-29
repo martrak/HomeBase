@@ -98,19 +98,20 @@ export function indexAgenda(data: Agenda | null, opts: { from: Date; to: Date; f
 
 export interface Separator { kind: 'month' | 'week'; label: string }
 
-/** Month headers where the month changes and week headers on Mondays, over the days actually shown. */
+/** Month headers where the month changes and week headers on Sundays, over the days actually shown. */
 export function separators(shown: Date[]): Map<string, Separator> {
   const out = new Map<string, Separator>();
   let lastMonth = -1;
   let lastWeek = -1;
   for (const day of shown) {
     const month = day.getMonth();
-    const week = isoWeek(day);
+    // Weeks run Sunday to Saturday, each numbered as the ISO week of its Monday.
+    const week = isoWeek(addDays(day, 1));
     if (month !== lastMonth) {
       out.set(dateKey(day), { kind: 'month', label: monthLabel(day) });
       lastMonth = month;
       lastWeek = week;
-    } else if (week !== lastWeek && day.getDay() === 1) {
+    } else if (week !== lastWeek && day.getDay() === 0) {
       out.set(dateKey(day), { kind: 'week', label: `Week ${week}` });
       lastWeek = week;
     }

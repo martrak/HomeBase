@@ -14,10 +14,9 @@ import { Toasts, useToasts } from './components/Toasts';
 import { uiBus } from './assistant/uiBus';
 import { useAppContextValue } from './hooks/useAppContextValue';
 import { useHouseholdChanges } from './hooks/useHouseholdChanges';
-import { useLandscapePhone } from './hooks/useLandscapePhone';
 import { useNarrow } from './hooks/useNarrow';
 import { MonthView } from './components/month/MonthView';
-import { readStored, START_ON_ASSISTANT } from './storage';
+import { readStartPage } from './storage';
 import { addDays, dateKey, parse } from './time';
 
 const RESUME_AS_START_MS = 10 * 60 * 1000;
@@ -35,16 +34,18 @@ export default function App() {
   const [version, setVersion] = useState(0);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [settingsTab, setSettingsTab] = useState<string | null>(null);
-  // /#assistant opens straight to the assistant (a bookmark), and so does every launch on a device set to start there
-  // (Settings → Account): Home Screen icons open the manifest's start page whatever address they were added from.
-  // The address follows the tab.
+  // /#assistant opens straight to the assistant and /#grid to the calendar grid (bookmarks), and every launch opens on
+  // the page this device is set to start on (Settings → Account): Home Screen icons open the manifest's start page
+  // whatever address they were added from. The address follows the page.
   const [mobileTab, setMobileTab] = useState<'calendar' | 'assistant'>(() =>
-    location.hash === '#assistant' || (location.hash !== '#calendar' && readStored(START_ON_ASSISTANT) === '1') ? 'assistant' : 'calendar');
+    location.hash === '#assistant' || (!location.hash.match(/^#(calendar|grid)$/) && readStartPage() === 'assistant') ? 'assistant' : 'calendar');
+  // The calendar as a grid of weeks, full screen with no assistant; otherwise the agenda (with the assistant beside it).
+  const [grid, setGrid] = useState(() =>
+    location.hash === '#grid' || (!location.hash.match(/^#(calendar|assistant)$/) && readStartPage() === 'grid'));
   const [assistantCollapsed, setAssistantCollapsed] = useState(false);
   const assistantWidth = useStoredWidth('hb.assistantWidth', 520);
   const { toasts, toast } = useToasts();
   const narrow = useNarrow();
-  const landscape = useLandscapePhone();
 
   const reloadBoot = useCallback(async () => {
     try {
@@ -69,6 +70,7 @@ export default function App() {
   useEffect(() => { if (signedIn === 'in') void reloadBoot(); }, [signedIn, reloadBoot]);
 
   const showAssistant = useCallback(() => {
+    setGrid(false);
     setMobileTab('assistant');
     setAssistantCollapsed(false);
   }, []);
@@ -76,7 +78,8 @@ export default function App() {
   useEffect(() => {
     const onHash = () => {
       if (location.hash === '#assistant') showAssistant();
-      else if (location.hash === '#calendar') setMobileTab('calendar');
+      else if (location.hash === '#calendar') { setGrid(false); setMobileTab('calendar'); }
+      else if (location.hash === '#grid') setGrid(true);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -88,17 +91,20 @@ export default function App() {
     let hiddenAt = 0;
     const onVisible = () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }
-      if (hiddenAt && Date.now() - hiddenAt > RESUME_AS_START_MS && readStored(START_ON_ASSISTANT) === '1') showAssistant();
+      if (!hiddenAt || Date.now() - hiddenAt <= RESUME_AS_START_MS) return;
+      const start = readStartPage();
+      if (start === 'assistant') showAssistant();
+      else if (start === 'grid') setGrid(true);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [showAssistant]);
 
   useEffect(() => {
-    const want = mobileTab === 'assistant' ? '#assistant' : '';
-    if (location.hash !== want && (want || location.hash === '#calendar' || location.hash === '#assistant'))
+    const want = grid ? '#grid' : mobileTab === 'assistant' ? '#assistant' : '';
+    if (location.hash !== want && (want || /^#(calendar|assistant|grid)$/.test(location.hash)))
       history.replaceState(null, '', location.pathname + location.search + want);
-  }, [mobileTab]);
+  }, [mobileTab, grid]);
 
   // /#event=<id>: the link on each event in the phone's calendar subscription opens that event to edit. A repeating
   // event opens its next occurrence; an event that's gone just shows the calendar.
@@ -134,7 +140,7 @@ export default function App() {
   });
 
   useEffect(() => uiBus.on((cmd) => {
-    if (cmd.type === 'show_date' || cmd.type === 'highlight') setMobileTab('calendar');
+    if (cmd.type === 'show_date' || cmd.type === 'highlight') { setGrid(false); setMobileTab('calendar'); }
     emitUi(cmd);
   }), [emitUi]);
 
@@ -151,12 +157,13 @@ export default function App() {
   // Someone who can only look gets the calendar alone: the assistant changes things.
   const assistant = !viewOnly;
 
-  // A phone turned sideways: the month calendar fills the screen, nothing else.
-  if (landscape && !onboarding) return (
+  // The calendar grid fills the screen, nothing else.
+  if (grid && !onboarding) return (
     <AppContext.Provider value={ctx}>
-      <div className="app landscape">
-        <main className="calendar-pane"><MonthView /></main>
+      <div className="app grid-view">
+        <main className="calendar-pane"><MonthView onAgenda={() => setGrid(false)} /></main>
         {sheet && <EventSheet request={sheet} onClose={() => setSheet(null)} />}
+        {settingsTab && <SettingsDialog tab={settingsTab} onTab={setSettingsTab} onClose={() => setSettingsTab(null)} />}
         <Toasts toasts={toasts} />
       </div>
     </AppContext.Provider>
@@ -169,7 +176,7 @@ export default function App() {
           <main className="calendar-pane"><Onboarding /></main>
         ) : (
           <main className="calendar-pane" hidden={narrow && assistant && mobileTab !== 'calendar'}>
-            <Agenda narrow={narrow} assistantCollapsed={assistantCollapsed || !assistant} onToggleAssistant={() => setAssistantCollapsed((c) => !c)} />
+            <Agenda narrow={narrow} onGrid={() => setGrid(true)} assistantCollapsed={assistantCollapsed || !assistant} onToggleAssistant={() => setAssistantCollapsed((c) => !c)} />
           </main>
         )}
         {assistant && !narrow && !assistantCollapsed && (

@@ -1,4 +1,4 @@
-import { Cake, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react';
+import { Cake, ChevronLeft, ChevronRight, List, Plus, Settings, TriangleAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import type { Occ } from '../../api';
 import { useApp } from '../../state';
@@ -31,8 +31,8 @@ function spanLabel(from: Date, last: Date): string {
 const eventsOf = (c: DayContent | undefined): Occ[] =>
   c ? c.items.flatMap((i) => (i.type === 'event' && !i.ghost ? [i.occ] : [])) : [];
 
-/** Four weeks as a grid, from this week's Sunday: the phone's landscape view. Tapping a day lists it in full. */
-export function MonthView() {
+/** Four weeks as a grid, from this week's Sunday, filling the screen. Tapping a day lists it in full. */
+export function MonthView({ onAgenda }: { onAgenda: () => void }) {
   const app = useApp();
   const today = useMemo(() => startOfDay(parse(app.boot.now)), [app.boot.now]);
   const thisWeek = useMemo(() => sundayOf(today), [today]);
@@ -85,9 +85,11 @@ export function MonthView() {
         {page !== 0 && <button className="btn small" onClick={() => setPage(0)}>Today</button>}
         {!app.readOnly && (
           <button className="btn small primary" onClick={() => app.openSheet({ mode: 'new', draft: { start: `${todayKey}T09:00:00` } })}>
-            <Plus aria-hidden /> Event
+            <Plus aria-hidden /><span className="lbl"> Event</span>
           </button>
         )}
+        <button className="btn small" onClick={onAgenda} title="Back to the agenda"><List aria-hidden /><span className="lbl"> Agenda</span></button>
+        <button className="btn ghost month-nav" onClick={() => app.openSettings()} aria-label="Settings"><Settings aria-hidden /></button>
       </header>
       <div className="month-grid" ref={grid} style={{ gridTemplateRows: `repeat(${weeks}, minmax(0, 1fr))` }}>
         {cells.map((day, i) => {

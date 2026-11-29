@@ -5,8 +5,7 @@ import { auth } from '../../auth';
 import { ConfirmDelete } from '../Sheet';
 import { CalendarFeedSettings } from './CalendarFeedSettings';
 import { NotificationSettings } from './NotificationSettings';
-import { useStoredFlag } from '../../hooks/useStoredFlag';
-import { START_ON_ASSISTANT } from '../../storage';
+import { readStartPage, writeStartPage, type StartPage } from '../../storage';
 import { errorText, useApp } from '../../state';
 import { shortDate } from '../../time';
 import './AccountSettings.css';
@@ -19,7 +18,7 @@ export function AccountSettings() {
   const app = useApp();
   const session = auth.session;
   const owner = session?.role === 'owner';
-  const [startOnAssistant, setStartOnAssistant] = useStoredFlag(START_ON_ASSISTANT);
+  const [startPage, setStartPage] = useState<StartPage>(readStartPage);
   const [sessions, setSessions] = useState<Sessions | null>(null);
   const [people, setPeople] = useState<People | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -109,12 +108,14 @@ export function AccountSettings() {
             <span className="muted small">The assistant takes "I", "me" and "my" to mean this person.</span>
           </label>
         )}
-        {!app.readOnly && (
-          <label className="check">
-            <input type="checkbox" checked={startOnAssistant} onChange={(e) => setStartOnAssistant(e.target.checked)} />
-            Open on the assistant on this device
-          </label>
-        )}
+        <label>
+          Open on this device
+          <select value={startPage} onChange={(e) => { const v = e.target.value as StartPage; setStartPage(v); writeStartPage(v); }}>
+            <option value="agenda">Agenda</option>
+            <option value="grid">Calendar grid</option>
+            {!app.readOnly && <option value="assistant">Assistant</option>}
+          </select>
+        </label>
       </section>
 
       <NotificationSettings linked={!!me?.memberId} />

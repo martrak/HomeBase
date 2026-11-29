@@ -18,7 +18,7 @@ import { useUiCommands } from './useUiCommands';
 import './Agenda.css';
 
 /** The scrolling day-by-day calendar. */
-export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narrow: boolean; assistantCollapsed: boolean; onToggleAssistant: () => void }) {
+export function Agenda({ narrow, onGrid, assistantCollapsed, onToggleAssistant }: { narrow: boolean; onGrid: () => void; assistantCollapsed: boolean; onToggleAssistant: () => void }) {
   const app = useApp();
   const { boot } = app;
   const today = useMemo(() => startOfDay(parse(boot.now)), [boot.now]);
@@ -64,7 +64,7 @@ export function Agenda({ narrow, assistantCollapsed, onToggleAssistant }: { narr
 
   return (
     <div className="agenda">
-      <AgendaTopbar today={today} narrow={narrow} assistantCollapsed={assistantCollapsed} onToggleAssistant={onToggleAssistant} onJump={scroll.scrollToDate} />
+      <AgendaTopbar today={today} narrow={narrow} onGrid={onGrid} assistantCollapsed={assistantCollapsed} onToggleAssistant={onToggleAssistant} onJump={scroll.scrollToDate} />
       <AgendaFilters family={family} view={view} onChange={changeView} />
       <TodayStrip info={todayInfo} onJump={scroll.scrollToDate} />
       {!app.readOnly && <HolidayPrompt items={holidays.unsetSoon} today={today} onJump={scroll.scrollToDate}

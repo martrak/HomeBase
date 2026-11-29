@@ -1,4 +1,4 @@
-/* The four-week grid shown on a phone held sideways. Event lines are 17px and the date row 22px (LINE/HEAD in MonthView.tsx). */
+/* The four-week calendar grid, full screen. Event lines are 17px and the date row 22px (LINE/HEAD in MonthView.tsx). */
 
 .month {
   display: flex; flex-direction: column; height: 100%;
@@ -66,5 +66,12 @@
 .peek-ev.skipped { opacity: 0.5; }
 .peek-ev.skipped .peek-title { text-decoration: line-through; }
 
-/* No assistant on the landscape calendar, not even from an event's sheet. */
-.app.landscape .ask-claude { display: none; }
+/* No assistant with the grid, not even from an event's sheet. */
+.app.grid-view .ask-claude { display: none; }
+
+/* A phone held upright: seven narrow columns, so titles get the room and buttons drop their words. */
+@media (max-width: 600px) {
+  .month-title { min-width: 0; font-size: 0.95em; margin: 0 2px; }
+  .month-bar .lbl, .m-time { display: none; }
+  .m-day { padding: 2px 2px; }
+}
