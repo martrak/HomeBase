@@ -14,7 +14,9 @@ import { Toasts, useToasts } from './components/Toasts';
 import { uiBus } from './assistant/uiBus';
 import { useAppContextValue } from './hooks/useAppContextValue';
 import { useHouseholdChanges } from './hooks/useHouseholdChanges';
+import { useLandscapePhone } from './hooks/useLandscapePhone';
 import { useNarrow } from './hooks/useNarrow';
+import { MonthView } from './components/month/MonthView';
 import { readStored, START_ON_ASSISTANT } from './storage';
 import { addDays, dateKey, parse } from './time';
 
@@ -42,6 +44,7 @@ export default function App() {
   const assistantWidth = useStoredWidth('hb.assistantWidth', 520);
   const { toasts, toast } = useToasts();
   const narrow = useNarrow();
+  const landscape = useLandscapePhone();
 
   const reloadBoot = useCallback(async () => {
     try {
@@ -147,6 +150,17 @@ export default function App() {
   const onboarding = !boot.settings.onboardingDone && !viewOnly;
   // Someone who can only look gets the calendar alone: the assistant changes things.
   const assistant = !viewOnly;
+
+  // A phone turned sideways: the month calendar fills the screen, nothing else.
+  if (landscape && !onboarding) return (
+    <AppContext.Provider value={ctx}>
+      <div className="app landscape">
+        <main className="calendar-pane"><MonthView /></main>
+        {sheet && <EventSheet request={sheet} onClose={() => setSheet(null)} />}
+        <Toasts toasts={toasts} />
+      </div>
+    </AppContext.Provider>
+  );
 
   return (
     <AppContext.Provider value={ctx}>

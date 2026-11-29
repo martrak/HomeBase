@@ -101,7 +101,7 @@ export function EventSheet({ request, onClose }: { request: SheetRequest; onClos
           question={`Delete ${isRecurring ? scopeLabel[scope] : 'this event'}?`} />
       )}
       {request.mode === 'edit' && !confirmDelete && (
-        <button type="button" className="btn ghost" onClick={() => app.askAbout(request.occurrence)} title="Start a prompt to the assistant about this event"><Sparkles aria-hidden /> Ask Claude…</button>
+        <button type="button" className="btn ghost ask-claude" onClick={() => app.askAbout(request.occurrence)} title="Start a prompt to the assistant about this event"><Sparkles aria-hidden /> Ask Claude…</button>
       )}
       <span className="spacer" />
       <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
