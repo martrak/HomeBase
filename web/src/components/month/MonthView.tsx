@@ -87,9 +87,8 @@ export function MonthView() {
           </button>
         )}
       </header>
-      <div className="month-weekdays">{dayNames.map((d) => <span key={d.key}>{d.abbr}</span>)}</div>
       <div className="month-grid" ref={grid} style={{ gridTemplateRows: `repeat(${weeks}, minmax(0, 1fr))` }}>
-        {cells.map((day) => {
+        {cells.map((day, i) => {
           const key = dateKey(day);
           const content = index.days.get(key);
           const events = eventsOf(content);
@@ -102,6 +101,7 @@ export function MonthView() {
           return (
             <button key={key} className={cls} onClick={() => setPeek(key)} aria-label={longDayLabel(day)}>
               <span className="m-head">
+                {i < 7 && <span className="m-wd">{dayNames[i].abbr}</span>}
                 <span className="m-num">{day.getDate() === 1 || day.getTime() === from.getTime() ? `${shortMonth(day)} ${day.getDate()}` : day.getDate()}</span>
                 {(content?.birthdays.length ?? 0) > 0 && <Cake className="m-bday" aria-label="Birthday" />}
                 {content && hasOpenProblem(content) && <TriangleAlert className="m-warn" aria-label="Needs attention" />}
