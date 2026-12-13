@@ -38,23 +38,23 @@ exactly as before.
    - Every Lambda instance holds its own connections, so keep the pool small. Use the provider's pooler if it has
      one, with `No Reset On Close=true;Max Auto Prepare=0` if that pooler doesn't support prepared statements.
 3. **Settings in SSM Parameter Store**, under `/homebase/config/…`. The path maps to the setting:
-   `/homebase/config/Auth/JwtSecret` becomes `Auth:JwtSecret`. Use `SecureString` for secrets.
+   `/homebase/config/Auth/JwtSecret` becomes `Auth:JwtSecret`. Use plain `String`: a `SecureString` costs a KMS call per value on every cold start (`use-plain-parameters.ps1` converts existing ones).
 
    ```powershell
    $p = "/homebase/config"
-   aws ssm put-parameter --type SecureString --name "$p/ConnectionStrings/Homebase" --value "Host=…;Database=…;Username=…;Password=…;SSL Mode=Require;Maximum Pool Size=3"
-   aws ssm put-parameter --type SecureString --name "$p/Auth/JwtSecret"            --value "<48+ random characters>"
+   aws ssm put-parameter --type String       --name "$p/ConnectionStrings/Homebase" --value "Host=…;Database=…;Username=…;Password=…;SSL Mode=Require;Maximum Pool Size=3"
+   aws ssm put-parameter --type String       --name "$p/Auth/JwtSecret"            --value "<48+ random characters>"
    aws ssm put-parameter --type String       --name "$p/Auth/Google/ClientId"      --value "….apps.googleusercontent.com"
-   aws ssm put-parameter --type SecureString --name "$p/Auth/Google/ClientSecret"  --value "…"
-   aws ssm put-parameter --type SecureString --name "$p/Auth/SignupCode"           --value "…"   # optional: without it, invites only
+   aws ssm put-parameter --type String       --name "$p/Auth/Google/ClientSecret"  --value "…"
+   aws ssm put-parameter --type String       --name "$p/Auth/SignupCode"           --value "…"   # optional: without it, invites only
    aws ssm put-parameter --type String       --name "$p/Push/Subject"              --value "mailto:you@example.com"
    aws ssm put-parameter --type String       --name "$p/Push/VapidPublicKey"       --value "…"   # base64url
-   aws ssm put-parameter --type SecureString --name "$p/Push/VapidPrivateKey"      --value "…"
+   aws ssm put-parameter --type String       --name "$p/Push/VapidPrivateKey"      --value "…"
    # Sign in with Apple (optional): Auth/Apple/ServicesId, Auth/Apple/TeamId, Auth/Apple/KeyId, and the .p8 itself:
-   #   aws ssm put-parameter --type SecureString --name "$p/Auth/Apple/PrivateKey" --value (Get-Content AuthKey_XXXX.p8 -Raw)
+   #   aws ssm put-parameter --type String       --name "$p/Auth/Apple/PrivateKey" --value (Get-Content AuthKey_XXXX.p8 -Raw)
 
    # The Claude key goes in its own folder. Only the turn worker can read it.
-   aws ssm put-parameter --type SecureString --name "/homebase/assistant/ANTHROPIC_API_KEY" --value "sk-ant-…"
+   aws ssm put-parameter --type String       --name "/homebase/assistant/ANTHROPIC_API_KEY" --value "sk-ant-…"
    ```
 
    - **Shortcut:** `.\infra\set-secrets.ps1 -ConnectionString "…"` sets the connection string and copies the Google

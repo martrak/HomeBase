@@ -3,12 +3,12 @@
 **Before you start:** create the database in Supabase's SQL editor: `create database homebase;`
 
 AWS console → **Systems Manager → Parameter Store → Create parameter**. Region (top right): **us-west-2**, the database's region.
-For SecureString, keep the default KMS key (`alias/aws/ssm`).
+Type: **String**. A SecureString costs a KMS call per value on every Lambda cold start.
 
-- [ ] `/homebase/config/ConnectionStrings/Homebase` (SecureString)
+- [ ] `/homebase/config/ConnectionStrings/Homebase` (String)
       `Host=<pooler-host>;Port=6543;Database=homebase;Username=postgres.<project-ref>;Password=<password>;SSL Mode=Require;Maximum Pool Size=3;Max Auto Prepare=0;No Reset On Close=true`
       From Supabase → Connect → **Transaction pooler**.
-- [ ] `/homebase/assistant/ANTHROPIC_API_KEY` (SecureString): `sk-ant-…`
+- [ ] `/homebase/assistant/ANTHROPIC_API_KEY` (String): `sk-ant-…`
 
 The Claude key is the same as in `%USERPROFILE%\.homebase\mine.env`.
 

@@ -32,9 +32,9 @@ function Set-Param($Name, $Type, $Value) {
 }
 
 $p = "/$Prefix/config"
-Set-Param "$p/ConnectionStrings/Homebase"  SecureString $ConnectionString
+Set-Param "$p/ConnectionStrings/Homebase"  String       $ConnectionString
 Set-Param "$p/Auth/Google/ClientId"        String       $vars['Auth__Google__ClientId']
-Set-Param "$p/Auth/Google/ClientSecret"    SecureString $vars['Auth__Google__ClientSecret']
-Set-Param "$p/Auth/SignupCode"             SecureString $vars['Auth__SignupCode']
+Set-Param "$p/Auth/Google/ClientSecret"    String       $vars['Auth__Google__ClientSecret']
+Set-Param "$p/Auth/SignupCode"             String       $vars['Auth__SignupCode']
 # Its own folder: only the turn worker's role can read it.
-Set-Param "/$Prefix/assistant/ANTHROPIC_API_KEY" SecureString $vars['ANTHROPIC_API_KEY']
+Set-Param "/$Prefix/assistant/ANTHROPIC_API_KEY" String       $vars['ANTHROPIC_API_KEY']
